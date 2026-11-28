@@ -182,7 +182,7 @@ dialog.bg-gallery-dialog {
   color: var(--ink-main, #d4ced1);
   max-width: 100vw;
   max-height: 100dvh;
-  width: min(468px, calc(100vw - 24px));
+  width: min(560px, calc(100vw - 24px));
   height: calc(100dvh - 88px);
   top: 76px;
   right: 12px;
@@ -233,6 +233,7 @@ dialog.bg-gallery-dialog::backdrop {
     top: 68px;
     height: calc(100dvh - 76px);
   }
+
   .bg-gallery-grid {
     grid-template-columns: 1fr;
   }

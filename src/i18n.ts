@@ -73,6 +73,18 @@ export type Strings = {
   galleryClose: string;
   galleryLiveHint: string;
   galleryRestoreHint: string;
+  galleryQualityLabel: string;
+  galleryQualityHigh: string;
+  galleryQualityLite: string;
+  galleryCategories: {
+    all: string;
+    nature: string;
+    fantasy: string;
+    retro: string;
+    architecture: string;
+    abstract: string;
+    celestial: string;
+  };
 };
 
 export const I18N: Record<Locale, Strings> = {
@@ -140,16 +152,28 @@ export const I18N: Record<Locale, Strings> = {
       a_minor9: "A Min 9",
       g_dorian: "G Dorian",
     },
-    themesBtn: "Background",
-    galleryTitle: "Background Gallery",
-    gallerySubtitle: "Select a dreamscape environment. Changes crossfade live without interrupting play.",
+    themesBtn: "Worlds",
+    galleryTitle: "World Exhibition",
+    gallerySubtitle: "Enter 16 distinct miniature musical universes with live crossfade preview.",
     galleryPreviewBadge: "Preview",
     galleryActiveBadge: "Applied",
-    galleryApply: "Apply Background",
+    galleryApply: "Apply World",
     galleryApplied: "Applied",
     galleryClose: "Close",
     galleryLiveHint: "Live preview active on canvas",
-    galleryRestoreHint: "Close without applying to restore your saved environment",
+    galleryRestoreHint: "Close without applying to restore your saved world",
+    galleryQualityLabel: "Quality",
+    galleryQualityHigh: "High",
+    galleryQualityLite: "Lite (Weak PC)",
+    galleryCategories: {
+      all: "All (16)",
+      nature: "Nature",
+      fantasy: "Fantasy",
+      retro: "Retro",
+      architecture: "Architecture",
+      abstract: "Abstract",
+      celestial: "Celestial",
+    },
   },
   vi: {
     appName: "Orbital Chime",
@@ -215,15 +239,27 @@ export const I18N: Record<Locale, Strings> = {
       a_minor9: "La Thứ 9",
       g_dorian: "Sol Dorian",
     },
-    themesBtn: "Phông nền",
-    galleryTitle: "Thư viện Phông nền",
-    gallerySubtitle: "Chọn không gian ánh sáng. Nền sẽ chuyển mượt trực tiếp mà không làm gián đoạn nhạc.",
+    themesBtn: "Thế giới",
+    galleryTitle: "Triển lãm 16 Thế giới",
+    gallerySubtitle: "Khám phá 16 thế giới âm nhạc riêng biệt và xem trước mượt mà trực tiếp.",
     galleryPreviewBadge: "Xem trước",
     galleryActiveBadge: "Đang dùng",
-    galleryApply: "Áp dụng nền này",
+    galleryApply: "Áp dụng thế giới",
     galleryApplied: "Đã áp dụng",
     galleryClose: "Đóng",
     galleryLiveHint: "Đang xem trước trực tiếp trên màn chơi",
-    galleryRestoreHint: "Đóng mà không áp dụng để giữ nguyên nền đã lưu",
+    galleryRestoreHint: "Đóng mà không áp dụng để giữ nguyên thế giới đã lưu",
+    galleryQualityLabel: "Đồ họa",
+    galleryQualityHigh: "Cao",
+    galleryQualityLite: "Nhẹ (Máy yếu)",
+    galleryCategories: {
+      all: "Tất cả (16)",
+      nature: "Thiên nhiên",
+      fantasy: "Kỳ ảo",
+      retro: "Hoài cổ",
+      architecture: "Kiến trúc",
+      abstract: "Trừu tượng",
+      celestial: "Thiên văn",
+    },
   },
 };

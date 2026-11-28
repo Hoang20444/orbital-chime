@@ -1,6 +1,6 @@
 import { lengthToNote } from "../audio/scales.ts";
 import { backgroundThemeManager, type ThemeTransitionState } from "../theme/BackgroundThemeManager.ts";
-import type { BackgroundThemeConfig } from "../theme/backgroundThemes.ts";
+import { drawWorldAnimated2D } from "../theme/worlds/worldPainters2d.ts";
 import { FONTS, MATERIALS, STAGE_H, STAGE_W, TOKENS } from "../theme/tokens.ts";
 import {
   drawIridescentPrism,
@@ -106,36 +106,6 @@ const WALL_SPILL_RGB: Record<BarPiece["material"], string> = {
   bass: "113, 132, 154",
 };
 
-interface Particle2D {
-  nx: number;
-  ny: number;
-  vxJitter: number;
-  vyJitter: number;
-  size: number;
-  phase: number;
-  secondary: boolean;
-}
-
-const MAX_PARTICLES_2D = 44;
-const THEME_PARTICLES_2D: Particle2D[] = (() => {
-  let s = 7391;
-  const rand = () => {
-    s = (s * 1664525 + 1013904223) >>> 0;
-    return s / 0xffffffff;
-  };
-  return Array.from({ length: MAX_PARTICLES_2D }, () => ({
-    nx: rand(),
-    ny: rand(),
-    vxJitter: 0.65 + rand() * 0.7,
-    vyJitter: 0.65 + rand() * 0.7,
-    size: 0.9 + rand() * 1.3,
-    phase: rand() * Math.PI * 2,
-    secondary: rand() > 0.62,
-  }));
-})();
-
-let lastParticleTime2D = performance.now();
-
 function lerpColorStrRgba(a: string, b: string, t: number): string {
   const parse = (str: string): [number, number, number, number] => {
     const m = str.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/i);
@@ -149,72 +119,6 @@ function lerpColorStrRgba(a: string, b: string, t: number): string {
   const bl = Math.round(pa[2] + (pb[2] - pa[2]) * t);
   const al = pa[3] + (pb[3] - pa[3]) * t;
   return `rgba(${r}, ${g}, ${bl}, ${al.toFixed(3)})`;
-}
-
-function drawThemeParticles2D(
-  ctx: CanvasRenderingContext2D,
-  cssWidth: number,
-  cssHeight: number,
-  themeState: ThemeTransitionState
-): void {
-  const now = performance.now();
-  const dt = Math.min(0.05, Math.max(0, (now - lastParticleTime2D) / 1000));
-  lastParticleTime2D = now;
-
-  const activeTheme: BackgroundThemeConfig =
-    themeState.blend >= 0.5 ? themeState.toTheme : themeState.fromTheme;
-  const spec = activeTheme.particles;
-  const count = Math.min(MAX_PARTICLES_2D, spec.count2d);
-  const transitionScale = themeState.isTransitioning
-    ? themeState.blend < 0.5
-      ? 1 - themeState.blend * 1.4
-      : (themeState.blend - 0.5) * 2
-    : 1;
-  const baseAlpha = spec.opacity2d * Math.max(0.15, transitionScale);
-  const invW = 1 / Math.max(400, cssWidth);
-  const invH = 1 / Math.max(400, cssHeight);
-
-  ctx.save();
-  for (let i = 0; i < count; i++) {
-    const p = THEME_PARTICLES_2D[i];
-    const vxBase = spec.velX[0] + (spec.velX[1] - spec.velX[0]) * 0.5;
-    const vyBase = spec.velY[0] + (spec.velY[1] - spec.velY[0]) * 0.5;
-    let vx = vxBase * p.vxJitter;
-    let vy = -vyBase * p.vyJitter;
-
-    if (spec.mode === "bubbles") {
-      vx += Math.sin(now * 0.001 + p.phase) * 3.5;
-    } else if (spec.mode === "fireflies") {
-      vx += Math.sin(now * 0.0008 + p.phase) * 4.2;
-      vy += Math.cos(now * 0.0006 + p.phase * 1.3) * 2.2;
-    } else if (spec.mode === "dust" || spec.mode === "minimal") {
-      vx += Math.sin(now * 0.00045 + p.phase) * 1.8;
-    }
-
-    p.nx = (p.nx + vx * invW * dt + 1) % 1;
-    p.ny = (p.ny + vy * invH * dt + 1) % 1;
-    const x = p.nx * cssWidth;
-    const y = p.ny * cssHeight;
-
-    if (spec.mode === "rain") {
-      const len = 14 + p.size * 6;
-      ctx.strokeStyle = `rgba(${spec.primaryRgb}, ${baseAlpha.toFixed(3)})`;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x - len * 0.28, y + len);
-      ctx.stroke();
-    } else {
-      const pulse =
-        spec.mode === "fireflies" ? 0.65 + 0.35 * Math.sin(now * 0.002 + p.phase) : 1;
-      const col = p.secondary ? spec.secondaryRgb : spec.primaryRgb;
-      ctx.fillStyle = `rgba(${col}, ${(baseAlpha * pulse).toFixed(3)})`;
-      ctx.beginPath();
-      ctx.arc(x, y, p.size, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-  ctx.restore();
 }
 
 function drawThemeVignette2D(
@@ -254,10 +158,11 @@ function drawThemeVignette2D(
 function drawDreamyInstrumentGlow2D(
   ctx: CanvasRenderingContext2D,
   world: WorldState,
-  spillScale = 1
+  spillScale = 1,
+  blendMode: GlobalCompositeOperation = "screen"
 ): void {
   ctx.save();
-  ctx.globalCompositeOperation = "screen";
+  ctx.globalCompositeOperation = blendMode;
 
   const paintSpill = (x: number, y: number, radius: number, rgb: string, alpha: number) => {
     const scaled = alpha * spillScale;
@@ -495,8 +400,11 @@ export function renderWorld(
 ): void {
   const { cssWidth, cssHeight, scale, offsetX, offsetY } = vp;
 
-  // 1. Multi-theme 5-layer atmospheric backdrop with smooth crossfade
-  const themeState = backgroundThemeManager.getFrameState();
+  // 1. Multi-world illustrated backdrop + smooth crossfade
+  const nowMs = performance.now();
+  const themeState = backgroundThemeManager.getFrameState(nowMs);
+  const activeTheme = themeState.blend >= 0.5 ? themeState.toTheme : themeState.fromTheme;
+  const isBrightWorld = activeTheme.readability.luminance === "bright";
   const fromCanvas = backgroundThemeManager.getBackdropCanvas2D(themeState.fromTheme.id);
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -509,8 +417,15 @@ export function renderWorld(
   }
   ctx.restore();
 
+  drawWorldAnimated2D(
+    ctx,
+    cssWidth,
+    cssHeight,
+    themeState.toTheme.id,
+    nowMs,
+    themeState.quality === "low"
+  );
   drawThemeVignette2D(ctx, cssWidth, cssHeight, themeState);
-  drawThemeParticles2D(ctx, cssWidth, cssHeight, themeState);
 
   ctx.save();
   ctx.translate(offsetX, offsetY);
@@ -522,7 +437,7 @@ export function renderWorld(
     (themeState.toTheme.lighting.wallSpillOpacityScale -
       themeState.fromTheme.lighting.wallSpillOpacityScale) *
       themeState.blend;
-  drawDreamyInstrumentGlow2D(ctx, world, spillScale);
+  drawDreamyInstrumentGlow2D(ctx, world, spillScale, activeTheme.readability.spillBlend2d);
 
   // 3. Optional dashed Hint overlay in Puzzle mode
   if (opts.hintOverlay) {
@@ -571,14 +486,18 @@ export function renderWorld(
 
   // 4. Live Ghost Trajectory Preview (dotted matte curve)
   if (opts.showGhost) {
+    const ghostCol = activeTheme.readability.ghostDotRgba;
     for (const branch of opts.ghostBranches) {
       const pts = branch.points;
       for (let i = 1; i < pts.length; i++) {
         const fade = Math.max(0.05, 1 - i / pts.length);
-        ctx.fillStyle = `rgba(181, 176, 189, ${(fade * 0.32).toFixed(3)})`;
+        ctx.save();
+        ctx.globalAlpha = fade;
+        ctx.fillStyle = ghostCol;
         ctx.beginPath();
         ctx.arc(pts[i].x, pts[i].y, 2.0, 0, Math.PI * 2);
         ctx.fill();
+        ctx.restore();
       }
     }
   }
@@ -729,7 +648,9 @@ export function renderWorld(
       const bulb = bar.glow ?? 0;
       ctx.font = `600 10px ${FONTS.mono}`;
       ctx.fillStyle =
-        bulb > 0.06 ? MATERIALS[bar.material].highlightColor : "rgba(181, 176, 189, 0.52)";
+        bulb > 0.06
+          ? activeTheme.readability.labelLitOverrideCss ?? MATERIALS[bar.material].highlightColor
+          : activeTheme.readability.labelRestCss;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(bar.noteLabel, mx, my);
@@ -775,7 +696,8 @@ export function renderWorld(
       iy,
       opts.followedMarbleId === m.id,
       vp.scale,
-      "pearl"
+      "pearl",
+      isBrightWorld
     );
   }
 

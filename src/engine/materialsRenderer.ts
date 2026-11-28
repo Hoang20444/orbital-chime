@@ -780,9 +780,10 @@ export function drawPremiumMarble(
   iy: number,
   isFollowed: boolean,
   scale: number,
-  _variant: MarbleVariant = "pearl"
+  _variant: MarbleVariant = "pearl",
+  brightMode = false
 ): void {
-  // 1. Restrained Motion Trail (gentle soft pearl/lavender taper)
+  // 1. Restrained Motion Trail (gentle soft pearl/lavender taper, darker ink taper on bright worlds)
   if (m.trail.length >= 2) {
     ctx.save();
     ctx.lineCap = "round";
@@ -790,7 +791,9 @@ export function drawPremiumMarble(
       const p0 = m.trail[i - 1];
       const p1 = m.trail[i];
       const frac = i / m.trail.length;
-      ctx.strokeStyle = `rgba(181, 176, 189, ${(frac * 0.22).toFixed(3)})`;
+      ctx.strokeStyle = brightMode
+        ? `rgba(42, 50, 74, ${(frac * 0.24).toFixed(3)})`
+        : `rgba(181, 176, 189, ${(frac * 0.22).toFixed(3)})`;
       ctx.lineWidth = Math.max(1.1, m.radius * 0.62 * frac);
       ctx.beginPath();
       ctx.moveTo(p0.x, p0.y);
@@ -798,7 +801,7 @@ export function drawPremiumMarble(
       ctx.stroke();
     }
     const last = m.trail[m.trail.length - 1];
-    ctx.strokeStyle = "rgba(212, 206, 209, 0.24)";
+    ctx.strokeStyle = brightMode ? "rgba(42, 50, 74, 0.28)" : "rgba(212, 206, 209, 0.24)";
     ctx.lineWidth = m.radius * 0.65;
     ctx.beginPath();
     ctx.moveTo(last.x, last.y);
@@ -842,11 +845,19 @@ export function drawPremiumMarble(
   ctx.translate(ix, iy);
 
   const sphereGrad = ctx.createRadialGradient(-r * 0.32, -r * 0.34, r * 0.08, 0, 0, r);
-  sphereGrad.addColorStop(0, "#A9A1C7");
-  sphereGrad.addColorStop(0.32, "#6E6792");
-  sphereGrad.addColorStop(0.74, "#3E3B59");
-  sphereGrad.addColorStop(0.92, "#292F47");
-  sphereGrad.addColorStop(1, "#89819F");
+  if (brightMode) {
+    sphereGrad.addColorStop(0, "#7684A6");
+    sphereGrad.addColorStop(0.35, "#3E4764");
+    sphereGrad.addColorStop(0.76, "#232A3E");
+    sphereGrad.addColorStop(0.94, "#161B2B");
+    sphereGrad.addColorStop(1, "#4C5778");
+  } else {
+    sphereGrad.addColorStop(0, "#A9A1C7");
+    sphereGrad.addColorStop(0.32, "#6E6792");
+    sphereGrad.addColorStop(0.74, "#3E3B59");
+    sphereGrad.addColorStop(0.92, "#292F47");
+    sphereGrad.addColorStop(1, "#89819F");
+  }
 
   ctx.fillStyle = sphereGrad;
   ctx.beginPath();
@@ -898,9 +909,9 @@ export function drawPremiumMarble(
 
   ctx.restore();
 
-  // Delicate luminous rim contour ensuring clear readability against #191E30
-  ctx.strokeStyle = "rgba(212, 206, 209, 0.56)";
-  ctx.lineWidth = 0.95;
+  // Delicate luminous rim contour ensuring clear readability against current world luminance
+  ctx.strokeStyle = brightMode ? "rgba(26, 32, 48, 0.72)" : "rgba(212, 206, 209, 0.56)";
+  ctx.lineWidth = brightMode ? 1.1 : 0.95;
   ctx.beginPath();
   ctx.arc(0, 0, r, 0, Math.PI * 2);
   ctx.stroke();

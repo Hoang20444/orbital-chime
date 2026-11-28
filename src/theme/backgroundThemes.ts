@@ -1,52 +1,36 @@
 export type BackgroundThemeId =
-  | "dreamy_midnight"
-  | "lavender_dreams"
-  | "moonlit_ocean"
-  | "warm_dusk"
-  | "cloud_drift"
-  | "rainy_reverie"
-  | "starlit_garden"
-  | "minimal_noir";
+  | "sakura_sanctuary"
+  | "vinyl_memories"
+  | "abyssal_bloom"
+  | "solstice_desert"
+  | "winter_letter"
+  | "glass_cathedral"
+  | "cloud_kingdom"
+  | "pixel_paradise"
+  | "amber_forest"
+  | "celestial_observatory"
+  | "paper_dreams"
+  | "golden_reverie"
+  | "upside_down_city"
+  | "liquid_world"
+  | "mushroom_valley"
+  | "ink_horizon";
 
-export type BackdropMotif =
-  | "moonlight_mist"
-  | "ethereal_silk"
-  | "ocean_caustics"
-  | "sunset_horizon"
-  | "layered_clouds"
-  | "rain_streaks"
-  | "botanical_silhouettes"
-  | "studio_grain";
+export type WorldCategory =
+  | "nature"
+  | "fantasy"
+  | "retro"
+  | "architecture"
+  | "abstract"
+  | "celestial";
 
-export type ParticleMode =
-  | "dust"
-  | "bubbles"
-  | "cloud_wind"
-  | "rain"
-  | "fireflies"
-  | "minimal";
+export type GraphicsQuality = "high" | "low";
+
+export type WorldLuminance = "dark" | "medium" | "bright";
 
 export interface GradientStop {
   offset: number;
   color: string;
-}
-
-export interface AmbientPoolSpec {
-  nx: number;
-  ny: number;
-  radiusScale: number;
-  rgb: string;
-  alpha: number;
-}
-
-export interface VeilLayer3D {
-  x: number;
-  y: number;
-  z: number;
-  w: number;
-  h: number;
-  colorHex: number;
-  opacity: number;
 }
 
 export interface ThemeLightingConfig {
@@ -65,29 +49,33 @@ export interface ThemeLightingConfig {
   wallSpillOpacityScale: number;
 }
 
-export interface ThemeParticleConfig {
-  mode: ParticleMode;
-  count3d: number;
-  count2d: number;
-  primaryHex: number;
-  primaryRgb: string;
-  secondaryRgb: string;
-  size3d: number;
-  opacity3d: number;
-  opacity2d: number;
-  velX: [number, number];
-  velY: [number, number];
+export interface WorldReadabilitySpec {
+  luminance: WorldLuminance;
+  marbleColorHex: number;
+  marbleEmissiveHex: number;
+  marbleEmissiveIntensity: number;
+  marbleCoreHex: number;
+  marbleRimHex: number;
+  marble2dFillHex: string;
+  marble2dRimHex: string;
+  labelRestCss: string;
+  labelLitOverrideCss: string | null;
+  ghostDotRgba: string;
+  spillBlend2d: GlobalCompositeOperation;
 }
 
 export interface BackgroundThemeConfig {
   id: BackgroundThemeId;
   number: string;
+  category: WorldCategory;
   nameEn: string;
   nameVi: string;
   taglineEn: string;
   taglineVi: string;
   descriptionEn: string;
   descriptionVi: string;
+  moodEn: string;
+  moodVi: string;
   accentHex: string;
   swatches: [string, string, string, string];
   gradient: {
@@ -97,716 +85,907 @@ export interface BackgroundThemeConfig {
     y1: number;
     stops: GradientStop[];
   };
-  ambientPools: AmbientPoolSpec[];
-  motif: BackdropMotif;
-  motifPrimaryRgba: string;
-  motifSecondaryRgba: string;
-  veil2dStops: [string, string, string];
-  veils3d: VeilLayer3D[];
-  driftSpeed: number;
-  driftAmpMultiplier: number;
-  particles: ThemeParticleConfig;
   vignette: {
     midRgba: string;
     edgeRgba: string;
     innerRadiusRatio: number;
   };
   lighting: ThemeLightingConfig;
+  readability: WorldReadabilitySpec;
+  driftSpeed: number;
+  transitionColorHex: string;
 }
 
-export const DEFAULT_BACKGROUND_THEME_ID: BackgroundThemeId = "dreamy_midnight";
+export const DEFAULT_BACKGROUND_THEME_ID: BackgroundThemeId = "sakura_sanctuary";
+
+const DARK_READABILITY: WorldReadabilitySpec = {
+  luminance: "dark",
+  marbleColorHex: 0x5c578a,
+  marbleEmissiveHex: 0x3f3c68,
+  marbleEmissiveIntensity: 0.44,
+  marbleCoreHex: 0xebe4dc,
+  marbleRimHex: 0xd4ced1,
+  marble2dFillHex: "#8D86B2",
+  marble2dRimHex: "#EAE4EE",
+  labelRestCss: "rgba(218, 214, 226, 0.64)",
+  labelLitOverrideCss: null,
+  ghostDotRgba: "rgba(210, 206, 220, 0.36)",
+  spillBlend2d: "screen",
+};
+
+const MEDIUM_READABILITY: WorldReadabilitySpec = {
+  luminance: "medium",
+  marbleColorHex: 0x45496c,
+  marbleEmissiveHex: 0x2c324e,
+  marbleEmissiveIntensity: 0.36,
+  marbleCoreHex: 0xf4eee6,
+  marbleRimHex: 0xffe8c8,
+  marble2dFillHex: "#555B82",
+  marble2dRimHex: "#F4EDE2",
+  labelRestCss: "rgba(244, 238, 230, 0.72)",
+  labelLitOverrideCss: null,
+  ghostDotRgba: "rgba(232, 226, 218, 0.4)",
+  spillBlend2d: "screen",
+};
+
+const BRIGHT_READABILITY: WorldReadabilitySpec = {
+  luminance: "bright",
+  marbleColorHex: 0x2c3349,
+  marbleEmissiveHex: 0x1a2030,
+  marbleEmissiveIntensity: 0.22,
+  marbleCoreHex: 0x7488a8,
+  marbleRimHex: 0x3b445f,
+  marble2dFillHex: "#2F364C",
+  marble2dRimHex: "#DCE4F0",
+  labelRestCss: "rgba(38, 42, 56, 0.76)",
+  labelLitOverrideCss: "#242838",
+  ghostDotRgba: "rgba(44, 52, 72, 0.36)",
+  spillBlend2d: "source-over",
+};
 
 export const BACKGROUND_THEMES: readonly BackgroundThemeConfig[] = [
   {
-    id: "dreamy_midnight",
+    id: "sakura_sanctuary",
     number: "01",
-    nameEn: "Dreamy Midnight",
-    nameVi: "Đêm Mơ Huyền Ảo",
-    taglineEn: "Deep navy · Smoky violet",
-    taglineVi: "Xanh đêm · Tím khói",
+    category: "nature",
+    nameEn: "Sakura Sanctuary",
+    nameVi: "Thiền Viên Hoa Anh Đào",
+    taglineEn: "Japanese garden · Blossoms · Koi pond",
+    taglineVi: "Vườn Nhật · Cánh hoa đào · Hồ tĩnh",
     descriptionEn:
-      "Deep navy fading into smoky violet haze with diffused moonlight and quiet floating dust.",
+      "Sun-dappled celadon garden mist, carved stone Tōrō lanterns, mossy rocks, rippled spring water and drifting sakura petals.",
     descriptionVi:
-      "Nền xanh đêm chuyển mượt sang sương tím khói, ánh trăng dịu nhẹ và bụi sáng trôi lơ lửng.",
-    accentHex: "#C5A77C",
-    swatches: ["#111522", "#191E30", "#45415D", "#C5A77C"],
-    gradient: {
-      x0: 0,
-      y0: 0,
-      x1: 0.16,
-      y1: 1,
-      stops: [
-        { offset: 0, color: "#111522" },
-        { offset: 0.32, color: "#191E30" },
-        { offset: 0.62, color: "#292F47" },
-        { offset: 0.84, color: "#373450" },
-        { offset: 1, color: "#161B2C" },
-      ],
-    },
-    ambientPools: [
-      { nx: 0.24, ny: 0.26, radiusScale: 0.56, rgb: "113, 132, 154", alpha: 0.14 },
-      { nx: 0.72, ny: 0.34, radiusScale: 0.54, rgb: "137, 129, 159", alpha: 0.13 },
-      { nx: 0.48, ny: 0.72, radiusScale: 0.64, rgb: "69, 65, 93", alpha: 0.22 },
-      { nx: 0.62, ny: 0.52, radiusScale: 0.45, rgb: "137, 129, 159", alpha: 0.08 },
-    ],
-    motif: "moonlight_mist",
-    motifPrimaryRgba: "rgba(137, 129, 159, 0.10)",
-    motifSecondaryRgba: "rgba(197, 167, 124, 0.06)",
-    veil2dStops: [
-      "rgba(41, 47, 71, 0)",
-      "rgba(69, 65, 93, 0.14)",
-      "rgba(17, 21, 34, 0)",
-    ],
-    veils3d: [
-      { x: -340, y: 180, z: -48, w: 1200, h: 980, colorHex: 0x71849a, opacity: 0.15 },
-      { x: 360, y: -120, z: -44, w: 1280, h: 1020, colorHex: 0x89819f, opacity: 0.14 },
-      { x: -60, y: -260, z: -52, w: 1450, h: 1100, colorHex: 0x45415d, opacity: 0.28 },
-      { x: 240, y: 260, z: -38, w: 1080, h: 860, colorHex: 0x292f47, opacity: 0.28 },
-      { x: -280, y: -160, z: -34, w: 960, h: 780, colorHex: 0x89819f, opacity: 0.1 },
-      { x: 80, y: 40, z: -28, w: 1150, h: 880, colorHex: 0x71849a, opacity: 0.08 },
-      { x: 0, y: -320, z: -24, w: 1300, h: 920, colorHex: 0x45415d, opacity: 0.14 },
-    ],
-    driftSpeed: 1.0,
-    driftAmpMultiplier: 1.0,
-    particles: {
-      mode: "dust",
-      count3d: 42,
-      count2d: 34,
-      primaryHex: 0xd4ced1,
-      primaryRgb: "212, 206, 209",
-      secondaryRgb: "137, 129, 159",
-      size3d: 2.6,
-      opacity3d: 0.16,
-      opacity2d: 0.14,
-      velX: [-1.6, 1.6],
-      velY: [1.4, 4.2],
-    },
-    vignette: {
-      midRgba: "rgba(12, 15, 26, 0.12)",
-      edgeRgba: "rgba(10, 12, 22, 0.38)",
-      innerRadiusRatio: 0.4,
-    },
-    lighting: {
-      hemiSkyHex: 0x89819f,
-      hemiGroundHex: 0x151928,
-      hemiIntensity: 0.72,
-      sunHex: 0xdcd6e2,
-      sunIntensity: 0.86,
-      rimHex: 0x71849a,
-      rimIntensity: 0.38,
-      warmHex: 0xc5a77c,
-      warmIntensity: 0.22,
-      shadowHex: 0x0b0e1a,
-      shadowOpacity: 0.24,
-      exposure: 0.98,
-      wallSpillOpacityScale: 1.0,
-    },
-  },
-
-  {
-    id: "lavender_dreams",
-    number: "02",
-    nameEn: "Lavender Dreams",
-    nameVi: "Giấc Mơ Oải Hương",
-    taglineEn: "Smoky purple · Ethereal silk",
-    taglineVi: "Tím khói · Lụa huyền ảo",
-    descriptionEn:
-      "Velvet plum twilight laced with flowing wisteria silk ribbons and soft amethyst light.",
-    descriptionVi:
-      "Ánh tím oải hương trầm lắng cùng những dải lụa sương mềm mại uốn lượn trong đêm.",
-    accentHex: "#C7B2E6",
-    swatches: ["#171226", "#261E3C", "#4E3E6B", "#C7B2E6"],
-    gradient: {
-      x0: 0.08,
-      y0: 0,
-      x1: 0.92,
-      y1: 1,
-      stops: [
-        { offset: 0, color: "#171226" },
-        { offset: 0.3, color: "#261E3C" },
-        { offset: 0.62, color: "#3B2F57" },
-        { offset: 0.85, color: "#4E3E6B" },
-        { offset: 1, color: "#1B152D" },
-      ],
-    },
-    ambientPools: [
-      { nx: 0.3, ny: 0.28, radiusScale: 0.58, rgb: "167, 150, 201", alpha: 0.16 },
-      { nx: 0.74, ny: 0.58, radiusScale: 0.6, rgb: "136, 110, 178", alpha: 0.18 },
-      { nx: 0.5, ny: 0.45, radiusScale: 0.48, rgb: "199, 178, 230", alpha: 0.09 },
-    ],
-    motif: "ethereal_silk",
-    motifPrimaryRgba: "rgba(199, 178, 230, 0.14)",
-    motifSecondaryRgba: "rgba(137, 118, 184, 0.11)",
-    veil2dStops: [
-      "rgba(59, 47, 87, 0)",
-      "rgba(137, 118, 184, 0.16)",
-      "rgba(23, 18, 38, 0)",
-    ],
-    veils3d: [
-      { x: -300, y: 200, z: -48, w: 1320, h: 920, colorHex: 0x9b88c4, opacity: 0.18 },
-      { x: 340, y: -110, z: -44, w: 1260, h: 980, colorHex: 0x6b5694, opacity: 0.2 },
-      { x: -40, y: -220, z: -50, w: 1450, h: 1050, colorHex: 0x4e3e6b, opacity: 0.28 },
-      { x: 220, y: 240, z: -36, w: 1080, h: 860, colorHex: 0x3b2f57, opacity: 0.26 },
-      { x: -240, y: -150, z: -32, w: 980, h: 780, colorHex: 0xa796c9, opacity: 0.12 },
-      { x: 90, y: 70, z: -26, w: 1120, h: 860, colorHex: 0x7e68a6, opacity: 0.1 },
-      { x: -80, y: -300, z: -22, w: 1220, h: 860, colorHex: 0x5c4980, opacity: 0.14 },
-    ],
-    driftSpeed: 1.15,
-    driftAmpMultiplier: 1.25,
-    particles: {
-      mode: "dust",
-      count3d: 46,
-      count2d: 36,
-      primaryHex: 0xe6dcf2,
-      primaryRgb: "230, 220, 242",
-      secondaryRgb: "167, 150, 201",
-      size3d: 2.8,
-      opacity3d: 0.18,
-      opacity2d: 0.15,
-      velX: [-1.8, 1.8],
-      velY: [1.6, 4.4],
-    },
-    vignette: {
-      midRgba: "rgba(18, 13, 30, 0.12)",
-      edgeRgba: "rgba(14, 10, 24, 0.40)",
-      innerRadiusRatio: 0.39,
-    },
-    lighting: {
-      hemiSkyHex: 0xa796c9,
-      hemiGroundHex: 0x191329,
-      hemiIntensity: 0.75,
-      sunHex: 0xe6dcf2,
-      sunIntensity: 0.84,
-      rimHex: 0x8976b8,
-      rimIntensity: 0.4,
-      warmHex: 0xd4c2e0,
-      warmIntensity: 0.2,
-      shadowHex: 0x120d22,
-      shadowOpacity: 0.24,
-      exposure: 0.99,
-      wallSpillOpacityScale: 1.05,
-    },
-  },
-
-  {
-    id: "moonlit_ocean",
-    number: "03",
-    nameEn: "Moonlit Ocean",
-    nameVi: "Đại Dương Ánh Trăng",
-    taglineEn: "Deep ocean blue · Water shimmer",
-    taglineVi: "Xanh biển sâu · Gợn sáng trăng",
-    descriptionEn:
-      "Calm pelagic navy depths with silvery moonlight reflections and slow ascending sea-mist pearls.",
-    descriptionVi:
-      "Lòng biển đêm tĩnh lặng phản chiếu vệt trăng bạc cùng những gợn sóng và bọt sương dịu mắt.",
-    accentHex: "#8DB6CE",
-    swatches: ["#0B1726", "#112438", "#21425E", "#8DB6CE"],
-    gradient: {
-      x0: 0,
-      y0: 0,
-      x1: 0,
-      y1: 1,
-      stops: [
-        { offset: 0, color: "#0B1726" },
-        { offset: 0.28, color: "#112438" },
-        { offset: 0.58, color: "#1A354E" },
-        { offset: 0.82, color: "#21425E" },
-        { offset: 1, color: "#0D1B2B" },
-      ],
-    },
-    ambientPools: [
-      { nx: 0.5, ny: 0.22, radiusScale: 0.54, rgb: "141, 182, 206", alpha: 0.16 },
-      { nx: 0.26, ny: 0.56, radiusScale: 0.52, rgb: "62, 110, 146", alpha: 0.16 },
-      { nx: 0.74, ny: 0.68, radiusScale: 0.56, rgb: "88, 134, 168", alpha: 0.14 },
-    ],
-    motif: "ocean_caustics",
-    motifPrimaryRgba: "rgba(182, 212, 232, 0.12)",
-    motifSecondaryRgba: "rgba(110, 158, 192, 0.10)",
-    veil2dStops: [
-      "rgba(17, 36, 56, 0)",
-      "rgba(42, 82, 114, 0.16)",
-      "rgba(11, 23, 38, 0)",
-    ],
-    veils3d: [
-      { x: 0, y: 240, z: -46, w: 1480, h: 780, colorHex: 0x6f9ec0, opacity: 0.15 },
-      { x: -340, y: -60, z: -42, w: 1200, h: 880, colorHex: 0x2f5a7d, opacity: 0.24 },
-      { x: 340, y: -180, z: -48, w: 1280, h: 920, colorHex: 0x224666, opacity: 0.26 },
-      { x: 40, y: -280, z: -36, w: 1380, h: 820, colorHex: 0x1b3752, opacity: 0.24 },
-      { x: -200, y: 120, z: -30, w: 1080, h: 740, colorHex: 0x7aa4c4, opacity: 0.1 },
-      { x: 220, y: 80, z: -26, w: 1020, h: 720, colorHex: 0x5682a4, opacity: 0.1 },
-      { x: 0, y: -140, z: -22, w: 1280, h: 820, colorHex: 0x3b678a, opacity: 0.14 },
-    ],
-    driftSpeed: 0.85,
-    driftAmpMultiplier: 1.3,
-    particles: {
-      mode: "bubbles",
-      count3d: 40,
-      count2d: 32,
-      primaryHex: 0xcbe0ee,
-      primaryRgb: "203, 224, 238",
-      secondaryRgb: "123, 164, 199",
-      size3d: 2.9,
-      opacity3d: 0.16,
-      opacity2d: 0.14,
-      velX: [-2.2, 2.2],
-      velY: [2.4, 5.4],
-    },
-    vignette: {
-      midRgba: "rgba(9, 20, 34, 0.12)",
-      edgeRgba: "rgba(7, 15, 26, 0.42)",
-      innerRadiusRatio: 0.4,
-    },
-    lighting: {
-      hemiSkyHex: 0x7ba4c7,
-      hemiGroundHex: 0x0c1929,
-      hemiIntensity: 0.72,
-      sunHex: 0xd8eaf6,
-      sunIntensity: 0.88,
-      rimHex: 0x628fb3,
-      rimIntensity: 0.42,
-      warmHex: 0xb8cddb,
-      warmIntensity: 0.16,
-      shadowHex: 0x07111c,
-      shadowOpacity: 0.26,
-      exposure: 0.98,
-      wallSpillOpacityScale: 0.96,
-    },
-  },
-
-  {
-    id: "warm_dusk",
-    number: "04",
-    nameEn: "Warm Dusk",
-    nameVi: "Hoàng Hôn Trầm Ấm",
-    taglineEn: "Muted amber · Warm slate",
-    taglineVi: "Hổ phách dịu · Xám xanh ấm",
-    descriptionEn:
-      "Twilight navy melting into dusty bronze, terracotta-amber afterglow and distant dusk ridges.",
-    descriptionVi:
-      "Chân trời chạng vạng với sắc hổ phách dịu, nâu khói và nền xanh xám ấm áp thư thái.",
-    accentHex: "#D4A373",
-    swatches: ["#171C2D", "#433230", "#5E4233", "#D4A373"],
+      "Sương mai xanh ngọc, đèn đá Tōrō rêu phong, mặt hồ gợn sóng và từng cánh hoa anh đào rơi nghiêng trong gió xuân.",
+    moodEn: "Bright Botanical",
+    moodVi: "Sáng Tươi Tĩnh Lặng",
+    accentHex: "#D96F8F",
+    swatches: ["#EEF4F0", "#F7DBE3", "#789E89", "#4B4E5C"],
     gradient: {
       x0: 0,
       y0: 0,
       x1: 0.08,
       y1: 1,
       stops: [
-        { offset: 0, color: "#171C2D" },
-        { offset: 0.34, color: "#292336" },
-        { offset: 0.64, color: "#433230" },
-        { offset: 0.86, color: "#5E4233" },
-        { offset: 1, color: "#241A1B" },
+        { offset: 0, color: "#E7EFE9" },
+        { offset: 0.36, color: "#F5E9EC" },
+        { offset: 0.7, color: "#DCE6DF" },
+        { offset: 1, color: "#AFC2B7" },
       ],
     },
-    ambientPools: [
-      { nx: 0.5, ny: 0.74, radiusScale: 0.64, rgb: "184, 130, 88", alpha: 0.2 },
-      { nx: 0.24, ny: 0.34, radiusScale: 0.52, rgb: "120, 114, 146", alpha: 0.13 },
-      { nx: 0.76, ny: 0.56, radiusScale: 0.52, rgb: "162, 112, 82", alpha: 0.15 },
-    ],
-    motif: "sunset_horizon",
-    motifPrimaryRgba: "rgba(212, 163, 115, 0.14)",
-    motifSecondaryRgba: "rgba(94, 66, 51, 0.36)",
-    veil2dStops: [
-      "rgba(41, 35, 54, 0)",
-      "rgba(148, 102, 74, 0.14)",
-      "rgba(24, 18, 22, 0)",
-    ],
-    veils3d: [
-      { x: 0, y: -250, z: -48, w: 1520, h: 860, colorHex: 0xa67452, opacity: 0.22 },
-      { x: -320, y: 180, z: -44, w: 1220, h: 920, colorHex: 0x3b3552, opacity: 0.24 },
-      { x: 340, y: -120, z: -40, w: 1260, h: 880, colorHex: 0x7a5442, opacity: 0.2 },
-      { x: -220, y: -220, z: -36, w: 1180, h: 800, colorHex: 0x6b4b3b, opacity: 0.2 },
-      { x: 180, y: 200, z: -32, w: 1080, h: 820, colorHex: 0x4b4863, opacity: 0.18 },
-      { x: 0, y: -60, z: -26, w: 1300, h: 840, colorHex: 0x946a4e, opacity: 0.1 },
-      { x: 120, y: -310, z: -22, w: 1380, h: 760, colorHex: 0x5c3e31, opacity: 0.16 },
-    ],
-    driftSpeed: 0.8,
-    driftAmpMultiplier: 0.9,
-    particles: {
-      mode: "dust",
-      count3d: 36,
-      count2d: 30,
-      primaryHex: 0xe6cdb2,
-      primaryRgb: "230, 205, 178",
-      secondaryRgb: "197, 152, 114",
-      size3d: 2.5,
-      opacity3d: 0.16,
-      opacity2d: 0.14,
-      velX: [-1.4, 1.4],
-      velY: [1.1, 3.2],
-    },
     vignette: {
-      midRgba: "rgba(26, 18, 22, 0.12)",
-      edgeRgba: "rgba(18, 12, 16, 0.40)",
-      innerRadiusRatio: 0.4,
+      midRgba: "rgba(92, 114, 102, 0.05)",
+      edgeRgba: "rgba(46, 62, 54, 0.26)",
+      innerRadiusRatio: 0.44,
     },
     lighting: {
-      hemiSkyHex: 0xb8967e,
-      hemiGroundHex: 0x22191c,
-      hemiIntensity: 0.72,
-      sunHex: 0xf0d6b8,
-      sunIntensity: 0.86,
-      rimHex: 0x8e7c9c,
-      rimIntensity: 0.34,
-      warmHex: 0xd4956a,
-      warmIntensity: 0.34,
-      shadowHex: 0x160f12,
-      shadowOpacity: 0.24,
-      exposure: 0.98,
-      wallSpillOpacityScale: 1.0,
+      hemiSkyHex: 0xfff5f7,
+      hemiGroundHex: 0x5c7566,
+      hemiIntensity: 1.02,
+      sunHex: 0xfff2e6,
+      sunIntensity: 1.12,
+      rimHex: 0xf7b8cc,
+      rimIntensity: 0.44,
+      warmHex: 0xf5b278,
+      warmIntensity: 0.28,
+      shadowHex: 0x35473e,
+      shadowOpacity: 0.16,
+      exposure: 1.0,
+      wallSpillOpacityScale: 0.55,
     },
+    readability: BRIGHT_READABILITY,
+    driftSpeed: 1.0,
+    transitionColorHex: "#F4E7EA",
   },
-
   {
-    id: "cloud_drift",
-    number: "05",
-    nameEn: "Cloud Drift",
-    nameVi: "Mây Trôi Đêm Tĩnh",
-    taglineEn: "Deep blue · Drifting purple clouds",
-    taglineVi: "Xanh thẫm · Mây tím trôi chậm",
+    id: "vinyl_memories",
+    number: "02",
+    category: "retro",
+    nameEn: "Vinyl Memories",
+    nameVi: "Ký Ức Đĩa Than",
+    taglineEn: "Walnut hi-fi room · Spinning LP · Warm glow",
+    taglineVi: "Phòng gỗ óc chó · Đĩa vinyl quay · Đèn ấm",
     descriptionEn:
-      "Layered nocturnal cloud banks in deep indigo and smoky purple drifting gently across the sky.",
+      "Intimate vintage listening lounge framed by fluted walnut timber slats, a slowly spinning vinyl LP, brass tonearm and dancing VU meters.",
     descriptionVi:
-      "Các tầng mây đêm xanh thẫm pha tím khói bồng bềnh trôi ngang tạo chiều sâu êm ả.",
-    accentHex: "#B5AED8",
-    swatches: ["#121A2E", "#1D2844", "#433B61", "#B5AED8"],
+      "Phòng nghe nhạc cổ điển ốp lam gỗ óc chó ấm áp, đĩa than xoay chậm rãi cùng kim đọc đồng và đồng hồ VU nhịp nhạc.",
+    moodEn: "Warm Analog",
+    moodVi: "Hoài Niệm Ấm Áp",
+    accentHex: "#D48C46",
+    swatches: ["#18100C", "#4D2B1B", "#C8833A", "#B43E2F"],
     gradient: {
-      x0: 0,
+      x0: 0.1,
       y0: 0,
-      x1: 0.24,
+      x1: 0.9,
       y1: 1,
       stops: [
-        { offset: 0, color: "#121A2E" },
-        { offset: 0.34, color: "#1D2844" },
-        { offset: 0.65, color: "#343052" },
-        { offset: 0.86, color: "#433B61" },
-        { offset: 1, color: "#171F36" },
+        { offset: 0, color: "#1B110D" },
+        { offset: 0.38, color: "#321C13" },
+        { offset: 0.72, color: "#26150E" },
+        { offset: 1, color: "#120B08" },
       ],
     },
-    ambientPools: [
-      { nx: 0.22, ny: 0.34, radiusScale: 0.58, rgb: "120, 134, 178", alpha: 0.16 },
-      { nx: 0.76, ny: 0.42, radiusScale: 0.6, rgb: "145, 132, 184", alpha: 0.16 },
-      { nx: 0.48, ny: 0.72, radiusScale: 0.62, rgb: "78, 70, 114", alpha: 0.22 },
-    ],
-    motif: "layered_clouds",
-    motifPrimaryRgba: "rgba(181, 174, 216, 0.12)",
-    motifSecondaryRgba: "rgba(86, 82, 126, 0.22)",
-    veil2dStops: [
-      "rgba(29, 40, 68, 0)",
-      "rgba(104, 96, 148, 0.16)",
-      "rgba(18, 26, 46, 0)",
-    ],
-    veils3d: [
-      { x: -380, y: 200, z: -48, w: 1420, h: 780, colorHex: 0x7d84b0, opacity: 0.2 },
-      { x: 380, y: -40, z: -42, w: 1460, h: 840, colorHex: 0x675b91, opacity: 0.24 },
-      { x: -80, y: -240, z: -50, w: 1580, h: 880, colorHex: 0x4c4470, opacity: 0.28 },
-      { x: 260, y: 260, z: -36, w: 1220, h: 720, colorHex: 0x3b486e, opacity: 0.26 },
-      { x: -240, y: -100, z: -30, w: 1280, h: 700, colorHex: 0x8d86b8, opacity: 0.14 },
-      { x: 140, y: 40, z: -26, w: 1180, h: 680, colorHex: 0x6e78a6, opacity: 0.12 },
-      { x: -120, y: -320, z: -22, w: 1340, h: 720, colorHex: 0x554d7c, opacity: 0.18 },
-    ],
-    driftSpeed: 2.2,
-    driftAmpMultiplier: 2.0,
-    particles: {
-      mode: "cloud_wind",
-      count3d: 34,
-      count2d: 28,
-      primaryHex: 0xd9d6eb,
-      primaryRgb: "217, 214, 235",
-      secondaryRgb: "141, 146, 184",
-      size3d: 2.8,
-      opacity3d: 0.15,
-      opacity2d: 0.13,
-      velX: [5.5, 11.5],
-      velY: [-0.6, 0.8],
-    },
     vignette: {
-      midRgba: "rgba(14, 20, 36, 0.12)",
-      edgeRgba: "rgba(11, 15, 28, 0.38)",
-      innerRadiusRatio: 0.4,
-    },
-    lighting: {
-      hemiSkyHex: 0x8d92b8,
-      hemiGroundHex: 0x151c30,
-      hemiIntensity: 0.74,
-      sunHex: 0xe0def0,
-      sunIntensity: 0.84,
-      rimHex: 0x7a8bb5,
-      rimIntensity: 0.4,
-      warmHex: 0xc2b2d4,
-      warmIntensity: 0.18,
-      shadowHex: 0x0d1222,
-      shadowOpacity: 0.22,
-      exposure: 0.98,
-      wallSpillOpacityScale: 0.98,
-    },
-  },
-
-  {
-    id: "rainy_reverie",
-    number: "06",
-    nameEn: "Rainy Reverie",
-    nameVi: "Khúc Mưa Trầm Mặc",
-    taglineEn: "Blue-grey slate · Gentle rain",
-    taglineVi: "Xám xanh trầm · Hạt mưa mảnh",
-    descriptionEn:
-      "Quiet rainy midnight slate with blurred distant window bokeh and delicate slanting rain.",
-    descriptionVi:
-      "Đêm mưa yên tĩnh trên nền xanh xám trầm với ánh đèn nhòe dịu và làn mưa rơi nghiêng nhẹ.",
-    accentHex: "#9CB2C9",
-    swatches: ["#0F1621", "#1A2432", "#303E50", "#9CB2C9"],
-    gradient: {
-      x0: 0,
-      y0: 0,
-      x1: 0.12,
-      y1: 1,
-      stops: [
-        { offset: 0, color: "#0F1621" },
-        { offset: 0.34, color: "#1A2432" },
-        { offset: 0.64, color: "#263344" },
-        { offset: 0.86, color: "#303E50" },
-        { offset: 1, color: "#131B26" },
-      ],
-    },
-    ambientPools: [
-      { nx: 0.26, ny: 0.3, radiusScale: 0.46, rgb: "136, 160, 186", alpha: 0.13 },
-      { nx: 0.72, ny: 0.36, radiusScale: 0.42, rgb: "194, 168, 134", alpha: 0.08 },
-      { nx: 0.38, ny: 0.72, radiusScale: 0.54, rgb: "88, 108, 132", alpha: 0.18 },
-      { nx: 0.78, ny: 0.7, radiusScale: 0.44, rgb: "126, 138, 166", alpha: 0.12 },
-    ],
-    motif: "rain_streaks",
-    motifPrimaryRgba: "rgba(182, 200, 218, 0.10)",
-    motifSecondaryRgba: "rgba(210, 186, 152, 0.08)",
-    veil2dStops: [
-      "rgba(26, 36, 50, 0)",
-      "rgba(72, 92, 114, 0.14)",
-      "rgba(15, 22, 33, 0)",
-    ],
-    veils3d: [
-      { x: -320, y: 180, z: -48, w: 1200, h: 920, colorHex: 0x607891, opacity: 0.16 },
-      { x: 350, y: -110, z: -44, w: 1240, h: 960, colorHex: 0x4c6078, opacity: 0.2 },
-      { x: -60, y: -250, z: -50, w: 1400, h: 1020, colorHex: 0x36475c, opacity: 0.26 },
-      { x: 240, y: 240, z: -38, w: 960, h: 780, colorHex: 0x8c7d72, opacity: 0.09 },
-      { x: -240, y: -140, z: -34, w: 920, h: 740, colorHex: 0x6f859c, opacity: 0.11 },
-      { x: 100, y: 60, z: -28, w: 1100, h: 820, colorHex: 0x52677d, opacity: 0.1 },
-      { x: 0, y: -290, z: -24, w: 1260, h: 860, colorHex: 0x3b4d63, opacity: 0.16 },
-    ],
-    driftSpeed: 0.95,
-    driftAmpMultiplier: 0.85,
-    particles: {
-      mode: "rain",
-      count3d: 48,
-      count2d: 42,
-      primaryHex: 0x9fb4c8,
-      primaryRgb: "168, 188, 208",
-      secondaryRgb: "197, 178, 152",
-      size3d: 2.0,
-      opacity3d: 0.13,
-      opacity2d: 0.13,
-      velX: [-42, -32],
-      velY: [-140, -105],
-    },
-    vignette: {
-      midRgba: "rgba(12, 18, 28, 0.14)",
-      edgeRgba: "rgba(9, 13, 21, 0.44)",
+      midRgba: "rgba(22, 12, 8, 0.16)",
+      edgeRgba: "rgba(10, 6, 4, 0.52)",
       innerRadiusRatio: 0.38,
     },
     lighting: {
-      hemiSkyHex: 0x7d90a6,
-      hemiGroundHex: 0x131b26,
-      hemiIntensity: 0.72,
-      sunHex: 0xcfdbe6,
-      sunIntensity: 0.82,
-      rimHex: 0x6d8299,
-      rimIntensity: 0.38,
-      warmHex: 0xc2ab92,
-      warmIntensity: 0.18,
-      shadowHex: 0x090e17,
-      shadowOpacity: 0.26,
-      exposure: 0.96,
-      wallSpillOpacityScale: 0.95,
+      hemiSkyHex: 0xf2be85,
+      hemiGroundHex: 0x2a140c,
+      hemiIntensity: 0.76,
+      sunHex: 0xffd299,
+      sunIntensity: 0.96,
+      rimHex: 0xb86636,
+      rimIntensity: 0.42,
+      warmHex: 0xff9a44,
+      warmIntensity: 0.48,
+      shadowHex: 0x0d0604,
+      shadowOpacity: 0.28,
+      exposure: 1.02,
+      wallSpillOpacityScale: 1.08,
     },
+    readability: DARK_READABILITY,
+    driftSpeed: 0.85,
+    transitionColorHex: "#2C1810",
   },
-
   {
-    id: "starlit_garden",
-    number: "07",
-    nameEn: "Starlit Garden",
-    nameVi: "Khu Vườn Đêm Sao",
-    taglineEn: "Deep forest blue · Botanical glow",
-    taglineVi: "Xanh rừng đêm · Lá sương mờ",
+    id: "abyssal_bloom",
+    number: "03",
+    category: "fantasy",
+    nameEn: "Abyssal Bloom",
+    nameVi: "Vườn San Hô Đáy Thẳm",
+    taglineEn: "Bioluminescent jellyfish · Coral · God rays",
+    taglineVi: "Sứa phát sáng · San hô · Tia sáng đáy biển",
     descriptionEn:
-      "Quiet nocturnal garden in deep forest-teal and muted violet with soft botanical silhouettes.",
+      "Quiet midnight ocean trench crossed by shimmering sunbeams, pulsing translucent jellyfish, neon coral fans and rising sea bubbles.",
     descriptionVi:
-      "Khu vườn đêm thanh bình với sắc xanh rừng trầm, tím dịu và bóng lá mảnh nơi rìa khung hình.",
-    accentHex: "#A8BEB2",
-    swatches: ["#0D1820", "#152530", "#2F2944", "#A8BEB2"],
-    gradient: {
-      x0: 0,
-      y0: 0,
-      x1: 0.15,
-      y1: 1,
-      stops: [
-        { offset: 0, color: "#0D1820" },
-        { offset: 0.32, color: "#152530" },
-        { offset: 0.62, color: "#24313E" },
-        { offset: 0.84, color: "#2F2944" },
-        { offset: 1, color: "#101B22" },
-      ],
-    },
-    ambientPools: [
-      { nx: 0.25, ny: 0.3, radiusScale: 0.54, rgb: "102, 134, 128", alpha: 0.15 },
-      { nx: 0.72, ny: 0.36, radiusScale: 0.54, rgb: "132, 120, 158", alpha: 0.14 },
-      { nx: 0.48, ny: 0.74, radiusScale: 0.6, rgb: "76, 98, 102", alpha: 0.18 },
-    ],
-    motif: "botanical_silhouettes",
-    motifPrimaryRgba: "rgba(22, 36, 40, 0.42)",
-    motifSecondaryRgba: "rgba(180, 206, 192, 0.18)",
-    veil2dStops: [
-      "rgba(21, 37, 48, 0)",
-      "rgba(74, 102, 98, 0.13)",
-      "rgba(13, 24, 32, 0)",
-    ],
-    veils3d: [
-      { x: -340, y: 180, z: -48, w: 1200, h: 940, colorHex: 0x4f706b, opacity: 0.18 },
-      { x: 350, y: -110, z: -44, w: 1260, h: 980, colorHex: 0x675b85, opacity: 0.18 },
-      { x: -50, y: -250, z: -50, w: 1420, h: 1040, colorHex: 0x2f434a, opacity: 0.26 },
-      { x: 240, y: 240, z: -38, w: 1080, h: 840, colorHex: 0x263842, opacity: 0.24 },
-      { x: -260, y: -150, z: -34, w: 960, h: 780, colorHex: 0x73948b, opacity: 0.11 },
-      { x: 90, y: 50, z: -28, w: 1120, h: 860, colorHex: 0x7e729c, opacity: 0.09 },
-      { x: 0, y: -300, z: -24, w: 1280, h: 880, colorHex: 0x3b4f52, opacity: 0.15 },
-    ],
-    driftSpeed: 0.9,
-    driftAmpMultiplier: 1.05,
-    particles: {
-      mode: "fireflies",
-      count3d: 44,
-      count2d: 34,
-      primaryHex: 0xd4e2d8,
-      primaryRgb: "212, 226, 216",
-      secondaryRgb: "164, 152, 194",
-      size3d: 2.7,
-      opacity3d: 0.17,
-      opacity2d: 0.16,
-      velX: [-2.4, 2.4],
-      velY: [1.0, 3.4],
-    },
-    vignette: {
-      midRgba: "rgba(11, 20, 26, 0.12)",
-      edgeRgba: "rgba(8, 14, 20, 0.42)",
-      innerRadiusRatio: 0.4,
-    },
-    lighting: {
-      hemiSkyHex: 0x869e9c,
-      hemiGroundHex: 0x101c22,
-      hemiIntensity: 0.72,
-      sunHex: 0xdce8e4,
-      sunIntensity: 0.85,
-      rimHex: 0x7a7099,
-      rimIntensity: 0.36,
-      warmHex: 0xc2b89e,
-      warmIntensity: 0.2,
-      shadowHex: 0x091117,
-      shadowOpacity: 0.24,
-      exposure: 0.98,
-      wallSpillOpacityScale: 1.0,
-    },
-  },
-
-  {
-    id: "minimal_noir",
-    number: "08",
-    nameEn: "Minimal Noir",
-    nameVi: "Phòng Thu Tối Giản",
-    taglineEn: "Charcoal · Soft neutral studio",
-    taglineVi: "Than chì · Ánh sáng studio",
-    descriptionEn:
-      "Refined matte charcoal & graphite acoustic studio backdrop with soft overhead neutral falloff.",
-    descriptionVi:
-      "Không gian phòng thu âm học tối giản với sắc than chì mịn màng và nguồn sáng trung tính dịu nhẹ.",
-    accentHex: "#B5B0BD",
-    swatches: ["#15161A", "#1E2026", "#2A2D35", "#B5B0BD"],
+      "Vực biển sâu tĩnh lặng xuyên bởi luồng sáng khúc xạ, đàn sứa trong suốt bồng bềnh và rạn san hô phát quang huyền ảo.",
+    moodEn: "Bioluminescent Deep",
+    moodVi: "Đại Dương Phát Quang",
+    accentHex: "#30E0CE",
+    swatches: ["#03101D", "#082A42", "#2CE6D2", "#FF6EA8"],
     gradient: {
       x0: 0,
       y0: 0,
       x1: 0,
       y1: 1,
       stops: [
-        { offset: 0, color: "#15161A" },
-        { offset: 0.34, color: "#1E2026" },
-        { offset: 0.64, color: "#2A2D35" },
-        { offset: 0.86, color: "#23252C" },
-        { offset: 1, color: "#121317" },
+        { offset: 0, color: "#09304A" },
+        { offset: 0.34, color: "#061D33" },
+        { offset: 0.72, color: "#041222" },
+        { offset: 1, color: "#020A14" },
       ],
     },
-    ambientPools: [
-      { nx: 0.5, ny: 0.32, radiusScale: 0.56, rgb: "168, 170, 178", alpha: 0.11 },
-      { nx: 0.32, ny: 0.65, radiusScale: 0.5, rgb: "120, 122, 130", alpha: 0.1 },
-    ],
-    motif: "studio_grain",
-    motifPrimaryRgba: "rgba(196, 198, 206, 0.08)",
-    motifSecondaryRgba: "rgba(128, 130, 138, 0.05)",
-    veil2dStops: [
-      "rgba(30, 32, 38, 0)",
-      "rgba(84, 86, 94, 0.10)",
-      "rgba(18, 19, 23, 0)",
-    ],
-    veils3d: [
-      { x: 0, y: 180, z: -46, w: 1320, h: 980, colorHex: 0x626570, opacity: 0.14 },
-      { x: -300, y: -80, z: -42, w: 1120, h: 860, colorHex: 0x454852, opacity: 0.18 },
-      { x: 300, y: -120, z: -44, w: 1140, h: 880, colorHex: 0x3b3e47, opacity: 0.18 },
-      { x: 0, y: -260, z: -36, w: 1280, h: 820, colorHex: 0x2e3138, opacity: 0.2 },
-      { x: -180, y: 140, z: -30, w: 940, h: 740, colorHex: 0x70737d, opacity: 0.08 },
-      { x: 200, y: 120, z: -28, w: 920, h: 720, colorHex: 0x565963, opacity: 0.08 },
-      { x: 0, y: -140, z: -22, w: 1180, h: 780, colorHex: 0x484b54, opacity: 0.1 },
-    ],
-    driftSpeed: 0.5,
-    driftAmpMultiplier: 0.55,
-    particles: {
-      mode: "minimal",
-      count3d: 12,
-      count2d: 10,
-      primaryHex: 0xd4d4d8,
-      primaryRgb: "212, 212, 216",
-      secondaryRgb: "160, 162, 170",
-      size3d: 2.1,
-      opacity3d: 0.09,
-      opacity2d: 0.08,
-      velX: [-0.8, 0.8],
-      velY: [0.6, 1.8],
-    },
     vignette: {
-      midRgba: "rgba(14, 15, 18, 0.14)",
-      edgeRgba: "rgba(10, 11, 14, 0.44)",
+      midRgba: "rgba(4, 18, 32, 0.14)",
+      edgeRgba: "rgba(2, 8, 16, 0.54)",
       innerRadiusRatio: 0.38,
     },
     lighting: {
-      hemiSkyHex: 0xa4a6b0,
-      hemiGroundHex: 0x16171c,
-      hemiIntensity: 0.72,
-      sunHex: 0xe2e3e8,
-      sunIntensity: 0.86,
-      rimHex: 0x7b7e88,
-      rimIntensity: 0.36,
-      warmHex: 0xb8b5ae,
-      warmIntensity: 0.16,
-      shadowHex: 0x0a0b0e,
+      hemiSkyHex: 0x52d6e8,
+      hemiGroundHex: 0x061322,
+      hemiIntensity: 0.82,
+      sunHex: 0xaaf4ff,
+      sunIntensity: 0.92,
+      rimHex: 0x26e0c8,
+      rimIntensity: 0.52,
+      warmHex: 0xf470a8,
+      warmIntensity: 0.28,
+      shadowHex: 0x020810,
       shadowOpacity: 0.26,
-      exposure: 0.96,
+      exposure: 1.0,
+      wallSpillOpacityScale: 1.06,
+    },
+    readability: DARK_READABILITY,
+    driftSpeed: 0.95,
+    transitionColorHex: "#062036",
+  },
+  {
+    id: "solstice_desert",
+    number: "04",
+    category: "nature",
+    nameEn: "Solstice Desert",
+    nameVi: "Sa Mạc Hạ Chí",
+    taglineEn: "Sculpted dunes · Low sun · Desert mirage",
+    taglineVi: "Cồn cát vàng · Mặt trời lặn · Ảo ảnh",
+    descriptionEn:
+      "Sweeping sculptural sand dunes etched under an amber solstice sun, sandstone arches, shimmering heat haze and desert breeze.",
+    descriptionVi:
+      "Những dải cồn cát uốn lượn dưới mặt trời hạ chí rực ấm, cổng đá sa thạch cổ kính và làn bụi cát bay ngang chân trời.",
+    moodEn: "Golden Mirage",
+    moodVi: "Hoàng Hôn Cồn Cát",
+    accentHex: "#E8A04C",
+    swatches: ["#3B2332", "#B85A34", "#E29D54", "#FCE3A4"],
+    gradient: {
+      x0: 0,
+      y0: 0,
+      x1: 0,
+      y1: 1,
+      stops: [
+        { offset: 0, color: "#362030" },
+        { offset: 0.32, color: "#804036" },
+        { offset: 0.64, color: "#CE7A3E" },
+        { offset: 1, color: "#7D4424" },
+      ],
+    },
+    vignette: {
+      midRgba: "rgba(42, 20, 18, 0.1)",
+      edgeRgba: "rgba(28, 14, 12, 0.42)",
+      innerRadiusRatio: 0.42,
+    },
+    lighting: {
+      hemiSkyHex: 0xffd2a0,
+      hemiGroundHex: 0x4b2416,
+      hemiIntensity: 0.88,
+      sunHex: 0xffe4b2,
+      sunIntensity: 1.08,
+      rimHex: 0xf49450,
+      rimIntensity: 0.44,
+      warmHex: 0xffb85e,
+      warmIntensity: 0.42,
+      shadowHex: 0x24100a,
+      shadowOpacity: 0.24,
+      exposure: 1.0,
       wallSpillOpacityScale: 0.9,
     },
+    readability: MEDIUM_READABILITY,
+    driftSpeed: 1.05,
+    transitionColorHex: "#9C5536",
+  },
+  {
+    id: "winter_letter",
+    number: "05",
+    category: "nature",
+    nameEn: "Winter Letter",
+    nameVi: "Lá Thư Mùa Đông",
+    taglineEn: "Snowy pines · Hearth cabin · Falling snow",
+    taglineVi: "Rừng thông tuyết · Cabin ấm áp · Tuyết rơi",
+    descriptionEn:
+      "Crisp winter valley of snow-draped pines and a distant timber cabin glowing with warm amber window light through falling snow.",
+    descriptionVi:
+      "Thung lũng tuyết trắng với rừng thông phủ băng, mái nhà gỗ nhỏ hắt ánh đèn sưởi vàng ấm áp giữa màn tuyết rơi.",
+    moodEn: "Cozy Nocturne",
+    moodVi: "Tuyết Đêm Ấm Cúng",
+    accentHex: "#F5AC54",
+    swatches: ["#101B2E", "#2C4264", "#E2ECF6", "#F6AA54"],
+    gradient: {
+      x0: 0,
+      y0: 0,
+      x1: 0,
+      y1: 1,
+      stops: [
+        { offset: 0, color: "#0D1729" },
+        { offset: 0.42, color: "#1C2E4A" },
+        { offset: 0.76, color: "#324969" },
+        { offset: 1, color: "#DCE6F0" },
+      ],
+    },
+    vignette: {
+      midRgba: "rgba(10, 18, 34, 0.14)",
+      edgeRgba: "rgba(8, 12, 24, 0.46)",
+      innerRadiusRatio: 0.4,
+    },
+    lighting: {
+      hemiSkyHex: 0xbdd4ef,
+      hemiGroundHex: 0x1a283e,
+      hemiIntensity: 0.82,
+      sunHex: 0xeaf2fa,
+      sunIntensity: 0.92,
+      rimHex: 0x8db2dc,
+      rimIntensity: 0.4,
+      warmHex: 0xffb15c,
+      warmIntensity: 0.36,
+      shadowHex: 0x0a1220,
+      shadowOpacity: 0.24,
+      exposure: 0.99,
+      wallSpillOpacityScale: 0.95,
+    },
+    readability: DARK_READABILITY,
+    driftSpeed: 0.9,
+    transitionColorHex: "#1B2C46",
+  },
+  {
+    id: "glass_cathedral",
+    number: "06",
+    category: "architecture",
+    nameEn: "Glass Cathedral",
+    nameVi: "Thánh Đường Kính Màu",
+    taglineEn: "Gothic arches · Rose window · Light shafts",
+    taglineVi: "Vòm Gothic · Cửa sổ hoa hồng · Tia màu",
+    descriptionEn:
+      "Soaring Gothic stone vaulting anchored by a polychrome rose window casting diagonal ruby, sapphire and gold light shafts.",
+    descriptionVi:
+      "Vòm đá Gothic vươn cao với cửa sổ kính hoa hồng rực rỡ, chiếu những vệt nắng hồng ngọc, lam ngọc và vàng xuyên gian điện.",
+    moodEn: "Polychrome Stone",
+    moodVi: "Kiến Trúc Kính Màu",
+    accentHex: "#E06088",
+    swatches: ["#141020", "#332B4C", "#E0567B", "#4AA8E8"],
+    gradient: {
+      x0: 0,
+      y0: 0,
+      x1: 0,
+      y1: 1,
+      stops: [
+        { offset: 0, color: "#120E1D" },
+        { offset: 0.42, color: "#211C35" },
+        { offset: 0.78, color: "#181428" },
+        { offset: 1, color: "#0D0B16" },
+      ],
+    },
+    vignette: {
+      midRgba: "rgba(14, 10, 24, 0.14)",
+      edgeRgba: "rgba(8, 6, 16, 0.52)",
+      innerRadiusRatio: 0.38,
+    },
+    lighting: {
+      hemiSkyHex: 0xa298d4,
+      hemiGroundHex: 0x161224,
+      hemiIntensity: 0.78,
+      sunHex: 0xf4e4f8,
+      sunIntensity: 0.9,
+      rimHex: 0x5cb8f2,
+      rimIntensity: 0.46,
+      warmHex: 0xe6688a,
+      warmIntensity: 0.36,
+      shadowHex: 0x090710,
+      shadowOpacity: 0.28,
+      exposure: 1.0,
+      wallSpillOpacityScale: 1.05,
+    },
+    readability: DARK_READABILITY,
+    driftSpeed: 0.75,
+    transitionColorHex: "#201A32",
+  },
+  {
+    id: "cloud_kingdom",
+    number: "07",
+    category: "fantasy",
+    nameEn: "Cloud Kingdom",
+    nameVi: "Vương Quốc Mây Trời",
+    taglineEn: "Floating clouds · Pastel sky · Sky spires",
+    taglineVi: "Mây bồng bềnh · Trời pastel · Tháp trời",
+    descriptionEn:
+      "Airy sunlit sky sanctuary with billowing sculpted cumulus clouds, floating ivory-and-gold spires and soft breeze shimmer.",
+    descriptionVi:
+      "Bầu trời pastel ngập nắng mai, những tầng mây trắng phồng bồng bềnh ôm lấy các ngọn tháp trắng viền vàng lơ lửng.",
+    moodEn: "Pastel Daydream",
+    moodVi: "Thiên Không Tươi Sáng",
+    accentHex: "#62A6DF",
+    swatches: ["#9FD0F7", "#F7DCE7", "#FFFFFF", "#E6B86E"],
+    gradient: {
+      x0: 0,
+      y0: 0,
+      x1: 0.12,
+      y1: 1,
+      stops: [
+        { offset: 0, color: "#9CCDF6" },
+        { offset: 0.42, color: "#D6E8FA" },
+        { offset: 0.76, color: "#F6E2EC" },
+        { offset: 1, color: "#EBDDF2" },
+      ],
+    },
+    vignette: {
+      midRgba: "rgba(120, 148, 184, 0.04)",
+      edgeRgba: "rgba(74, 96, 134, 0.24)",
+      innerRadiusRatio: 0.44,
+    },
+    lighting: {
+      hemiSkyHex: 0xffffff,
+      hemiGroundHex: 0xc2b6d6,
+      hemiIntensity: 1.06,
+      sunHex: 0xfff8ed,
+      sunIntensity: 1.14,
+      rimHex: 0x98ccf8,
+      rimIntensity: 0.46,
+      warmHex: 0xf4c284,
+      warmIntensity: 0.3,
+      shadowHex: 0x5c6f8e,
+      shadowOpacity: 0.14,
+      exposure: 1.0,
+      wallSpillOpacityScale: 0.55,
+    },
+    readability: BRIGHT_READABILITY,
+    driftSpeed: 1.05,
+    transitionColorHex: "#CFE4F7",
+  },
+  {
+    id: "pixel_paradise",
+    number: "08",
+    category: "retro",
+    nameEn: "Pixel Paradise",
+    nameVi: "Thiên Đường 8-Bit",
+    taglineEn: "Voxel islands · 8-bit sky · Stepped falls",
+    taglineVi: "Đảo khối pixel · Trời 8-bit · Thác bậc thang",
+    descriptionEn:
+      "Crisp retro 16-bit landscape with quantized sky bands, blocky floating voxel islands, stepped waterfalls and square star sparkles.",
+    descriptionVi:
+      "Thế giới retro 16-bit sắc cạnh với dải trời phân bậc, đảo nổi khối vuông, thác nước pixel chuyển động và hạt sao vuông.",
+    moodEn: "Crisp Voxel Retro",
+    moodVi: "Hoài Cổ 8-Bit Rực Rỡ",
+    accentHex: "#38D96C",
+    swatches: ["#1D2B53", "#29ADFF", "#00E436", "#FFEC27"],
+    gradient: {
+      x0: 0,
+      y0: 0,
+      x1: 0,
+      y1: 1,
+      stops: [
+        { offset: 0, color: "#1D2B53" },
+        { offset: 0.34, color: "#27538C" },
+        { offset: 0.68, color: "#2983C8" },
+        { offset: 1, color: "#19335E" },
+      ],
+    },
+    vignette: {
+      midRgba: "rgba(18, 26, 54, 0.08)",
+      edgeRgba: "rgba(12, 18, 38, 0.38)",
+      innerRadiusRatio: 0.44,
+    },
+    lighting: {
+      hemiSkyHex: 0x8bd6ff,
+      hemiGroundHex: 0x1d2b53,
+      hemiIntensity: 0.94,
+      sunHex: 0xfff7c8,
+      sunIntensity: 1.06,
+      rimHex: 0x45e880,
+      rimIntensity: 0.42,
+      warmHex: 0xffd84d,
+      warmIntensity: 0.3,
+      shadowHex: 0x0f1830,
+      shadowOpacity: 0.22,
+      exposure: 1.0,
+      wallSpillOpacityScale: 0.85,
+    },
+    readability: MEDIUM_READABILITY,
+    driftSpeed: 1.1,
+    transitionColorHex: "#244A7E",
+  },
+  {
+    id: "amber_forest",
+    number: "09",
+    category: "nature",
+    nameEn: "Amber Forest",
+    nameVi: "Rừng Thu Hổ Phách",
+    taglineEn: "Autumn woods · Sun shafts · Falling leaves",
+    taglineVi: "Rừng thu vàng · Nắng xuyên tán · Lá rơi",
+    descriptionEn:
+      "Golden woodland clearing with towering autumn trunks, diagonal amber sun shafts pouring through canopies and tumbling maple leaves.",
+    descriptionVi:
+      "Khu rừng mùa thu với thân cây cổ thụ, những luồng nắng mật ong xiên qua kẽ lá và từng chiếc lá phong đỏ vàng xoay mình rơi xuống.",
+    moodEn: "Sunlit Woodland",
+    moodVi: "Rừng Thu Vàng Rực",
+    accentHex: "#E89238",
+    swatches: ["#22150E", "#5A3016", "#D97824", "#F2BA52"],
+    gradient: {
+      x0: 0.15,
+      y0: 0,
+      x1: 0.85,
+      y1: 1,
+      stops: [
+        { offset: 0, color: "#3B2212" },
+        { offset: 0.36, color: "#683B1A" },
+        { offset: 0.72, color: "#412412" },
+        { offset: 1, color: "#1E1109" },
+      ],
+    },
+    vignette: {
+      midRgba: "rgba(28, 16, 8, 0.14)",
+      edgeRgba: "rgba(16, 9, 4, 0.5)",
+      innerRadiusRatio: 0.38,
+    },
+    lighting: {
+      hemiSkyHex: 0xf4c278,
+      hemiGroundHex: 0x2a160a,
+      hemiIntensity: 0.84,
+      sunHex: 0xffe09c,
+      sunIntensity: 1.04,
+      rimHex: 0xe68436,
+      rimIntensity: 0.44,
+      warmHex: 0xffb24c,
+      warmIntensity: 0.42,
+      shadowHex: 0x160a04,
+      shadowOpacity: 0.26,
+      exposure: 1.0,
+      wallSpillOpacityScale: 0.98,
+    },
+    readability: DARK_READABILITY,
+    driftSpeed: 1.0,
+    transitionColorHex: "#4D2B14",
+  },
+  {
+    id: "celestial_observatory",
+    number: "10",
+    category: "celestial",
+    nameEn: "Celestial Observatory",
+    nameVi: "Đài Thiên Văn Cổ",
+    taglineEn: "Brass armillary · Constellations · Star dome",
+    taglineVi: "Hỗn thiên nghi · Chòm sao · Vòm tinh tú",
+    descriptionEn:
+      "Deep indigo planetarium vault housing rotating antique brass armillary gimbals, engraved constellation arcs and orbiting moons.",
+    descriptionVi:
+      "Vòm thiên văn xanh chàm khắc bản đồ chòm sao cổ, vòng hỗn thiên nghi bằng đồng xoay chuyển nhịp nhàng cùng các hành tinh nhỏ.",
+    moodEn: "Astronomical Brass",
+    moodVi: "Thiên Văn Cổ Điển",
+    accentHex: "#D6AF64",
+    swatches: ["#090E22", "#1C294E", "#D6AF64", "#EAE5DA"],
+    gradient: {
+      x0: 0,
+      y0: 0,
+      x1: 0.2,
+      y1: 1,
+      stops: [
+        { offset: 0, color: "#090E22" },
+        { offset: 0.42, color: "#141E3E" },
+        { offset: 0.78, color: "#1B284C" },
+        { offset: 1, color: "#080B18" },
+      ],
+    },
+    vignette: {
+      midRgba: "rgba(8, 12, 28, 0.14)",
+      edgeRgba: "rgba(5, 8, 20, 0.52)",
+      innerRadiusRatio: 0.4,
+    },
+    lighting: {
+      hemiSkyHex: 0x98b0e2,
+      hemiGroundHex: 0x10162b,
+      hemiIntensity: 0.78,
+      sunHex: 0xf6ebd2,
+      sunIntensity: 0.95,
+      rimHex: 0x6f92d6,
+      rimIntensity: 0.42,
+      warmHex: 0xd9b066,
+      warmIntensity: 0.36,
+      shadowHex: 0x060914,
+      shadowOpacity: 0.26,
+      exposure: 1.0,
+      wallSpillOpacityScale: 1.02,
+    },
+    readability: DARK_READABILITY,
+    driftSpeed: 0.75,
+    transitionColorHex: "#141D38",
+  },
+  {
+    id: "paper_dreams",
+    number: "11",
+    category: "abstract",
+    nameEn: "Paper Dreams",
+    nameVi: "Giấc Mơ Giấy Thủ Công",
+    taglineEn: "Cut-paper layers · Origami birds · Diorama",
+    taglineVi: "Giấy cắt lớp · Chim hạc giấy · Đổ bóng",
+    descriptionEn:
+      "Tactile handmade paper-craft diorama with depth-stacked deckled hills casting crisp paper shadows, string-hung sun and swaying origami birds.",
+    descriptionVi:
+      "Không gian cắt dán thủ công từ nhiều lớp giấy mỹ thuật đổ bóng nổi khối, mặt trời treo dây và đàn hạc giấy chao nghiêng nhẹ nhàng.",
+    moodEn: "Tactile Papercraft",
+    moodVi: "Thủ Công Giấy Nổi",
+    accentHex: "#D97454",
+    swatches: ["#F5EFE4", "#E4D4BE", "#DF7A58", "#507B88"],
+    gradient: {
+      x0: 0,
+      y0: 0,
+      x1: 0,
+      y1: 1,
+      stops: [
+        { offset: 0, color: "#F7F1E7" },
+        { offset: 0.45, color: "#EFE4D4" },
+        { offset: 0.8, color: "#E4D4BE" },
+        { offset: 1, color: "#D2BFAA" },
+      ],
+    },
+    vignette: {
+      midRgba: "rgba(130, 108, 86, 0.05)",
+      edgeRgba: "rgba(86, 68, 52, 0.26)",
+      innerRadiusRatio: 0.44,
+    },
+    lighting: {
+      hemiSkyHex: 0xfff8ee,
+      hemiGroundHex: 0xb6a28c,
+      hemiIntensity: 1.04,
+      sunHex: 0xfff3de,
+      sunIntensity: 1.12,
+      rimHex: 0xf0c29e,
+      rimIntensity: 0.36,
+      warmHex: 0xe68866,
+      warmIntensity: 0.28,
+      shadowHex: 0x624e3e,
+      shadowOpacity: 0.18,
+      exposure: 1.0,
+      wallSpillOpacityScale: 0.52,
+    },
+    readability: BRIGHT_READABILITY,
+    driftSpeed: 0.85,
+    transitionColorHex: "#EFE5D6",
+  },
+  {
+    id: "golden_reverie",
+    number: "12",
+    category: "architecture",
+    nameEn: "Golden Reverie",
+    nameVi: "Hoàng Kim Art Deco",
+    taglineEn: "Emerald lacquer · Champagne gold · Sunburst",
+    taglineVi: "Ngọc lục bảo · Vàng champagne · Hình học",
+    descriptionEn:
+      "Opulent 1920s Art Deco salon dressed in deep lacquered emerald green, fluted champagne-gold sunbursts, chevron arches and brass pendulums.",
+    descriptionVi:
+      "Sảnh Art Deco sang trọng với nền sơn mài xanh ngọc lục bảo thẫm, họa tiết tia nắng vàng champagne đối xứng và con lắc đồng nhịp nhàng.",
+    moodEn: "Emerald Art Deco",
+    moodVi: "Sang Trọng Ngọc & Vàng",
+    accentHex: "#DFBE74",
+    swatches: ["#08201A", "#133D32", "#DFBE74", "#FAF0D7"],
+    gradient: {
+      x0: 0,
+      y0: 0,
+      x1: 0,
+      y1: 1,
+      stops: [
+        { offset: 0, color: "#09211B" },
+        { offset: 0.4, color: "#12382E" },
+        { offset: 0.78, color: "#0C2921" },
+        { offset: 1, color: "#061612" },
+      ],
+    },
+    vignette: {
+      midRgba: "rgba(6, 24, 18, 0.14)",
+      edgeRgba: "rgba(4, 14, 10, 0.52)",
+      innerRadiusRatio: 0.4,
+    },
+    lighting: {
+      hemiSkyHex: 0x8ccab4,
+      hemiGroundHex: 0x0a221b,
+      hemiIntensity: 0.8,
+      sunHex: 0xfff0cc,
+      sunIntensity: 0.98,
+      rimHex: 0xdfbe74,
+      rimIntensity: 0.48,
+      warmHex: 0xe8c476,
+      warmIntensity: 0.4,
+      shadowHex: 0x04100c,
+      shadowOpacity: 0.26,
+      exposure: 1.0,
+      wallSpillOpacityScale: 1.04,
+    },
+    readability: DARK_READABILITY,
+    driftSpeed: 0.75,
+    transitionColorHex: "#103228",
+  },
+  {
+    id: "upside_down_city",
+    number: "13",
+    category: "architecture",
+    nameEn: "Upside Down City",
+    nameVi: "Thành Phố Đảo Ngược",
+    taglineEn: "Suspended skyline · Floating blocks · Twilight",
+    taglineVi: "Đô thị lơ lửng · Đảo ngược trọng lực · Hoàng hôn",
+    descriptionEn:
+      "Surreal suspended metropolis hanging down from a twilight sky above floating architectural monoliths lit with warm dusk windows.",
+    descriptionVi:
+      "Thành phố siêu thực mọc ngược từ bầu trời chạng vạng, đối trọng với các khối kiến trúc lơ lửng và ô cửa sổ sáng đèn phía dưới.",
+    moodEn: "Surreal Architecture",
+    moodVi: "Kiến Trúc Siêu Thực",
+    accentHex: "#E8B278",
+    swatches: ["#1C283A", "#465872", "#E8B278", "#A8C4D8"],
+    gradient: {
+      x0: 0,
+      y0: 0,
+      x1: 0,
+      y1: 1,
+      stops: [
+        { offset: 0, color: "#1A2538" },
+        { offset: 0.44, color: "#324560" },
+        { offset: 0.74, color: "#4D5F78" },
+        { offset: 1, color: "#28364A" },
+      ],
+    },
+    vignette: {
+      midRgba: "rgba(18, 26, 40, 0.12)",
+      edgeRgba: "rgba(10, 14, 24, 0.46)",
+      innerRadiusRatio: 0.42,
+    },
+    lighting: {
+      hemiSkyHex: 0x9ab8d8,
+      hemiGroundHex: 0x202c3e,
+      hemiIntensity: 0.86,
+      sunHex: 0xf4e4d0,
+      sunIntensity: 0.98,
+      rimHex: 0x7ea2cc,
+      rimIntensity: 0.42,
+      warmHex: 0xeeb472,
+      warmIntensity: 0.36,
+      shadowHex: 0x0c1420,
+      shadowOpacity: 0.24,
+      exposure: 1.0,
+      wallSpillOpacityScale: 0.9,
+    },
+    readability: MEDIUM_READABILITY,
+    driftSpeed: 0.8,
+    transitionColorHex: "#31425A",
+  },
+  {
+    id: "liquid_world",
+    number: "14",
+    category: "abstract",
+    nameEn: "Liquid World",
+    nameVi: "Thế Giới Chất Lỏng",
+    taglineEn: "Iridescent ripples · Fluid orbs · Chrome flow",
+    taglineVi: "Sóng ngũ sắc · Giọt lỏng lơ lửng · Chuyển động",
+    descriptionEn:
+      "Hypnotic zero-gravity realm of rippling iridescent silk-chrome tides and glossy floating liquid orbs catching pearl reflections.",
+    descriptionVi:
+      "Dòng chảy ngũ sắc lấp lánh như lụa lỏng cùng những khối cầu chất lỏng phản chiếu ánh ngọc trôi nhẹ trong không trọng lực.",
+    moodEn: "Fluid Iridescence",
+    moodVi: "Chất Lỏng Ngũ Sắc",
+    accentHex: "#5AE4DF",
+    swatches: ["#18243E", "#5A4082", "#5AE4DF", "#F69CD8"],
+    gradient: {
+      x0: 0,
+      y0: 0,
+      x1: 1,
+      y1: 1,
+      stops: [
+        { offset: 0, color: "#192642" },
+        { offset: 0.35, color: "#364478" },
+        { offset: 0.7, color: "#54407A" },
+        { offset: 1, color: "#223D54" },
+      ],
+    },
+    vignette: {
+      midRgba: "rgba(18, 24, 46, 0.1)",
+      edgeRgba: "rgba(10, 14, 30, 0.44)",
+      innerRadiusRatio: 0.42,
+    },
+    lighting: {
+      hemiSkyHex: 0xa2ecea,
+      hemiGroundHex: 0x261d3e,
+      hemiIntensity: 0.88,
+      sunHex: 0xf4f8ff,
+      sunIntensity: 1.0,
+      rimHex: 0x5ae4df,
+      rimIntensity: 0.5,
+      warmHex: 0xf498d8,
+      warmIntensity: 0.34,
+      shadowHex: 0x0e1222,
+      shadowOpacity: 0.22,
+      exposure: 1.0,
+      wallSpillOpacityScale: 0.94,
+    },
+    readability: MEDIUM_READABILITY,
+    driftSpeed: 1.05,
+    transitionColorHex: "#364272",
+  },
+  {
+    id: "mushroom_valley",
+    number: "15",
+    category: "fantasy",
+    nameEn: "Mushroom Valley",
+    nameVi: "Thung Lũng Nấm Thần",
+    taglineEn: "Bioluminescent caps · Glowing gills · Spores",
+    taglineVi: "Nấm phát sáng · Bào tử huyền ảo · Rừng đêm",
+    descriptionEn:
+      "Enchanted twilight glade filled with towering luminescent toadstools, striated glowing gills, twisted mycelium and drifting spores.",
+    descriptionVi:
+      "Thung lũng kỳ ảo với những tán nấm khổng lồ phát sáng ngọc bích và tím hồng cùng làn bào tử lung linh trôi trong đêm.",
+    moodEn: "Enchanted Biolume",
+    moodVi: "Rừng Nấm Huyền Ảo",
+    accentHex: "#56F0C8",
+    swatches: ["#110D22", "#2D1E52", "#56F0C8", "#C87DFF"],
+    gradient: {
+      x0: 0,
+      y0: 0,
+      x1: 0,
+      y1: 1,
+      stops: [
+        { offset: 0, color: "#110D24" },
+        { offset: 0.4, color: "#1E173B" },
+        { offset: 0.74, color: "#271F4A" },
+        { offset: 1, color: "#0D1A26" },
+      ],
+    },
+    vignette: {
+      midRgba: "rgba(14, 10, 30, 0.14)",
+      edgeRgba: "rgba(8, 6, 18, 0.52)",
+      innerRadiusRatio: 0.38,
+    },
+    lighting: {
+      hemiSkyHex: 0x9e82f4,
+      hemiGroundHex: 0x0f2024,
+      hemiIntensity: 0.8,
+      sunHex: 0xd6f8ee,
+      sunIntensity: 0.88,
+      rimHex: 0x56f0c8,
+      rimIntensity: 0.52,
+      warmHex: 0xd480ff,
+      warmIntensity: 0.36,
+      shadowHex: 0x080614,
+      shadowOpacity: 0.28,
+      exposure: 1.01,
+      wallSpillOpacityScale: 1.06,
+    },
+    readability: DARK_READABILITY,
+    driftSpeed: 0.95,
+    transitionColorHex: "#1E183C",
+  },
+  {
+    id: "ink_horizon",
+    number: "16",
+    category: "abstract",
+    nameEn: "Ink Horizon",
+    nameVi: "Chân Trời Thủy Mặc",
+    taglineEn: "Sumi-e mountains · Rice paper · White mist",
+    taglineVi: "Núi thủy mặc · Giấy dó · Sương trắng",
+    descriptionEn:
+      "Minimalist Japanese sumi-e ink-wash landscape on warm Xuan rice paper with receding mountain ink gradients, mist and a single red seal.",
+    descriptionVi:
+      "Tranh thủy mặc tối giản trên nền giấy dó ấm với năm lớp núi mờ dần trong sương trắng và một dấu ấn son đỏ điểm xuyết.",
+    moodEn: "Zen Monochrome",
+    moodVi: "Thủy Mặc Tối Giản",
+    accentHex: "#C03A2E",
+    swatches: ["#EFECE4", "#B8B4AC", "#484744", "#C03A2E"],
+    gradient: {
+      x0: 0,
+      y0: 0,
+      x1: 0,
+      y1: 1,
+      stops: [
+        { offset: 0, color: "#F1EEE6" },
+        { offset: 0.44, color: "#E6E2D8" },
+        { offset: 0.78, color: "#D4CFC4" },
+        { offset: 1, color: "#BFBAB0" },
+      ],
+    },
+    vignette: {
+      midRgba: "rgba(96, 94, 88, 0.05)",
+      edgeRgba: "rgba(48, 46, 42, 0.24)",
+      innerRadiusRatio: 0.44,
+    },
+    lighting: {
+      hemiSkyHex: 0xfbf9f4,
+      hemiGroundHex: 0x76746e,
+      hemiIntensity: 1.04,
+      sunHex: 0xfffcf5,
+      sunIntensity: 1.06,
+      rimHex: 0xd0ccc2,
+      rimIntensity: 0.34,
+      warmHex: 0xd8b8a8,
+      warmIntensity: 0.2,
+      shadowHex: 0x383632,
+      shadowOpacity: 0.16,
+      exposure: 0.99,
+      wallSpillOpacityScale: 0.45,
+    },
+    readability: BRIGHT_READABILITY,
+    driftSpeed: 0.65,
+    transitionColorHex: "#E8E4DA",
   },
 ];
 
-export function isValidBackgroundThemeId(id: string | null | undefined): id is BackgroundThemeId {
-  if (!id) return false;
-  return BACKGROUND_THEMES.some((t) => t.id === id);
+const THEME_MAP = new Map<BackgroundThemeId, BackgroundThemeConfig>(
+  BACKGROUND_THEMES.map((t) => [t.id, t])
+);
+
+export function isValidBackgroundThemeId(id: string): id is BackgroundThemeId {
+  return THEME_MAP.has(id as BackgroundThemeId);
 }
 
-export function getBackgroundTheme(id: BackgroundThemeId): BackgroundThemeConfig {
-  return (
-    BACKGROUND_THEMES.find((t) => t.id === id) ??
-    BACKGROUND_THEMES[0]
-  );
+export function getBackgroundTheme(id: string): BackgroundThemeConfig {
+  return THEME_MAP.get(id as BackgroundThemeId) ?? BACKGROUND_THEMES[0];
 }

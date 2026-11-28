@@ -2,7 +2,13 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "re
 import type { Locale, Strings } from "../i18n.ts";
 import { synthEngine } from "../audio/synthEngine.ts";
 import { backgroundThemeManager } from "../theme/BackgroundThemeManager.ts";
-import type { BackgroundThemeConfig, BackgroundThemeId } from "../theme/backgroundThemes.ts";
+import type {
+  BackgroundThemeConfig,
+  BackgroundThemeId,
+  GraphicsQuality,
+  WorldCategory,
+} from "../theme/backgroundThemes.ts";
+import { drawWorldAnimated2D } from "../theme/worlds/worldPainters2d.ts";
 
 interface BackgroundGalleryModalProps {
   open: boolean;
@@ -11,29 +17,17 @@ interface BackgroundGalleryModalProps {
   locale: Locale;
 }
 
-interface PreviewParticle {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  size: number;
-  phase: number;
-}
+type CategoryFilter = "all" | WorldCategory;
 
-function createPreviewParticles(count: number): PreviewParticle[] {
-  const out: PreviewParticle[] = [];
-  for (let i = 0; i < count; i++) {
-    out.push({
-      x: ((i * 73) % 100) / 100,
-      y: ((i * 41) % 100) / 100,
-      vx: (((i % 5) - 2) * 0.012),
-      vy: 0.015 + (i % 4) * 0.008,
-      size: 1.1 + (i % 3) * 0.55,
-      phase: i * 0.9,
-    });
-  }
-  return out;
-}
+const CATEGORY_ORDER: CategoryFilter[] = [
+  "all",
+  "nature",
+  "fantasy",
+  "retro",
+  "architecture",
+  "abstract",
+  "celestial",
+];
 
 export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
   open,
@@ -51,6 +45,10 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
   const [previewId, setPreviewId] = useState<BackgroundThemeId | null>(() =>
     backgroundThemeManager.getPreviewId()
   );
+  const [quality, setQuality] = useState<GraphicsQuality>(() =>
+    backgroundThemeManager.getQuality()
+  );
+  const [category, setCategory] = useState<CategoryFilter>("all");
 
   const selectedId = previewId ?? appliedId;
   const selectedTheme: BackgroundThemeConfig = useMemo(
@@ -58,10 +56,19 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
     [themes, selectedId]
   );
 
+  const visibleThemes = useMemo(
+    () =>
+      category === "all"
+        ? themes
+        : themes.filter((item) => item.category === category),
+    [themes, category]
+  );
+
   useEffect(() => {
     return backgroundThemeManager.subscribe(() => {
       setAppliedId(backgroundThemeManager.getAppliedId());
       setPreviewId(backgroundThemeManager.getPreviewId());
+      setQuality(backgroundThemeManager.getQuality());
     });
   }, []);
 
@@ -71,6 +78,7 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
     if (open) {
       setAppliedId(backgroundThemeManager.getAppliedId());
       setPreviewId(backgroundThemeManager.getPreviewId());
+      setQuality(backgroundThemeManager.getQuality());
       if (!dialog.open) {
         dialog.showModal();
       }
@@ -79,7 +87,6 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
     }
   }, [open]);
 
-  // Animate the hero preview canvas for the currently highlighted/previewed theme
   useEffect(() => {
     if (!open) return;
     const canvas = previewCanvasRef.current;
@@ -87,90 +94,31 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const particles = createPreviewParticles(24);
     let rafId = 0;
-    let lastTime = performance.now();
-
     const drawPreview = (now: number) => {
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
-      lastTime = now;
-
       const w = canvas.width;
       const h = canvas.height;
       const backdrop = backgroundThemeManager.getBackdropCanvas2D(selectedTheme.id);
       ctx.clearRect(0, 0, w, h);
       ctx.drawImage(backdrop, 0, 0, w, h);
-
-      // Subtle animated glow pool
-      const tSec = now * 0.001 * selectedTheme.driftSpeed;
-      const pool = selectedTheme.ambientPools[0];
-      if (pool) {
-        const px = w * (pool.nx + Math.sin(tSec * 0.45) * 0.04 * selectedTheme.driftAmpMultiplier);
-        const py = h * (pool.ny + Math.cos(tSec * 0.38) * 0.03 * selectedTheme.driftAmpMultiplier);
-        const rad = Math.max(w, h) * 0.48;
-        const grad = ctx.createRadialGradient(px, py, 0, px, py, rad);
-        grad.addColorStop(0, `rgba(${pool.rgb}, ${Math.min(0.32, pool.alpha * 1.45)})`);
-        grad.addColorStop(1, `rgba(${pool.rgb}, 0)`);
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, w, h);
-      }
-
-      // Theme-matched ambient particles inside preview card
-      const mode = selectedTheme.particles.mode;
-      const rgb = selectedTheme.particles.primaryRgb;
-      const alphaBase = Math.min(0.45, selectedTheme.particles.opacity2d * 1.35);
-
-      ctx.save();
-      for (const p of particles) {
-        if (mode === "rain") {
-          p.x = (p.x - dt * 0.03 + 1) % 1;
-          p.y = (p.y + dt * 0.42) % 1;
-          ctx.strokeStyle = `rgba(${rgb}, ${alphaBase * 0.9})`;
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(p.x * w, p.y * h);
-          ctx.lineTo(p.x * w - 3, p.y * h + 11);
-          ctx.stroke();
-        } else if (mode === "bubbles") {
-          p.x = (p.x + Math.sin(tSec + p.phase) * dt * 0.01 + 1) % 1;
-          p.y = (p.y - dt * 0.045 + 1) % 1;
-          ctx.strokeStyle = `rgba(${rgb}, ${alphaBase * 0.85})`;
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.arc(p.x * w, p.y * h, p.size * 1.5, 0, Math.PI * 2);
-          ctx.stroke();
-        } else if (mode === "fireflies") {
-          p.x = (p.x + Math.cos(tSec * 0.7 + p.phase) * dt * 0.015 + 1) % 1;
-          p.y = (p.y + Math.sin(tSec * 0.6 + p.phase) * dt * 0.015 + 1) % 1;
-          const pulse = 0.45 + 0.55 * Math.sin(tSec * 2.2 + p.phase);
-          ctx.fillStyle = `rgba(${rgb}, ${alphaBase * pulse * 1.2})`;
-          ctx.beginPath();
-          ctx.arc(p.x * w, p.y * h, p.size * 1.25, 0, Math.PI * 2);
-          ctx.fill();
-        } else {
-          const driftX = mode === "cloud_wind" ? 0.032 : 0.008;
-          p.x = (p.x + dt * driftX + 1) % 1;
-          p.y = (p.y - dt * p.vy * 0.28 + 1) % 1;
-          const fade = mode === "minimal" ? 0.4 : 0.85;
-          ctx.fillStyle = `rgba(${rgb}, ${alphaBase * fade})`;
-          ctx.beginPath();
-          ctx.arc(p.x * w, p.y * h, p.size, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-      ctx.restore();
-
+      drawWorldAnimated2D(ctx, w, h, selectedTheme.id, now, quality === "low");
       rafId = requestAnimationFrame(drawPreview);
     };
 
     rafId = requestAnimationFrame(drawPreview);
     return () => cancelAnimationFrame(rafId);
-  }, [open, selectedTheme]);
+  }, [open, selectedTheme, quality]);
 
   const handleSelectCard = (id: BackgroundThemeId) => {
     synthEngine.unlock();
     synthEngine.playUiTick();
     backgroundThemeManager.previewTheme(id);
+  };
+
+  const handleToggleQuality = (next: GraphicsQuality) => {
+    synthEngine.unlock();
+    synthEngine.playUiTick();
+    backgroundThemeManager.setQuality(next);
   };
 
   const handleApply = () => {
@@ -207,7 +155,6 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
     }
   };
 
-  // Light-dismiss fallback for browsers without native closedby="any"
   const handleBackdropClick = (event: React.MouseEvent<HTMLDialogElement>) => {
     if ("closedBy" in HTMLDialogElement.prototype) return;
     const dialog = dialogRef.current;
@@ -224,7 +171,9 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
   };
 
   const selectedName = locale === "vi" ? selectedTheme.nameVi : selectedTheme.nameEn;
-  const selectedDesc = locale === "vi" ? selectedTheme.descriptionVi : selectedTheme.descriptionEn;
+  const selectedDesc =
+    locale === "vi" ? selectedTheme.descriptionVi : selectedTheme.descriptionEn;
+  const selectedMood = locale === "vi" ? selectedTheme.moodVi : selectedTheme.moodEn;
   const isSelectedApplied = selectedId === appliedId && previewId === null;
 
   return (
@@ -237,14 +186,14 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
       onClick={handleBackdropClick}
     >
       <div className="bg-gallery-shell">
-        {/* Header */}
+        {/* Header + Hardware Quality Switch */}
         <div
           style={{
             display: "flex",
             alignItems: "flex-start",
             justifyContent: "space-between",
             gap: 12,
-            padding: "16px 18px 12px",
+            padding: "14px 18px 10px",
             borderBottom: "1px solid rgba(181, 176, 189, 0.12)",
           }}
         >
@@ -256,39 +205,122 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                 fontSize: 16,
                 fontWeight: 600,
                 letterSpacing: "0.01em",
-                color: "#D4CED1",
+                color: "#EAE6EE",
               }}
             >
               {t.galleryTitle}
             </h1>
             <p
               style={{
-                margin: "4px 0 0",
-                fontSize: 12,
-                lineHeight: 1.45,
-                color: "#89819F",
+                margin: "3px 0 0",
+                fontSize: 11.5,
+                lineHeight: 1.4,
+                color: "#9A93B0",
               }}
             >
               {t.gallerySubtitle}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={handleDismiss}
-            aria-label={t.galleryClose}
-            className="hw-btn"
-            style={{
-              width: 30,
-              height: 30,
-              padding: 0,
-              display: "grid",
-              placeItems: "center",
-              fontSize: 14,
-              flexShrink: 0,
-            }}
-          >
-            ✕
-          </button>
+
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+            {/* Quality tier switch for weaker computers */}
+            <div
+              role="group"
+              aria-label={t.galleryQualityLabel}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 2,
+                padding: 2,
+                borderRadius: 8,
+                background: "rgba(15, 18, 30, 0.72)",
+                border: "1px solid rgba(181, 176, 189, 0.16)",
+              }}
+            >
+              {(["high", "low"] as GraphicsQuality[]).map((q) => {
+                const active = quality === q;
+                return (
+                  <button
+                    key={q}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => handleToggleQuality(q)}
+                    style={{
+                      border: "none",
+                      borderRadius: 6,
+                      padding: "4px 8px",
+                      fontSize: 10.5,
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      background: active ? "rgba(197, 167, 124, 0.24)" : "transparent",
+                      color: active ? "#F3E4CA" : "#89819F",
+                    }}
+                  >
+                    {q === "high" ? t.galleryQualityHigh : t.galleryQualityLite}
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={handleDismiss}
+              aria-label={t.galleryClose}
+              className="hw-btn"
+              style={{
+                width: 30,
+                height: 30,
+                padding: 0,
+                display: "grid",
+                placeItems: "center",
+                fontSize: 14,
+              }}
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+
+        {/* Category Exhibition Tabs */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 5,
+            padding: "9px 18px",
+            borderBottom: "1px solid rgba(181, 176, 189, 0.1)",
+            overflowX: "auto",
+            flexShrink: 0,
+          }}
+        >
+          {CATEGORY_ORDER.map((cat) => {
+            const active = category === cat;
+            return (
+              <button
+                key={cat}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setCategory(cat)}
+                style={{
+                  borderRadius: 999,
+                  padding: "4px 10px",
+                  fontSize: 11,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                  background: active
+                    ? "rgba(212, 206, 209, 0.16)"
+                    : "rgba(25, 30, 48, 0.55)",
+                  border: active
+                    ? `1px solid ${selectedTheme.accentHex}AA`
+                    : "1px solid rgba(181, 176, 189, 0.14)",
+                  color: active ? "#F2EEF6" : "#9A93B0",
+                }}
+              >
+                {t.galleryCategories[cat]}
+              </button>
+            );
+          })}
         </div>
 
         {/* Body */}
@@ -297,27 +329,27 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
             flex: 1,
             minHeight: 0,
             overflowY: "auto",
-            padding: "14px 18px",
+            padding: "12px 18px",
             display: "flex",
             flexDirection: "column",
-            gap: 14,
+            gap: 12,
           }}
         >
-          {/* Large Live Hero Preview */}
+          {/* Large Live Exhibition Hero Preview */}
           <div
             style={{
               borderRadius: 12,
               overflow: "hidden",
-              border: "1px solid rgba(181, 176, 189, 0.2)",
+              border: "1px solid rgba(181, 176, 189, 0.22)",
               background: "#111522",
               flexShrink: 0,
             }}
           >
-            <div style={{ position: "relative", height: 146 }}>
+            <div style={{ position: "relative", height: 152 }}>
               <canvas
                 ref={previewCanvasRef}
-                width={420}
-                height={146}
+                width={500}
+                height={152}
                 style={{
                   width: "100%",
                   height: "100%",
@@ -329,11 +361,12 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                   position: "absolute",
                   inset: 0,
                   background:
-                    "linear-gradient(180deg, rgba(17,21,34,0.12) 0%, rgba(17,21,34,0.08) 55%, rgba(17,21,34,0.86) 100%)",
+                    "linear-gradient(180deg, rgba(14,17,28,0.12) 0%, rgba(14,17,28,0.06) 44%, rgba(14,17,28,0.88) 100%)",
                   pointerEvents: "none",
                 }}
               />
-              {/* Status Badge */}
+
+              {/* Status & Category Mood Pills */}
               <div
                 style={{
                   position: "absolute",
@@ -342,26 +375,47 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                   display: "flex",
                   alignItems: "center",
                   gap: 6,
-                  padding: "3px 9px",
-                  borderRadius: 999,
-                  background: "rgba(17, 21, 34, 0.72)",
-                  backdropFilter: "blur(8px)",
-                  border: `1px solid ${selectedTheme.accentHex}66`,
-                  fontSize: 10.5,
-                  fontWeight: 600,
-                  color: "#D4CED1",
                 }}
               >
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 5,
+                    padding: "3px 9px",
+                    borderRadius: 999,
+                    background: "rgba(15, 18, 30, 0.78)",
+                    backdropFilter: "blur(8px)",
+                    border: `1px solid ${selectedTheme.accentHex}77`,
+                    fontSize: 10.5,
+                    fontWeight: 600,
+                    color: "#EAE6EE",
+                  }}
+                >
+                  <span
+                    style={{
+                      width: 6,
+                      height: 6,
+                      borderRadius: 999,
+                      backgroundColor: selectedTheme.accentHex,
+                    }}
+                  />
+                  <span>
+                    {selectedId === appliedId ? t.galleryActiveBadge : t.galleryPreviewBadge}
+                  </span>
+                </div>
                 <span
                   style={{
-                    width: 6,
-                    height: 6,
+                    padding: "3px 8px",
                     borderRadius: 999,
-                    backgroundColor: selectedTheme.accentHex,
+                    background: "rgba(15, 18, 30, 0.72)",
+                    border: "1px solid rgba(181, 176, 189, 0.16)",
+                    fontSize: 10,
+                    fontWeight: 600,
+                    color: "#CFC8D8",
                   }}
-                />
-                <span>
-                  {selectedId === appliedId ? t.galleryActiveBadge : t.galleryPreviewBadge}
+                >
+                  {selectedMood}
                 </span>
               </div>
 
@@ -376,9 +430,9 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                   gap: 4,
                   padding: "4px 7px",
                   borderRadius: 999,
-                  background: "rgba(17, 21, 34, 0.72)",
+                  background: "rgba(15, 18, 30, 0.78)",
                   backdropFilter: "blur(8px)",
-                  border: "1px solid rgba(181, 176, 189, 0.16)",
+                  border: "1px solid rgba(181, 176, 189, 0.18)",
                 }}
               >
                 {selectedTheme.swatches.map((hex, i) => (
@@ -389,21 +443,14 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                       height: 10,
                       borderRadius: 999,
                       backgroundColor: hex,
-                      border: "1px solid rgba(255,255,255,0.22)",
+                      border: "1px solid rgba(255,255,255,0.28)",
                     }}
                   />
                 ))}
               </div>
 
-              {/* Preview Title Overlay */}
-              <div
-                style={{
-                  position: "absolute",
-                  left: 12,
-                  right: 12,
-                  bottom: 10,
-                }}
-              >
+              {/* Overlay Title + Tagline + Description */}
+              <div style={{ position: "absolute", left: 12, right: 12, bottom: 10 }}>
                 <div
                   style={{
                     display: "flex",
@@ -412,23 +459,10 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                     gap: 8,
                   }}
                 >
-                  <span
-                    style={{
-                      fontSize: 15,
-                      fontWeight: 600,
-                      color: "#D4CED1",
-                      letterSpacing: "0.01em",
-                    }}
-                  >
+                  <span style={{ fontSize: 15, fontWeight: 600, color: "#F2EEF6" }}>
                     {selectedTheme.number}. {selectedName}
                   </span>
-                  <span
-                    style={{
-                      fontSize: 11,
-                      color: selectedTheme.accentHex,
-                      fontWeight: 500,
-                    }}
-                  >
+                  <span style={{ fontSize: 11, color: selectedTheme.accentHex, fontWeight: 600 }}>
                     {locale === "vi" ? selectedTheme.taglineVi : selectedTheme.taglineEn}
                   </span>
                 </div>
@@ -436,8 +470,8 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                   style={{
                     margin: "3px 0 0",
                     fontSize: 11.5,
-                    lineHeight: 1.4,
-                    color: "#B5B0BD",
+                    lineHeight: 1.38,
+                    color: "#CCC6D6",
                   }}
                 >
                   {selectedDesc}
@@ -446,9 +480,9 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
             </div>
           </div>
 
-          {/* Theme Cards Grid */}
+          {/* Curated World Cards Grid */}
           <div className="bg-gallery-grid">
-            {themes.map((theme) => {
+            {visibleThemes.map((theme) => {
               const thumbUrl = open
                 ? backgroundThemeManager.getThumbnailDataUrl(theme.id)
                 : "";
@@ -456,6 +490,7 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
               const isApplied = theme.id === appliedId;
               const title = locale === "vi" ? theme.nameVi : theme.nameEn;
               const tagline = locale === "vi" ? theme.taglineVi : theme.taglineEn;
+              const catLabel = t.galleryCategories[theme.category];
 
               return (
                 <button
@@ -466,22 +501,22 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                   style={{
                     textAlign: "left",
                     padding: 0,
-                    borderRadius: 10,
+                    borderRadius: 11,
                     overflow: "hidden",
                     cursor: "pointer",
                     background: isSelected
-                      ? "rgba(41, 47, 71, 0.9)"
-                      : "rgba(25, 30, 48, 0.65)",
+                      ? "rgba(41, 47, 71, 0.92)"
+                      : "rgba(25, 30, 48, 0.68)",
                     border: isSelected
-                      ? `1.5px solid ${theme.accentHex}`
+                      ? `1.6px solid ${theme.accentHex}`
                       : "1px solid rgba(181, 176, 189, 0.14)",
                     boxShadow: isSelected
-                      ? `0 0 0 1px ${theme.accentHex}33, 0 8px 20px rgba(8, 10, 18, 0.45)`
+                      ? `0 0 0 1px ${theme.accentHex}44, 0 10px 22px rgba(8, 10, 18, 0.48)`
                       : "none",
-                    transition: "border-color 0.18s ease, background 0.18s ease, transform 0.15s ease",
+                    transition: "border-color 0.16s ease, background 0.16s ease",
                   }}
                 >
-                  <div style={{ position: "relative", height: 76, background: "#111522" }}>
+                  <div style={{ position: "relative", height: 92, background: "#111522" }}>
                     {thumbUrl && (
                       <img
                         src={thumbUrl}
@@ -499,15 +534,15 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                         position: "absolute",
                         top: 6,
                         left: 6,
-                        padding: "1px 6px",
+                        padding: "2px 6px",
                         borderRadius: 6,
-                        background: "rgba(17, 21, 34, 0.72)",
-                        fontSize: 10,
+                        background: "rgba(15, 18, 30, 0.78)",
+                        fontSize: 9.5,
                         fontWeight: 600,
-                        color: "#B5B0BD",
+                        color: "#D4CED1",
                       }}
                     >
-                      {theme.number}
+                      {theme.number} · {catLabel}
                     </span>
                     {isApplied && (
                       <span
@@ -515,13 +550,13 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                           position: "absolute",
                           top: 6,
                           right: 6,
-                          padding: "2px 6px",
+                          padding: "2px 7px",
                           borderRadius: 999,
-                          background: "rgba(17, 21, 34, 0.84)",
-                          border: `1px solid ${theme.accentHex}88`,
+                          background: "rgba(15, 18, 30, 0.86)",
+                          border: `1px solid ${theme.accentHex}99`,
                           fontSize: 9.5,
                           fontWeight: 600,
-                          color: "#D4CED1",
+                          color: "#F2EEF6",
                         }}
                       >
                         ✓ {t.galleryActiveBadge}
@@ -541,7 +576,7 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                         style={{
                           fontSize: 12.5,
                           fontWeight: 600,
-                          color: "#D4CED1",
+                          color: "#EDE9F2",
                           whiteSpace: "nowrap",
                           overflow: "hidden",
                           textOverflow: "ellipsis",
@@ -551,8 +586,8 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                       </span>
                       <span
                         style={{
-                          width: 7,
-                          height: 7,
+                          width: 8,
+                          height: 8,
                           borderRadius: 999,
                           backgroundColor: theme.accentHex,
                           flexShrink: 0,
@@ -563,7 +598,7 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                       style={{
                         marginTop: 2,
                         fontSize: 10.5,
-                        color: "#89819F",
+                        color: "#9A93B0",
                         whiteSpace: "nowrap",
                         overflow: "hidden",
                         textOverflow: "ellipsis",
@@ -581,18 +616,19 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
         {/* Footer */}
         <div
           style={{
-            padding: "12px 18px 14px",
+            padding: "11px 18px 13px",
             borderTop: "1px solid rgba(181, 176, 189, 0.12)",
-            background: "rgba(17, 21, 34, 0.72)",
+            background: "rgba(16, 19, 32, 0.78)",
             display: "flex",
-            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "space-between",
             gap: 10,
           }}
         >
           <div
             style={{
               fontSize: 11,
-              color: previewId && previewId !== appliedId ? "#C5A77C" : "#71849A",
+              color: previewId && previewId !== appliedId ? "#E4C08A" : "#8899AE",
               display: "flex",
               alignItems: "center",
               gap: 6,
@@ -604,7 +640,8 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                 height: 6,
                 borderRadius: 999,
                 backgroundColor:
-                  previewId && previewId !== appliedId ? "#C5A77C" : "#71849A",
+                  previewId && previewId !== appliedId ? "#E4C08A" : "#71849A",
+                flexShrink: 0,
               }}
             />
             <span>
@@ -614,23 +651,12 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
             </span>
           </div>
 
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "flex-end",
-              gap: 8,
-            }}
-          >
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
             <button
               type="button"
               onClick={handleDismiss}
               className="hw-btn"
-              style={{
-                padding: "7px 14px",
-                fontSize: 12.5,
-                fontWeight: 500,
-              }}
+              style={{ padding: "7px 14px", fontSize: 12.5, fontWeight: 500 }}
             >
               {t.galleryClose}
             </button>
@@ -638,11 +664,7 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
               type="button"
               onClick={handleApply}
               className={`hw-btn ${isSelectedApplied ? "" : "is-accent"}`}
-              style={{
-                padding: "7px 16px",
-                fontSize: 12.5,
-                fontWeight: 600,
-              }}
+              style={{ padding: "7px 16px", fontSize: 12.5, fontWeight: 600 }}
             >
               {isSelectedApplied ? t.galleryApplied : t.galleryApply}
             </button>
