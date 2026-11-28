@@ -89,10 +89,10 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
         width: 360,
         maxHeight: "min(76dvh, 580px)",
         overflowY: "auto",
-        backgroundColor: "#131B28",
+        backgroundColor: "#191E30",
         border: "1px solid var(--border-strong)",
         borderRadius: 16,
-        boxShadow: "0 16px 40px rgba(2, 6, 12, 0.6)",
+        boxShadow: "0 16px 40px rgba(10, 12, 22, 0.58)",
         padding: 14,
         zIndex: 45,
         display: "flex",
@@ -215,10 +215,10 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
                 style={{
                   padding: "8px 10px",
                   borderRadius: 11,
-                  border: `1.5px solid ${
-                    isSelected ? "#48D6F7" : "var(--border)"
+                  border: `1px solid ${
+                    isSelected ? "rgba(197, 167, 124, 0.72)" : "var(--border)"
                   }`,
-                  backgroundColor: isSelected ? "rgba(56, 226, 255, 0.1)" : "#182334",
+                  backgroundColor: isSelected ? "rgba(197, 167, 124, 0.12)" : "#21263B",
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "space-between",
@@ -247,7 +247,7 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
                     style={{
                       fontSize: 10.5,
                       fontFamily: "var(--font-mono)",
-                      color: isSelected ? "#CE5B46" : "var(--slate)",
+                      color: isSelected ? "#C5A77C" : "var(--slate)",
                     }}
                   >
                     {cs.bpm} BPM · {total} {locale === "vi" ? "nốt" : "notes"}
@@ -268,7 +268,7 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
                   type="button"
                   onClick={() => onDeleteCustomSong(cs.id)}
                   className="hw-btn"
-                  style={{ padding: "3px 7px", fontSize: 11, color: "#CE5B46" }}
+                  style={{ padding: "3px 7px", fontSize: 11, color: "#C5A77C" }}
                   aria-label="Delete"
                 >
                   ✕
@@ -304,10 +304,10 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
                 textAlign: "left",
                 padding: "9px 11px",
                 borderRadius: 11,
-                border: `1.5px solid ${
-                  isSelected ? "#48D6F7" : "var(--border)"
+                border: `1px solid ${
+                  isSelected ? "rgba(197, 167, 124, 0.72)" : "var(--border)"
                 }`,
-                backgroundColor: isSelected ? "rgba(56, 226, 255, 0.1)" : "#182334",
+                backgroundColor: isSelected ? "rgba(197, 167, 124, 0.12)" : "#21263B",
                 cursor: "pointer",
                 display: "flex",
                 flexDirection: "column",
@@ -336,7 +336,7 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
                     fontSize: 10.5,
                     fontFamily: "var(--font-mono)",
                     fontWeight: 600,
-                    color: isSelected ? "#CE5B46" : "var(--slate)",
+                    color: isSelected ? "#C5A77C" : "var(--slate)",
                   }}
                 >
                   {song.bpm} BPM · {totalNotes} {locale === "vi" ? "thanh" : "bars"}

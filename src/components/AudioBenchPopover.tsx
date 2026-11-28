@@ -79,7 +79,7 @@ export const AudioBenchPopover: React.FC<AudioBenchPopoverProps> = ({
         border: "1px solid var(--border-strong)",
         borderRadius: 13,
         padding: 12,
-        boxShadow: "0 12px 26px rgba(28,35,33,0.12)",
+        boxShadow: "0 12px 28px rgba(10, 12, 22, 0.5)",
         zIndex: 35,
         display: "flex",
         flexDirection: "column",

@@ -54,8 +54,8 @@ const PhysicsGlyph: React.FC<{ tool: ToolType }> = ({ tool }) => {
           width: 11,
           height: 11,
           borderRadius: 999,
-          backgroundColor: TOKENS.accent,
-          border: "1.5px solid #2A3B54",
+          backgroundColor: "#89819F",
+          border: "1.5px solid #C5A77C",
           boxShadow: `0 0 0 1px ${TOKENS.borderStrong}`,
         }}
       />
@@ -70,7 +70,7 @@ const PhysicsGlyph: React.FC<{ tool: ToolType }> = ({ tool }) => {
           height: 9,
           transform: "rotate(45deg)",
           backgroundColor: TOKENS.splitterFill,
-          border: `1.5px solid ${TOKENS.ink}`,
+          border: `1.5px solid ${TOKENS.splitterStroke}`,
         }}
       />
     );
@@ -84,32 +84,32 @@ const PhysicsGlyph: React.FC<{ tool: ToolType }> = ({ tool }) => {
         style={{ display: "inline-block", verticalAlign: "middle" }}
       >
         {/* Bridge ticks connecting front/back support rails */}
-        <line x1="4.5" y1="6.8" x2="4.5" y2="10.2" stroke="#6F7B88" strokeWidth="1.6" strokeLinecap="round" />
-        <line x1="12.5" y1="6.8" x2="12.5" y2="10.2" stroke="#6F7B88" strokeWidth="1.6" strokeLinecap="round" />
+        <line x1="4.5" y1="6.8" x2="4.5" y2="10.2" stroke="#C5A77C" strokeWidth="1.5" strokeLinecap="round" />
+        <line x1="12.5" y1="6.8" x2="12.5" y2="10.2" stroke="#C5A77C" strokeWidth="1.5" strokeLinecap="round" />
         {/* Dual depth-separated curved metallic rails */}
         <path
           d="M1.5 6 Q8.5 11.5 15.5 6"
           fill="none"
-          stroke="#46525E"
-          strokeWidth="2.1"
+          stroke="#71849A"
+          strokeWidth="2.0"
           strokeLinecap="round"
         />
         <path
           d="M1.5 8 Q8.5 13.5 15.5 8"
           fill="none"
-          stroke="#1C232B"
-          strokeWidth="2.2"
+          stroke="#45415D"
+          strokeWidth="2.1"
           strokeLinecap="round"
         />
         <path
           d="M1.5 7.4 Q8.5 12.9 15.5 7.4"
           fill="none"
-          stroke="#38E2FF"
+          stroke="#D4CED1"
           strokeWidth="0.65"
           strokeLinecap="round"
         />
-        {/* Marble resting visibly ON TOP of both rails */}
-        <circle cx="8.5" cy="4.2" r="2.6" fill="#DCE5F0" stroke="#475973" strokeWidth="0.7" />
+        {/* Dream Marble resting visibly ON TOP of both rails */}
+        <circle cx="8.5" cy="4.2" r="2.6" fill="#58527C" stroke="#D4CED1" strokeWidth="0.7" />
       </svg>
     );
   }
@@ -187,7 +187,7 @@ export const DockBar: React.FC<DockBarProps> = ({
       {showTip && (
         <div
           style={{
-            backgroundColor: "rgba(16, 24, 38, 0.9)",
+            backgroundColor: "rgba(25, 30, 48, 0.84)",
             backdropFilter: "blur(12px)",
             border: "1px solid var(--border-strong)",
             borderRadius: 999,
@@ -214,7 +214,7 @@ export const DockBar: React.FC<DockBarProps> = ({
           border: "1px solid var(--border-strong)",
           borderRadius: 14,
           padding: "6px 9px",
-          boxShadow: "0 12px 32px rgba(2, 6, 12, 0.5)",
+          boxShadow: "0 12px 32px rgba(10, 12, 22, 0.48)",
           maxWidth: "100%",
         }}
       >
@@ -450,9 +450,9 @@ export const DockBar: React.FC<DockBarProps> = ({
                   onClick={onShareLink}
                   className="hw-btn"
                   style={{
-                    backgroundColor: shareCopied ? "#1E6B58" : "#182334",
-                    borderColor: shareCopied ? "#3AE8C2" : "var(--border)",
-                    color: shareCopied ? "#E8FFF9" : "var(--ink)",
+                    backgroundColor: shareCopied ? "#45415D" : "rgba(34, 40, 62, 0.82)",
+                    borderColor: shareCopied ? "#C5A77C" : "var(--border)",
+                    color: shareCopied ? "#EAE6EC" : "var(--ink)",
                     padding: "5px 9px",
                     fontSize: 12.5,
                     fontWeight: 600,

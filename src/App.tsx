@@ -704,7 +704,7 @@ export const App: React.FC = () => {
         for (const ev of events) {
           if (ev.type === "bar_hit") {
             const color = ev.silentCue
-              ? "rgba(130, 136, 130, 0.7)"
+              ? "rgba(181, 176, 189, 0.45)"
               : MATERIALS[ev.material].color;
             if (!ev.silentCue) {
               const noteName = synthEngine.playBarHit(
@@ -767,7 +767,7 @@ export const App: React.FC = () => {
             world.ripples.push({
               x: ev.x,
               y: ev.y,
-              color: "#38E2FF",
+              color: "#C5A77C",
               age: 0,
               duration: 0.42,
               maxRadius: 34,
@@ -1530,9 +1530,9 @@ export const App: React.FC = () => {
             fontSize: 12,
             color: "var(--ink-soft)",
             fontWeight: 500,
-            backgroundColor: "rgba(16, 24, 38, 0.86)",
+            backgroundColor: "rgba(25, 30, 48, 0.78)",
             backdropFilter: "blur(12px)",
-            border: "1px solid var(--border)",
+            border: "1px solid var(--border-strong)",
             borderRadius: 999,
             padding: "3px 12px",
             pointerEvents: "none",
@@ -1584,11 +1584,11 @@ export const App: React.FC = () => {
           alignItems: "center",
           gap: 6,
           padding: "5px 8px",
-          backgroundColor: "rgba(16, 24, 38, 0.88)",
+          backgroundColor: "rgba(25, 30, 48, 0.78)",
           backdropFilter: "blur(14px)",
           border: "1px solid var(--border-strong)",
           borderRadius: 12,
-          boxShadow: "0 8px 24px rgba(2, 6, 12, 0.42)",
+          boxShadow: "0 8px 24px rgba(10, 12, 22, 0.4)",
         }}
       >
         <button
@@ -1624,7 +1624,7 @@ export const App: React.FC = () => {
               fontSize: 11,
               fontFamily: "var(--font-mono), monospace",
               fontWeight: 600,
-              color: "#6FE5FF",
+              color: "#D4CED1",
             }}
             title={
               locale === "vi"
@@ -1665,8 +1665,8 @@ export const App: React.FC = () => {
               width: 7,
               height: 7,
               borderRadius: 999,
-              backgroundColor: followBall ? "#38E2FF" : "var(--slate)",
-              boxShadow: followBall ? "0 0 8px #38E2FF" : "none",
+              backgroundColor: followBall ? "#C5A77C" : "var(--slate)",
+              boxShadow: followBall ? "0 0 6px rgba(197, 167, 124, 0.6)" : "none",
               display: "inline-block",
             }}
           />
@@ -1705,7 +1705,7 @@ export const App: React.FC = () => {
             fontSize: 11.5,
             fontFamily: "var(--font-mono), monospace",
             fontWeight: 600,
-            color: simSpeed < 1 ? "#6FE5FF" : "var(--ink)",
+            color: simSpeed < 1 ? "#C5A77C" : "var(--ink)",
           }}
           title={locale === "vi" ? "Tốc độ (0.55x / 0.7x / 0.85x / 1.0x)" : "Speed (0.55x / 0.7x / 0.85x / 1.0x)"}
         >
@@ -1726,7 +1726,7 @@ export const App: React.FC = () => {
             fontSize: 11.5,
             fontFamily: "var(--font-mono)",
             fontWeight: 600,
-            color: zoomPct !== 100 ? "#FFB86C" : "var(--slate)",
+            color: zoomPct !== 100 ? "#C5A77C" : "var(--slate)",
           }}
           title={locale === "vi" ? "Cuộn chuột để zoom · Bấm để đặt lại 100% (Phím 0)" : "Scroll to zoom · Click to reset 100% (Key 0)"}
         >

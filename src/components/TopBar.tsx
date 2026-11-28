@@ -88,14 +88,14 @@ export const TopBar: React.FC<TopBarProps> = ({
   }, []);
 
   const switchPill = (active: boolean): React.CSSProperties => ({
-    border: active ? "1px solid rgba(72, 214, 247, 0.55)" : "1px solid transparent",
-    backgroundColor: active ? "#1B2940" : "transparent",
-    color: active ? "#F0F6FC" : "var(--slate)",
+    border: active ? "1px solid rgba(197, 167, 124, 0.52)" : "1px solid transparent",
+    backgroundColor: active ? "#292F47" : "transparent",
+    color: active ? "#EAE6EC" : "var(--slate)",
     fontWeight: active ? 600 : 500,
     fontSize: 12.5,
     padding: "4px 11px",
     borderRadius: 8,
-    boxShadow: active ? "0 2px 8px rgba(2, 6, 12, 0.4)" : "none",
+    boxShadow: active ? "0 2px 8px rgba(10, 12, 22, 0.36)" : "none",
   });
 
   return (
@@ -134,12 +134,12 @@ export const TopBar: React.FC<TopBarProps> = ({
             border: "1px solid var(--border-strong)",
             borderRadius: 11,
             padding: "5px 11px",
-            boxShadow: "0 6px 18px rgba(2, 6, 12, 0.35)",
+            boxShadow: "0 6px 18px rgba(10, 12, 22, 0.32)",
           }}
         >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-            <circle cx="12" cy="12" r="9" stroke="#6FE5FF" strokeWidth="2.2" />
-            <circle cx="12" cy="12" r="4" fill="#F06D4F" />
+            <circle cx="12" cy="12" r="9" stroke="#89819F" strokeWidth="2.1" />
+            <circle cx="12" cy="12" r="4" fill="#C5A77C" />
           </svg>
           <span style={{ fontWeight: 700, fontSize: 13.5, letterSpacing: "-0.01em" }}>
             {t.appName}
@@ -149,13 +149,13 @@ export const TopBar: React.FC<TopBarProps> = ({
         <div
           style={{
             display: "flex",
-            backgroundColor: "rgba(13, 19, 29, 0.9)",
+            backgroundColor: "rgba(25, 30, 48, 0.78)",
             backdropFilter: "blur(14px)",
             border: "1px solid var(--border-strong)",
             borderRadius: 11,
             padding: 3,
             gap: 2,
-            boxShadow: "0 6px 18px rgba(2, 6, 12, 0.35)",
+            boxShadow: "0 6px 18px rgba(10, 12, 22, 0.32)",
           }}
         >
           <button
@@ -225,7 +225,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 onClick={() => setAlbumOpen((v) => !v)}
                 style={{
                   border: "1px solid var(--border)",
-                  background: "#182334",
+                  background: "#21263B",
                   color: "var(--ink)",
                   padding: "4px 11px",
                   borderRadius: 8,
@@ -243,7 +243,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   {locale === "vi" ? currentLevel.titleVi : currentLevel.titleEn}
                 </span>
                 {completedIds.includes(currentLevel.id) && (
-                  <span style={{ color: "#3AE8C2", fontWeight: 700 }}>✓</span>
+                  <span style={{ color: "#C5A77C", fontWeight: 700 }}>✓</span>
                 )}
                 <span style={{ fontSize: 10, color: "var(--slate)" }}>▾</span>
               </button>
@@ -280,7 +280,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   border: "1px solid var(--border-strong)",
                   borderRadius: 13,
                   padding: 10,
-                  boxShadow: "0 12px 26px rgba(28,35,33,0.12)",
+                  boxShadow: "0 14px 32px rgba(10, 12, 22, 0.55)",
                   display: "grid",
                   gridTemplateColumns: "1fr 1fr",
                   gap: 6,
@@ -302,9 +302,9 @@ export const TopBar: React.FC<TopBarProps> = ({
                         padding: "7px 10px",
                         borderRadius: 9,
                         border: current
-                          ? "1.5px solid #48D6F7"
+                          ? "1px solid rgba(197, 167, 124, 0.68)"
                           : "1px solid var(--border)",
-                        backgroundColor: current ? "rgba(56, 226, 255, 0.12)" : "#172233",
+                        backgroundColor: current ? "rgba(197, 167, 124, 0.14)" : "#21263B",
                         display: "flex",
                         flexDirection: "column",
                         gap: 2,
@@ -320,7 +320,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                         <span className="mono" style={{ color: "var(--slate)" }}>
                           Track {String(lvl.trackNumber).padStart(2, "0")}
                         </span>
-                        {done && <span style={{ color: "#3AE8C2", fontWeight: 700 }}>✓</span>}
+                        {done && <span style={{ color: "#C5A77C", fontWeight: 700 }}>✓</span>}
                       </div>
                       <span style={{ fontSize: 12.5, fontWeight: 600 }}>
                         {locale === "vi" ? lvl.titleVi : lvl.titleEn}
@@ -342,7 +342,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               border: "1px solid var(--border-strong)",
               borderRadius: 11,
               padding: "4px 8px 4px 11px",
-              boxShadow: "0 6px 18px rgba(2, 6, 12, 0.35)",
+              boxShadow: "0 6px 18px rgba(10, 12, 22, 0.32)",
             }}
           >
             <span style={{ fontSize: 12, color: "var(--slate)", fontWeight: 600 }}>
@@ -354,7 +354,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               onChange={(e) => onSelectPreset(e.target.value)}
               style={{
                 border: "1px solid var(--border)",
-                backgroundColor: "#182334",
+                backgroundColor: "#21263B",
                 borderRadius: 8,
                 padding: "4px 9px",
                 fontSize: 12.5,
@@ -394,7 +394,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             border: "1px solid var(--border-strong)",
             borderRadius: 11,
             padding: "3px 8px",
-            boxShadow: "0 6px 18px rgba(2, 6, 12, 0.35)",
+            boxShadow: "0 6px 18px rgba(10, 12, 22, 0.32)",
           }}
         >
           <select
@@ -403,7 +403,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             onChange={(e) => onChangeScale(e.target.value as ScaleId)}
             style={{
               border: "1px solid var(--border)",
-              background: "#182334",
+              background: "#21263B",
               borderRadius: 7,
               padding: "3px 8px",
               fontSize: 12,
@@ -482,7 +482,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           onClick={onToggleMute}
           className="hw-btn"
           style={{
-            backgroundColor: muted ? "var(--accent-tint)" : "#182334",
+            backgroundColor: muted ? "var(--accent-tint)" : "rgba(34, 40, 62, 0.82)",
             borderColor: muted ? "var(--accent)" : "var(--border-strong)",
             color: muted ? "var(--accent)" : "var(--ink)",
             padding: "5px 10px",
@@ -531,7 +531,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               width: 7,
               height: 7,
               borderRadius: 999,
-              backgroundColor: songPlaying ? "#CE5B46" : "var(--slate)",
+              backgroundColor: songPlaying ? "#C5A77C" : "var(--slate)",
               display: "inline-block",
             }}
           />
@@ -582,7 +582,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               width: 7,
               height: 7,
               borderRadius: 999,
-              backgroundColor: rhythmPlaying ? "#4D8A78" : "var(--slate)",
+              backgroundColor: rhythmPlaying ? "#89819F" : "var(--slate)",
               display: "inline-block",
             }}
           />

@@ -98,128 +98,144 @@ export interface RenderOptions {
 }
 
 const WALL_SPILL_RGB: Record<BarPiece["material"], string> = {
-  marimba: "255, 162, 64",
-  brass: "255, 218, 88",
-  ceramic: "52, 245, 206",
-  bass: "76, 168, 255",
+  marimba: "197, 167, 124",
+  brass: "216, 190, 152",
+  ceramic: "137, 129, 159",
+  bass: "113, 132, 154",
 };
 
-function drawObservatoryBackdrop2D(
-  ctx: CanvasRenderingContext2D,
-  worldMinX: number,
-  worldMaxX: number,
-  worldMinY: number,
-  worldMaxY: number,
-  scale: number
-): void {
-  const boardW = worldMaxX - worldMinX;
-  const boardH = worldMaxY - worldMinY;
-
-  // Deep midnight-slate atmospheric gradient
-  const bg = ctx.createLinearGradient(0, worldMinY, 0, worldMaxY);
-  bg.addColorStop(0, "#0D1524");
-  bg.addColorStop(0.5, "#111B2E");
-  bg.addColorStop(1, "#0B121F");
-  ctx.fillStyle = bg;
-  ctx.fillRect(worldMinX, worldMinY, boardW, boardH);
-
-  // Subtle architectural panel grid (80px & 320px)
-  ctx.strokeStyle = "rgba(84, 122, 172, 0.08)";
-  ctx.lineWidth = 1 / scale;
-  const g80StartX = Math.floor(worldMinX / 80) * 80;
-  const g80StartY = Math.floor(worldMinY / 80) * 80;
-  ctx.beginPath();
-  for (let gx = g80StartX; gx <= worldMaxX; gx += 80) {
-    ctx.moveTo(gx, worldMinY);
-    ctx.lineTo(gx, worldMaxY);
-  }
-  for (let gy = g80StartY; gy <= worldMaxY; gy += 80) {
-    ctx.moveTo(worldMinX, gy);
-    ctx.lineTo(worldMaxX, gy);
-  }
-  ctx.stroke();
-
-  ctx.strokeStyle = "rgba(116, 162, 218, 0.14)";
-  const g320StartX = Math.floor(worldMinX / 320) * 320;
-  const g320StartY = Math.floor(worldMinY / 320) * 320;
-  ctx.beginPath();
-  for (let gx = g320StartX; gx <= worldMaxX; gx += 320) {
-    ctx.moveTo(gx, worldMinY);
-    ctx.lineTo(gx, worldMaxY);
-  }
-  for (let gy = g320StartY; gy <= worldMaxY; gy += 320) {
-    ctx.moveTo(worldMinX, gy);
-    ctx.lineTo(worldMaxX, gy);
-  }
-  ctx.stroke();
-
-  // Precision "+" reticles at 160px offsets
-  ctx.strokeStyle = "rgba(148, 192, 240, 0.22)";
-  ctx.beginPath();
-  for (let gx = g320StartX + 160; gx <= worldMaxX; gx += 320) {
-    for (let gy = g320StartY + 160; gy <= worldMaxY; gy += 320) {
-      ctx.moveTo(gx - 4.5, gy);
-      ctx.lineTo(gx + 4.5, gy);
-      ctx.moveTo(gx, gy - 4.5);
-      ctx.lineTo(gx, gy + 4.5);
-    }
-  }
-  ctx.stroke();
-
-  // Orbital Astrolabe concentric medallions tiled gracefully down the stage
-  const medallions = [
-    { x: 500, y: 350, s: 1.0 },
-    { x: 120, y: 740, s: 0.68 },
-    { x: 890, y: 820, s: 0.72 },
-    { x: 490, y: 1260, s: 0.92 },
-    { x: 80, y: 1720, s: 0.66 },
-    { x: 920, y: 1790, s: 0.7 },
-    { x: 500, y: 2220, s: 0.9 },
-    { x: 500, y: 3260, s: 0.88 },
-  ];
-
-  for (let i = 0; i < medallions.length; i++) {
-    const m = medallions[i];
-    const r3 = 340 * m.s;
-    if (m.y + r3 < worldMinY || m.y - r3 > worldMaxY) continue;
-    const r1 = 155 * m.s;
-    const r2 = 245 * m.s;
-
-    ctx.strokeStyle = "rgba(196, 154, 84, 0.18)";
-    ctx.lineWidth = 1.2 / scale;
-    ctx.beginPath();
-    ctx.arc(m.x, m.y, r1, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.strokeStyle = "rgba(82, 156, 214, 0.16)";
-    ctx.beginPath();
-    ctx.arc(m.x, m.y, r2, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.setLineDash([7 / scale, 7 / scale]);
-    ctx.strokeStyle = "rgba(196, 154, 84, 0.14)";
-    ctx.beginPath();
-    ctx.arc(m.x, m.y, r3, i * 0.6, i * 0.6 + Math.PI * 0.62);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(m.x, m.y, r3, i * 0.6 + Math.PI, i * 0.6 + Math.PI * 1.62);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    ctx.strokeStyle = "rgba(128, 174, 222, 0.18)";
-    ctx.beginPath();
-    for (let t = 0; t < 24; t++) {
-      const a = (t / 24) * Math.PI * 2;
-      const inn = t % 6 === 0 ? r2 - 11 : r2 - 5;
-      const out = t % 6 === 0 ? r2 + 11 : r2 + 5;
-      ctx.moveTo(m.x + Math.cos(a) * inn, m.y + Math.sin(a) * inn);
-      ctx.lineTo(m.x + Math.cos(a) * out, m.y + Math.sin(a) * out);
-    }
-    ctx.stroke();
-  }
+interface DustParticle2D {
+  nx: number;
+  ny: number;
+  vx: number;
+  vy: number;
+  size: number;
+  alpha: number;
+  warm: boolean;
 }
 
-function drawBackwallLightSpills2D(
+const FLOATING_DUST_2D: DustParticle2D[] = (() => {
+  let s = 7391;
+  const rand = () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 0xffffffff;
+  };
+  return Array.from({ length: 34 }, () => ({
+    nx: rand(),
+    ny: rand(),
+    vx: (rand() - 0.5) * 0.008,
+    vy: -(0.004 + rand() * 0.009),
+    size: 0.9 + rand() * 1.2,
+    alpha: 0.06 + rand() * 0.1,
+    warm: rand() > 0.55,
+  }));
+})();
+
+let cachedBgCanvas: HTMLCanvasElement | null = null;
+let cachedBgW = 0;
+let cachedBgH = 0;
+let lastDustTime2D = performance.now();
+
+/**
+ * Lightweight cached 5-layer Dreamy Midnight background (rebuilt only on resize).
+ * Layers 1, 2, 3 & 5 live here; Layer 4 (floating dust) drifts independently each frame.
+ */
+function getCachedDreamscape2D(pixelW: number, pixelH: number): HTMLCanvasElement {
+  if (cachedBgCanvas && cachedBgW === pixelW && cachedBgH === pixelH) {
+    return cachedBgCanvas;
+  }
+  const c = cachedBgCanvas ?? document.createElement("canvas");
+  c.width = Math.max(1, pixelW);
+  c.height = Math.max(1, pixelH);
+  const g = c.getContext("2d")!;
+  const w = c.width;
+  const h = c.height;
+  const maxDim = Math.max(w, h);
+  const minDim = Math.min(w, h);
+
+  // Layer 1: Midnight Gradient (Nightfall #111522 -> Midnight #191E30 -> Blue Haze #292F47 -> Smoky Violet #45415D blend)
+  const baseGrad = g.createLinearGradient(0, 0, w * 0.18, h);
+  baseGrad.addColorStop(0, "#111522");
+  baseGrad.addColorStop(0.32, "#191E30");
+  baseGrad.addColorStop(0.64, "#292F47");
+  baseGrad.addColorStop(0.84, "#35334F");
+  baseGrad.addColorStop(1, "#151929");
+  g.fillStyle = baseGrad;
+  g.fillRect(0, 0, w, h);
+
+  // Layer 2: Dreamy Ambient Light (ultra-soft Gaussian moonlight pools, zero hard circular edges)
+  const paintAmbient = (cx: number, cy: number, rad: number, rgb: string, peak: number) => {
+    const rg = g.createRadialGradient(cx, cy, 0, cx, cy, rad);
+    rg.addColorStop(0, `rgba(${rgb}, ${peak.toFixed(3)})`);
+    rg.addColorStop(0.28, `rgba(${rgb}, ${(peak * 0.62).toFixed(3)})`);
+    rg.addColorStop(0.6, `rgba(${rgb}, ${(peak * 0.2).toFixed(3)})`);
+    rg.addColorStop(0.84, `rgba(${rgb}, ${(peak * 0.04).toFixed(3)})`);
+    rg.addColorStop(1, `rgba(${rgb}, 0)`);
+    g.fillStyle = rg;
+    g.fillRect(0, 0, w, h);
+  };
+  paintAmbient(w * 0.24, h * 0.26, maxDim * 0.56, "113, 132, 154", 0.14);
+  paintAmbient(w * 0.72, h * 0.34, maxDim * 0.54, "137, 129, 159", 0.13);
+  paintAmbient(w * 0.48, h * 0.72, maxDim * 0.64, "69, 65, 93", 0.22);
+  paintAmbient(w * 0.62, h * 0.52, maxDim * 0.45, "137, 129, 159", 0.08);
+
+  // Layer 3: Atmospheric Depth (subtle layered mist veils for a quiet large space, zero dense fog)
+  const veilA = g.createLinearGradient(0, h * 0.12, w, h * 0.86);
+  veilA.addColorStop(0, "rgba(41, 47, 71, 0)");
+  veilA.addColorStop(0.45, "rgba(69, 65, 93, 0.14)");
+  veilA.addColorStop(0.75, "rgba(41, 47, 71, 0.10)");
+  veilA.addColorStop(1, "rgba(17, 21, 34, 0)");
+  g.fillStyle = veilA;
+  g.fillRect(0, 0, w, h);
+
+  // Layer 5: Soft Vignette (gently darkens outer edges while keeping the center clean & legible)
+  const vig = g.createRadialGradient(
+    w * 0.5,
+    h * 0.48,
+    minDim * 0.34,
+    w * 0.5,
+    h * 0.5,
+    maxDim * 0.78
+  );
+  vig.addColorStop(0, "rgba(12, 15, 26, 0)");
+  vig.addColorStop(0.62, "rgba(12, 15, 26, 0.12)");
+  vig.addColorStop(1, "rgba(10, 12, 22, 0.42)");
+  g.fillStyle = vig;
+  g.fillRect(0, 0, w, h);
+
+  cachedBgCanvas = c;
+  cachedBgW = pixelW;
+  cachedBgH = pixelH;
+  return c;
+}
+
+function drawFloatingDust2D(
+  ctx: CanvasRenderingContext2D,
+  cssWidth: number,
+  cssHeight: number
+): void {
+  const now = performance.now();
+  const dt = Math.min(0.05, Math.max(0, (now - lastDustTime2D) / 1000));
+  lastDustTime2D = now;
+
+  ctx.save();
+  for (let i = 0; i < FLOATING_DUST_2D.length; i++) {
+    const p = FLOATING_DUST_2D[i];
+    p.nx = (p.nx + p.vx * dt + Math.sin(now * 0.00025 + i) * 0.002 * dt + 1) % 1;
+    p.ny = (p.ny + p.vy * dt + 1) % 1;
+    const x = p.nx * cssWidth;
+    const y = p.ny * cssHeight;
+    ctx.fillStyle = p.warm
+      ? `rgba(212, 206, 209, ${p.alpha.toFixed(3)})`
+      : `rgba(137, 129, 159, ${p.alpha.toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(x, y, p.size, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawDreamyInstrumentGlow2D(
   ctx: CanvasRenderingContext2D,
   world: WorldState
 ): void {
@@ -228,9 +244,8 @@ function drawBackwallLightSpills2D(
 
   const paintSpill = (x: number, y: number, radius: number, rgb: string, alpha: number) => {
     const g = ctx.createRadialGradient(x, y, 0, x, y, radius);
-    g.addColorStop(0, `rgba(${rgb}, ${(alpha * 0.54).toFixed(3)})`);
-    g.addColorStop(0.36, `rgba(${rgb}, ${(alpha * 0.26).toFixed(3)})`);
-    g.addColorStop(0.74, `rgba(${rgb}, ${(alpha * 0.07).toFixed(3)})`);
+    g.addColorStop(0, `rgba(${rgb}, ${(alpha * 0.24).toFixed(3)})`);
+    g.addColorStop(0.45, `rgba(${rgb}, ${(alpha * 0.1).toFixed(3)})`);
     g.addColorStop(1, `rgba(${rgb}, 0)`);
     ctx.fillStyle = g;
     ctx.beginPath();
@@ -242,30 +257,28 @@ function drawBackwallLightSpills2D(
     if (bar.silent) continue;
     const raw = Math.max(bar.glow ?? 0, Math.min(1, Math.abs(bar.flexOffset ?? 0) * 0.18));
     if (raw <= 0.03) continue;
-    const bulb = Math.pow(raw, 0.66);
+    const bulb = Math.pow(raw, 0.72);
     const mx = (bar.ax + bar.bx) * 0.5;
     const my = (bar.ay + bar.by) * 0.5;
     const len = Math.hypot(bar.bx - bar.ax, bar.by - bar.ay);
-    paintSpill(mx, my, Math.max(145, len * 2.25), WALL_SPILL_RGB[bar.material], bulb);
+    paintSpill(mx, my, Math.max(95, len * 1.45), WALL_SPILL_RGB[bar.material], bulb);
   }
 
   for (const bmp of world.bumpers) {
     const pulse = bmp.pulse ?? 0;
     if (pulse <= 0.03) continue;
-    const bulb = Math.pow(pulse, 0.64);
-    paintSpill(bmp.x, bmp.y, bmp.radius * 9.0, "255, 122, 62", bulb);
+    paintSpill(bmp.x, bmp.y, bmp.radius * 5.2, "197, 167, 124", Math.pow(pulse, 0.7));
   }
 
   for (const spl of world.splitters) {
     const pulse = spl.pulse ?? 0;
     if (pulse <= 0.03) continue;
-    const bulb = Math.pow(pulse, 0.64);
-    paintSpill(spl.x, spl.y, spl.radius * 9.0, "86, 232, 255", bulb);
+    paintSpill(spl.x, spl.y, spl.radius * 5.2, "181, 176, 189", Math.pow(pulse, 0.7));
   }
 
   for (const ring of world.rings) {
     if (ring.charge <= 0.04) continue;
-    paintSpill(ring.x, ring.y, ring.radius * 5.2, "58, 232, 194", ring.charge * 0.9);
+    paintSpill(ring.x, ring.y, ring.radius * 3.4, "212, 206, 209", ring.charge * 0.65);
   }
 
   for (const rail of world.rails ?? []) {
@@ -273,9 +286,50 @@ function drawBackwallLightSpills2D(
     if (glow <= 0.04) continue;
     const geom = buildRailGeometry(rail);
     const pose = sampleRailPose(geom, rail.pulseT ?? 0.5);
-    paintSpill(pose.point.x, pose.point.y, 155, "56, 226, 255", Math.pow(glow, 0.68) * 0.92);
+    paintSpill(pose.point.x, pose.point.y, 90, "197, 167, 124", Math.pow(glow, 0.72) * 0.7);
   }
 
+  ctx.restore();
+}
+
+function drawDreamyRipples2D(
+  ctx: CanvasRenderingContext2D,
+  world: WorldState
+): void {
+  if (world.ripples.length === 0) return;
+  ctx.save();
+  for (const r of world.ripples) {
+    const t = Math.max(0, Math.min(1, r.age / Math.max(0.05, r.duration)));
+    const easeOut = 1 - Math.pow(1 - t, 3);
+    const fade = Math.pow(1 - t, 1.6);
+
+    // Subtle soft collision pulse at contact point
+    const pulseR = 12 + easeOut * 10;
+    const pg = ctx.createRadialGradient(r.x, r.y, 0, r.x, r.y, pulseR);
+    pg.addColorStop(0, `rgba(212, 206, 209, ${(fade * 0.28).toFixed(3)})`);
+    pg.addColorStop(1, "rgba(212, 206, 209, 0)");
+    ctx.fillStyle = pg;
+    ctx.beginPath();
+    ctx.arc(r.x, r.y, pulseR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Small calm expanding ring
+    const ringR = 5 + easeOut * (r.maxRadius * 0.85);
+    ctx.strokeStyle = r.color;
+    ctx.globalAlpha = fade * 0.44;
+    ctx.lineWidth = 1.6 * (1 - t * 0.65);
+    ctx.beginPath();
+    ctx.arc(r.x, r.y, ringR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    if (r.doubleRing && t < 0.85) {
+      ctx.globalAlpha = fade * 0.24;
+      ctx.lineWidth = 1.05;
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, ringR * 0.64, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
   ctx.restore();
 }
 
@@ -293,21 +347,20 @@ function drawTransferRail2D(
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
 
-  // 2D Front View: front & back rails visually overlap into ONE single curved metallic rail
-  // 1. Subtle soft drop shadow below
+  // 1. Soft drop shadow
   ctx.save();
   ctx.translate(2, 4);
-  ctx.strokeStyle = "rgba(22, 28, 34, 0.16)";
-  ctx.lineWidth = geom.rodRadius * 2 + 1.4;
+  ctx.strokeStyle = "rgba(10, 12, 22, 0.24)";
+  ctx.lineWidth = geom.rodRadius * 2 + 1.2;
   ctx.beginPath();
   ctx.moveTo(pts[0].x, pts[0].y);
   for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
   ctx.stroke();
   ctx.restore();
 
-  // 2. Subtle underside support bridge bracket ticks (strictly beneath rolling path)
-  ctx.strokeStyle = "#6F7B88";
-  ctx.lineWidth = 3.2;
+  // 2. Refined champagne-bronze bridge ticks beneath rolling path
+  ctx.strokeStyle = "#9C8567";
+  ctx.lineWidth = 3.0;
   for (const br of geom.bridges) {
     ctx.beginPath();
     ctx.moveTo(br.point.x - br.upNormal.x * 1.5, br.point.y - br.upNormal.y * 1.5);
@@ -315,30 +368,30 @@ function drawTransferRail2D(
     ctx.stroke();
   }
 
-  // 3. Unified dark graphite / black chrome rail silhouette
-  ctx.strokeStyle = isSelected || isHovered ? "#263340" : "#182028";
+  // 3. Sculptural soft graphite-pewter metallic rail body
+  ctx.strokeStyle = isSelected || isHovered ? "#494D68" : "#383C52";
   ctx.lineWidth = geom.rodRadius * 2;
   ctx.beginPath();
   ctx.moveTo(pts[0].x, pts[0].y);
   for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
   ctx.stroke();
 
-  // 4. Brushed metallic specular sheen along the upper half
-  ctx.strokeStyle = "rgba(205, 220, 236, 0.42)";
-  ctx.lineWidth = 2.2;
+  // 4. Muted silver brushed metallic sheen along the upper half
+  ctx.strokeStyle = "rgba(212, 206, 209, 0.38)";
+  ctx.lineWidth = 2.0;
   ctx.beginPath();
   ctx.moveTo(pts[0].x, pts[0].y);
   for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
   ctx.stroke();
 
-  // 5. Thin cyan luminous strip on the upper contact crest
+  // 5. Delicate warm champagne filament on upper crest
   ctx.strokeStyle =
     glow > 0.04
-      ? `rgba(76, 236, 255, ${(0.75 + glow * 0.25).toFixed(3)})`
+      ? `rgba(232, 220, 204, ${(0.55 + glow * 0.35).toFixed(3)})`
       : isSelected
-        ? "rgba(56, 226, 255, 0.92)"
-        : "rgba(56, 226, 255, 0.56)";
-  ctx.lineWidth = 1.25;
+        ? "rgba(197, 167, 124, 0.85)"
+        : "rgba(197, 167, 124, 0.42)";
+  ctx.lineWidth = 1.1;
   ctx.beginPath();
   ctx.moveTo(
     pts[0].x + geom.upNormals[0].x * 2.1,
@@ -352,40 +405,40 @@ function drawTransferRail2D(
   }
   ctx.stroke();
 
-  // 6. Subtle collision highlight on upper surface impact
+  // 6. Subtle pearl-champagne collision highlight on upper surface impact
   const flash = rail.hitFlash ?? 0;
   if (flash > 0.04 && rail.hitX !== undefined && rail.hitY !== undefined) {
-    const hg = ctx.createRadialGradient(rail.hitX, rail.hitY, 1, rail.hitX, rail.hitY, 14);
-    hg.addColorStop(0, `rgba(145, 248, 255, ${(flash * 0.82).toFixed(3)})`);
-    hg.addColorStop(1, "rgba(56, 226, 255, 0)");
+    const hg = ctx.createRadialGradient(rail.hitX, rail.hitY, 1, rail.hitX, rail.hitY, 12);
+    hg.addColorStop(0, `rgba(232, 220, 204, ${(flash * 0.56).toFixed(3)})`);
+    hg.addColorStop(1, "rgba(197, 167, 124, 0)");
     ctx.fillStyle = hg;
     ctx.beginPath();
-    ctx.arc(rail.hitX, rail.hitY, 14, 0, Math.PI * 2);
+    ctx.arc(rail.hitX, rail.hitY, 12, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // 7. Subtle cyan traveling glint on upper contact surface while marble rolls on top
+  // 7. Soft traveling glint along upper contact surface while marble rolls on top
   if (glow > 0.04) {
     const pose = sampleRailPose(geom, rail.pulseT ?? 0.5);
     const gx = pose.point.x + pose.upNormal.x * geom.rodRadius;
     const gy = pose.point.y + pose.upNormal.y * geom.rodRadius;
-    const rg = ctx.createRadialGradient(gx, gy, 1, gx, gy, 14);
-    rg.addColorStop(0, `rgba(110, 240, 255, ${(glow * 0.6).toFixed(3)})`);
-    rg.addColorStop(1, "rgba(56, 226, 255, 0)");
+    const rg = ctx.createRadialGradient(gx, gy, 1, gx, gy, 12);
+    rg.addColorStop(0, `rgba(236, 226, 212, ${(glow * 0.44).toFixed(3)})`);
+    rg.addColorStop(1, "rgba(197, 167, 124, 0)");
     ctx.fillStyle = rg;
     ctx.beginPath();
-    ctx.arc(gx, gy, 14, 0, Math.PI * 2);
+    ctx.arc(gx, gy, 12, 0, Math.PI * 2);
     ctx.fill();
   }
 
   if (isSelected) {
     [
-      { pt: geom.entryPoint, col: "#38E2FF", tag: "IN" },
-      { pt: geom.exitPoint, col: "#F7A64B", tag: "OUT" },
+      { pt: geom.entryPoint, col: "#C5A77C", tag: "IN" },
+      { pt: geom.exitPoint, col: "#89819F", tag: "OUT" },
     ].forEach(({ pt, col, tag }) => {
-      ctx.fillStyle = "#1E252D";
+      ctx.fillStyle = "#191E30";
       ctx.strokeStyle = col;
-      ctx.lineWidth = 2.2;
+      ctx.lineWidth = 2.0;
       ctx.beginPath();
       ctx.arc(pt.x, pt.y, 7, 0, Math.PI * 2);
       ctx.fill();
@@ -422,87 +475,28 @@ export function renderWorld(
   world: WorldState,
   opts: RenderOptions
 ): void {
-  const {
-    cssWidth,
-    cssHeight,
-    scale,
-    offsetX,
-    offsetY,
-    worldMinX,
-    worldMaxX,
-    worldMinY,
-    worldMaxY,
-  } = vp;
+  const { cssWidth, cssHeight, scale, offsetX, offsetY } = vp;
 
-  // 1. Clean surrounding matte tray edge & full-bleed studio paper board
-  ctx.fillStyle = TOKENS.surround;
-  ctx.fillRect(0, 0, cssWidth, cssHeight);
+  // 1. Cached 5-layer Dreamy Midnight background & independent floating dust motes (Layers 1–5)
+  const bgCanvas = getCachedDreamscape2D(ctx.canvas.width, ctx.canvas.height);
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(bgCanvas, 0, 0);
+  ctx.restore();
+  drawFloatingDust2D(ctx, cssWidth, cssHeight);
 
   ctx.save();
   ctx.translate(offsetX, offsetY);
   ctx.scale(scale, scale);
 
-  const boardW = worldMaxX - worldMinX;
-  const boardH = worldMaxY - worldMinY;
-  ctx.save();
-  ctx.beginPath();
-  ctx.roundRect(worldMinX, worldMinY, boardW, boardH, 12 / scale);
-  ctx.clip();
-
-  // 2. Orbital Observatory architectural slate board + astrolabe etchings + bulb backwall light spills!
-  drawObservatoryBackdrop2D(ctx, worldMinX, worldMaxX, worldMinY, worldMaxY, scale);
-  drawBackwallLightSpills2D(ctx, world);
-
-  // Subtle 100-unit edge ruler ticks along top and bottom borders
-  ctx.strokeStyle = TOKENS.borderStrong;
-  ctx.lineWidth = 1 / scale;
-  const tickStart = Math.floor(worldMinX / 100) * 100;
-  for (let tx = tickStart; tx <= worldMaxX; tx += 100) {
-    ctx.beginPath();
-    ctx.moveTo(tx, worldMinY);
-    ctx.lineTo(tx, worldMinY + 5 / scale);
-    ctx.moveTo(tx, worldMaxY - 5 / scale);
-    ctx.lineTo(tx, worldMaxY);
-    ctx.stroke();
-  }
-
-  // Subtle corner crop marks around the Puzzle 1000x700 composition stage
-  if (opts.mode === "puzzle") {
-    const m = 14;
-    ctx.strokeStyle = "rgba(148, 174, 206, 0.24)";
-    ctx.lineWidth = 1.25 / scale;
-    ctx.beginPath();
-    // Top-left & Top-right
-    ctx.moveTo(0, m);
-    ctx.lineTo(0, 0);
-    ctx.lineTo(m, 0);
-    ctx.moveTo(STAGE_W - m, 0);
-    ctx.lineTo(STAGE_W, 0);
-    ctx.lineTo(STAGE_W, m);
-    // Bottom-left & Bottom-right
-    ctx.moveTo(0, STAGE_H - m);
-    ctx.lineTo(0, STAGE_H);
-    ctx.lineTo(m, STAGE_H);
-    ctx.moveTo(STAGE_W - m, STAGE_H);
-    ctx.lineTo(STAGE_W, STAGE_H);
-    ctx.lineTo(STAGE_W, STAGE_H - m);
-    ctx.stroke();
-  }
-
-  ctx.restore();
-
-  // Crisp outer studio board border
-  ctx.strokeStyle = TOKENS.border;
-  ctx.lineWidth = 1.2 / scale;
-  ctx.beginPath();
-  ctx.roundRect(worldMinX, worldMinY, boardW, boardH, 12 / scale);
-  ctx.stroke();
+  // 2. Subtle ambient instrument & rail illumination on the nocturnal canvas
+  drawDreamyInstrumentGlow2D(ctx, world);
 
   // 3. Optional dashed Hint overlay in Puzzle mode
   if (opts.hintOverlay) {
     ctx.save();
     ctx.setLineDash([6, 6]);
-    ctx.strokeStyle = "rgba(140, 184, 228, 0.44)";
+    ctx.strokeStyle = "rgba(181, 176, 189, 0.34)";
     for (const hb of opts.hintOverlay.bars ?? []) {
       const spec = MATERIALS[hb.material];
       ctx.lineWidth = spec.thickness;
@@ -549,9 +543,9 @@ export function renderWorld(
       const pts = branch.points;
       for (let i = 1; i < pts.length; i++) {
         const fade = Math.max(0.05, 1 - i / pts.length);
-        ctx.fillStyle = `rgba(128, 184, 232, ${(fade * 0.42).toFixed(3)})`;
+        ctx.fillStyle = `rgba(181, 176, 189, ${(fade * 0.32).toFixed(3)})`;
         ctx.beginPath();
-        ctx.arc(pts[i].x, pts[i].y, 2.1, 0, Math.PI * 2);
+        ctx.arc(pts[i].x, pts[i].y, 2.0, 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -590,7 +584,7 @@ export function renderWorld(
       );
       ctx.stroke();
     } else {
-      ctx.fillStyle = "rgba(206, 91, 70, 0.35)";
+      ctx.fillStyle = "rgba(197, 167, 124, 0.35)";
       ctx.beginPath();
       ctx.arc(ring.x, ring.y, 4.5, 0, Math.PI * 2);
       ctx.fill();
@@ -703,7 +697,7 @@ export function renderWorld(
       const bulb = bar.glow ?? 0;
       ctx.font = `600 10px ${FONTS.mono}`;
       ctx.fillStyle =
-        bulb > 0.06 ? MATERIALS[bar.material].highlightColor : "rgba(176, 194, 216, 0.56)";
+        bulb > 0.06 ? MATERIALS[bar.material].highlightColor : "rgba(181, 176, 189, 0.52)";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(bar.noteLabel, mx, my);
@@ -735,7 +729,10 @@ export function renderWorld(
     ctx.fillText(note.noteName, mx, my);
   }
 
-  // 11. Marbles — Pure Unchanging Brushed-Silver Sphere (zero collision halo/ripples)
+  // 11. Gentle collision expanding rings & pulses
+  drawDreamyRipples2D(ctx, world);
+
+  // 12. Dream Marble & Restrained Motion Trail (main visual focus)
   for (const m of world.marbles) {
     const ix = m.prevX + (m.x - m.prevX) * opts.interpAlpha;
     const iy = m.prevY + (m.y - m.prevY) * opts.interpAlpha;

@@ -25,57 +25,61 @@ interface BarMaterialPalette {
 }
 
 const BAR_PALETTES: Record<MaterialType, BarMaterialPalette> = {
+  // Subtle Warm Bronze
   marimba: {
-    topStop: "#A3642E",
-    midStop: "#7A481E",
-    botStop: "#563012",
-    bevelDark: "#381D09",
-    bevelEdge: "#291405",
-    border: "#B8783E",
-    highlight: "rgba(255, 228, 186, 0.42)",
-    grain: "rgba(44, 22, 8, 0.34)",
-    pinOuter: "#5E3616",
-    pinInner: "#E0B482",
-    glow: "rgba(255, 190, 92, 0.92)",
+    topStop: "#B8906D",
+    midStop: "#8F6B4E",
+    botStop: "#634834",
+    bevelDark: "#453224",
+    bevelEdge: "#2F2117",
+    border: "#C8A482",
+    highlight: "rgba(235, 214, 194, 0.44)",
+    grain: "rgba(48, 32, 22, 0.28)",
+    pinOuter: "#5E4432",
+    pinInner: "#DFC3A6",
+    glow: "rgba(224, 198, 164, 0.72)",
   },
+  // Brushed Champagne Metal
   brass: {
-    topStop: "#B89234",
-    midStop: "#8A6A1E",
-    botStop: "#614810",
-    bevelDark: "#402E08",
-    bevelEdge: "#2D2004",
-    border: "#CEAA4C",
-    highlight: "rgba(255, 246, 200, 0.52)",
-    grain: "rgba(255, 236, 170, 0.24)",
-    pinOuter: "#614810",
-    pinInner: "#F0D888",
-    glow: "rgba(255, 230, 112, 0.95)",
+    topStop: "#D1B58D",
+    midStop: "#A68960",
+    botStop: "#765F40",
+    bevelDark: "#52412A",
+    bevelEdge: "#382C1C",
+    border: "#DEC59E",
+    highlight: "rgba(244, 234, 214, 0.50)",
+    grain: "rgba(242, 224, 192, 0.22)",
+    pinOuter: "#6C5639",
+    pinInner: "#EAD6B8",
+    glow: "rgba(235, 214, 178, 0.76)",
   },
+  // Translucent Lavender Glass
   ceramic: {
-    topStop: "#3E8C7C",
-    midStop: "#276458",
-    botStop: "#19453D",
-    bevelDark: "#0F2E28",
-    bevelEdge: "#09201C",
-    border: "#54B09D",
-    highlight: "rgba(205, 255, 244, 0.48)",
-    grain: "rgba(205, 255, 244, 0.22)",
-    pinOuter: "#1D4D44",
-    pinInner: "#BCEEE3",
-    glow: "rgba(92, 248, 220, 0.94)",
+    topStop: "#A49BC0",
+    midStop: "#7B7396",
+    botStop: "#564F6E",
+    bevelDark: "#3B354E",
+    bevelEdge: "#282336",
+    border: "#BDB5D6",
+    highlight: "rgba(236, 232, 246, 0.48)",
+    grain: "rgba(224, 218, 240, 0.20)",
+    pinOuter: "#4B4463",
+    pinInner: "#D4CED1",
+    glow: "rgba(208, 198, 232, 0.74)",
   },
+  // Dusty Blue & Muted Silver
   bass: {
-    topStop: "#385E82",
-    midStop: "#223E59",
-    botStop: "#15293D",
-    bevelDark: "#0D1B29",
-    bevelEdge: "#08121C",
-    border: "#4B7AA6",
-    highlight: "rgba(186, 222, 255, 0.42)",
-    grain: "rgba(10, 20, 34, 0.36)",
-    pinOuter: "#162C42",
-    pinInner: "#9EC4E6",
-    glow: "rgba(96, 188, 255, 0.94)",
+    topStop: "#8094AC",
+    midStop: "#5E7187",
+    botStop: "#3F4E61",
+    bevelDark: "#2A3544",
+    bevelEdge: "#1C2430",
+    border: "#9BAEC2",
+    highlight: "rgba(218, 226, 236, 0.42)",
+    grain: "rgba(28, 36, 52, 0.28)",
+    pinOuter: "#364457",
+    pinInner: "#B5B0BD",
+    glow: "rgba(182, 200, 222, 0.72)",
   },
 };
 
@@ -149,17 +153,17 @@ export function drawOrganicInstrumentBar(
 ): void {
   const pal: BarMaterialPalette = bar.silent
     ? {
-        topStop: "#E6E8E1",
-        midStop: "#CFD3C9",
-        botStop: "#B5BAB0",
-        bevelDark: "#8F958A",
-        bevelEdge: "#777D73",
-        border: "#989E93",
-        highlight: "rgba(255, 255, 255, 0.55)",
-        grain: "rgba(110, 116, 108, 0.16)",
-        pinOuter: "#8F958A",
-        pinInner: "#ECEEE8",
-        glow: "rgba(240, 244, 236, 0.45)",
+        topStop: "#42465E",
+        midStop: "#32364B",
+        botStop: "#25293B",
+        bevelDark: "#1B1E2E",
+        bevelEdge: "#141724",
+        border: "#5A5E7A",
+        highlight: "rgba(212, 206, 209, 0.24)",
+        grain: "rgba(17, 21, 34, 0.28)",
+        pinOuter: "#2D3145",
+        pinInner: "#9690A8",
+        glow: "rgba(181, 176, 189, 0.35)",
       }
     : BAR_PALETTES[bar.material];
   const dx = bar.bx - bar.ax;
@@ -271,41 +275,41 @@ export function drawOrganicInstrumentBar(
     ctx.fillStyle = sheen;
     ctx.fillRect(-halfLen - 4, -halfThick * 1.4, (halfLen + 4) * 2, halfThick * 2.8);
 
-    // Subtle futuristic kinetic resonance core slit
+    // Subtle Warm Champagne resonance inlay slit
     ctx.strokeStyle =
       hitGlow > 0.05
-        ? `rgba(116, 232, 248, ${(0.36 + hitGlow * 0.52).toFixed(3)})`
-        : "rgba(96, 198, 218, 0.28)";
-    ctx.lineWidth = 1.6;
+        ? `rgba(224, 198, 164, ${(0.34 + hitGlow * 0.44).toFixed(3)})`
+        : "rgba(197, 167, 124, 0.24)";
+    ctx.lineWidth = 1.4;
     ctx.lineCap = "round";
     ctx.beginPath();
     ctx.moveTo(-halfLen * 0.54, bendY * 0.25);
     ctx.lineTo(halfLen * 0.54, bendY * 0.25);
     ctx.stroke();
   } else if (bar.material === "brass") {
-    // Champagne gold diagonal brushed metallic light streak
+    // Brushed champagne diagonal metallic light streak
     const streak = ctx.createLinearGradient(-halfLen * 0.7, -halfThick, halfLen * 0.6, halfThick);
-    streak.addColorStop(0, "rgba(255, 252, 232, 0)");
-    streak.addColorStop(0.38, "rgba(255, 252, 232, 0.12)");
-    streak.addColorStop(0.5, "rgba(255, 253, 242, 0.52)");
-    streak.addColorStop(0.62, "rgba(255, 252, 232, 0.12)");
-    streak.addColorStop(1, "rgba(255, 252, 232, 0)");
+    streak.addColorStop(0, "rgba(244, 234, 214, 0)");
+    streak.addColorStop(0.38, "rgba(244, 234, 214, 0.10)");
+    streak.addColorStop(0.5, "rgba(248, 240, 224, 0.40)");
+    streak.addColorStop(0.62, "rgba(244, 234, 214, 0.10)");
+    streak.addColorStop(1, "rgba(244, 234, 214, 0)");
     ctx.fillStyle = streak;
     ctx.fillRect(-halfLen - 4, -halfThick * 1.5, (halfLen + 4) * 2, halfThick * 3);
 
-    // Futuristic Pulse Segment dividers
+    // Subtle harmonic segment dividers
     const segCount = halfLen > 34 ? 3 : 2;
     for (let s = 1; s < segCount; s++) {
       const sx = -halfLen * 0.62 + ((halfLen * 1.24) / segCount) * s;
-      ctx.strokeStyle = "rgba(95, 68, 11, 0.34)";
+      ctx.strokeStyle = "rgba(68, 52, 32, 0.34)";
       ctx.lineWidth = 1.2;
       ctx.beginPath();
       ctx.moveTo(sx, -halfThick * 0.72);
       ctx.lineTo(sx, halfThick * 0.72);
       ctx.stroke();
       if (hitGlow > 0.05) {
-        ctx.strokeStyle = `rgba(255, 246, 175, ${(hitGlow * 0.85).toFixed(3)})`;
-        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = `rgba(235, 216, 184, ${(hitGlow * 0.68).toFixed(3)})`;
+        ctx.lineWidth = 1.3;
         ctx.beginPath();
         ctx.moveTo(sx + 1.4, -halfThick * 0.62);
         ctx.lineTo(sx + 1.4, halfThick * 0.62);
@@ -313,7 +317,7 @@ export function drawOrganicInstrumentBar(
       }
     }
   } else if (bar.material === "ceramic") {
-    // Glazed translucent inner glow + crisp diagonal glass reflection
+    // Glazed translucent lavender glass inner glow & diagonal pearl sheen
     const innerGlow = ctx.createRadialGradient(
       0,
       -halfThick * 0.2,
@@ -322,13 +326,12 @@ export function drawOrganicInstrumentBar(
       0,
       halfLen * 0.9
     );
-    innerGlow.addColorStop(0, "rgba(235, 255, 249, 0.38)");
-    innerGlow.addColorStop(1, "rgba(76, 146, 128, 0)");
+    innerGlow.addColorStop(0, "rgba(218, 210, 236, 0.32)");
+    innerGlow.addColorStop(1, "rgba(123, 115, 150, 0)");
     ctx.fillStyle = innerGlow;
     ctx.fillRect(-halfLen - 4, -halfThick * 1.5, (halfLen + 4) * 2, halfThick * 3);
 
-    // Glossy diagonal celadon glass highlight band
-    ctx.fillStyle = "rgba(255, 255, 255, 0.34)";
+    ctx.fillStyle = "rgba(242, 238, 248, 0.24)";
     ctx.beginPath();
     ctx.moveTo(-halfLen * 0.62, -halfThick * 1.3);
     ctx.lineTo(-halfLen * 0.08, -halfThick * 1.3);
@@ -337,18 +340,18 @@ export function drawOrganicInstrumentBar(
     ctx.closePath();
     ctx.fill();
 
-    // Subtle Echo Structure resonance wire along body
+    // Soft pearl resonance filament along body
     ctx.strokeStyle =
       hitGlow > 0.05
-        ? `rgba(160, 255, 245, ${(0.45 + hitGlow * 0.5).toFixed(3)})`
-        : "rgba(210, 255, 246, 0.42)";
+        ? `rgba(226, 218, 242, ${(0.38 + hitGlow * 0.45).toFixed(3)})`
+        : "rgba(212, 206, 209, 0.32)";
     ctx.lineWidth = 1.1;
     ctx.beginPath();
     ctx.moveTo(-halfLen * 0.58, bendY * 0.3);
     ctx.quadraticCurveTo(0, halfThick * 0.35 + bendY * 0.4, halfLen * 0.58, bendY * 0.3);
     ctx.stroke();
   } else if (bar.material === "bass") {
-    // Sculpted S-wave surface ridge + satin reflection
+    // Sculpted S-wave surface ridge + muted silver reflection
     ctx.strokeStyle = pal.grain;
     ctx.lineWidth = 2.1;
     ctx.beginPath();
@@ -363,12 +366,12 @@ export function drawOrganicInstrumentBar(
     );
     ctx.stroke();
 
-    // Futuristic electric-blue kinetic accent line
+    // Soft silver-blue acoustic ridge highlight
     ctx.strokeStyle =
       hitGlow > 0.05
-        ? `rgba(118, 212, 255, ${(0.45 + hitGlow * 0.5).toFixed(3)})`
-        : "rgba(110, 196, 255, 0.32)";
-    ctx.lineWidth = 1.25;
+        ? `rgba(206, 216, 232, ${(0.38 + hitGlow * 0.46).toFixed(3)})`
+        : "rgba(181, 176, 189, 0.28)";
+    ctx.lineWidth = 1.2;
     ctx.beginPath();
     ctx.moveTo(-halfLen * 0.88, -halfThick * 0.34);
     ctx.bezierCurveTo(
@@ -399,28 +402,42 @@ export function drawOrganicInstrumentBar(
   );
   ctx.stroke();
 
-  // Bulb-like illumination when struck by the marble (lights up the bar itself!)
-  if (hitGlow > 0.03 && !bar.silent) {
+  // Gentle brightness wash + soft highlight traveling smoothly along the instrument on activation
+  if (hitGlow > 0.02 && !bar.silent) {
     ctx.save();
-    ctx.shadowColor = pal.glow;
-    ctx.shadowBlur = 18 * hitGlow;
-    ctx.globalAlpha = Math.min(0.88, hitGlow * 0.9);
+    ctx.globalAlpha = Math.min(0.46, hitGlow * 0.48);
     ctx.fillStyle = pal.glow;
     traceOrganicBarPath(ctx, halfLen, halfThick, bendY, 0);
     ctx.fill();
+
+    const waveT = 1 - Math.min(1, bar.glow ?? hitGlow);
+    const sweepDist = waveT * halfLen * 0.88;
+    const sweepR = Math.max(12, halfThick * 2.2);
+    for (const dir of [-1, 1]) {
+      const wx = dir * sweepDist;
+      const wg = ctx.createRadialGradient(wx, bendY * 0.3, 0, wx, bendY * 0.3, sweepR);
+      wg.addColorStop(0, `rgba(244, 236, 228, ${(hitGlow * 0.56).toFixed(3)})`);
+      wg.addColorStop(0.55, `rgba(212, 206, 209, ${(hitGlow * 0.22).toFixed(3)})`);
+      wg.addColorStop(1, "rgba(212, 206, 209, 0)");
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = wg;
+      ctx.beginPath();
+      ctx.arc(wx, bendY * 0.3, sweepR, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
   }
 
   ctx.restore();
 
-  // Outer refined hairline contour (glows brightly when lit)
+  // Outer refined hairline contour (soft ambient glow on activation)
   ctx.save();
   if (hitGlow > 0.04 && !bar.silent) {
     ctx.shadowColor = pal.glow;
-    ctx.shadowBlur = 14 * hitGlow;
+    ctx.shadowBlur = 10 * hitGlow;
   }
-  ctx.strokeStyle = isSelected ? "#56D8FF" : hitGlow > 0.08 ? pal.glow : pal.border;
-  ctx.lineWidth = isSelected ? 2.1 : 1.2;
+  ctx.strokeStyle = isSelected ? "#C5A77C" : hitGlow > 0.08 ? pal.glow : pal.border;
+  ctx.lineWidth = isSelected ? 2.0 : 1.15;
   traceOrganicBarPath(ctx, halfLen, halfThick, bendY, 0);
   ctx.stroke();
   ctx.restore();
@@ -472,35 +489,35 @@ export function drawOrganicBumper(
   const r = bmp.radius * (1 + pulse * 0.1);
 
   // Contact shadow
-  ctx.fillStyle = "rgba(3, 6, 12, 0.42)";
+  ctx.fillStyle = "rgba(10, 12, 22, 0.36)";
   ctx.beginPath();
-  ctx.arc(bmp.x + 2.4, bmp.y + 4.8, r + 1.5, 0, Math.PI * 2);
+  ctx.arc(bmp.x + 2.2, bmp.y + 4.4, r + 1.2, 0, Math.PI * 2);
   ctx.fill();
 
   // Lower metallic rim
-  ctx.fillStyle = "#121A26";
+  ctx.fillStyle = "#191E30";
   ctx.beginPath();
-  ctx.arc(bmp.x + 0.6, bmp.y + 2.1, r, 0, Math.PI * 2);
+  ctx.arc(bmp.x + 0.5, bmp.y + 1.8, r, 0, Math.PI * 2);
   ctx.fill();
 
-  // Brushed graphite outer collar
+  // Soft graphite & muted silver outer collar
   const collarGrad = ctx.createLinearGradient(bmp.x - r, bmp.y - r, bmp.x + r, bmp.y + r);
-  collarGrad.addColorStop(0, "#334155");
-  collarGrad.addColorStop(1, "#1B2432");
+  collarGrad.addColorStop(0, "#3D425A");
+  collarGrad.addColorStop(1, "#25293D");
   ctx.fillStyle = collarGrad;
-  ctx.strokeStyle = isSelected || isHovered ? "#56D8FF" : bulb > 0.08 ? "#FF8F5A" : "#475973";
-  ctx.lineWidth = isSelected ? 2.2 : 1.3;
+  ctx.strokeStyle = isSelected || isHovered ? "#C5A77C" : bulb > 0.08 ? "#D8BE98" : "#71849A";
+  ctx.lineWidth = isSelected ? 2.0 : 1.2;
   ctx.beginPath();
   ctx.arc(bmp.x, bmp.y, r, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
-  // Inner dome: dark ember at rest -> bright glowing sunset lamp on impact!
+  // Inner dome: smoky violet cushion warming into soft champagne-pearl on strike
   const innerR = Math.max(6, r - 3.8);
   ctx.save();
   if (bulb > 0.04) {
-    ctx.shadowColor = "rgba(255, 118, 56, 0.9)";
-    ctx.shadowBlur = 18 * bulb;
+    ctx.shadowColor = "rgba(197, 167, 124, 0.7)";
+    ctx.shadowBlur = 12 * bulb;
   }
   const domeGrad = ctx.createRadialGradient(
     bmp.x - innerR * 0.32,
@@ -511,13 +528,13 @@ export function drawOrganicBumper(
     innerR
   );
   if (bulb > 0.05) {
-    domeGrad.addColorStop(0, "#FFF0D6");
-    domeGrad.addColorStop(0.5, "#FF8A4C");
-    domeGrad.addColorStop(1, "#D9481E");
+    domeGrad.addColorStop(0, "#EFE4D4");
+    domeGrad.addColorStop(0.55, "#C5A77C");
+    domeGrad.addColorStop(1, "#7D6978");
   } else {
-    domeGrad.addColorStop(0, "#A84E36");
-    domeGrad.addColorStop(0.55, "#742F1F");
-    domeGrad.addColorStop(1, "#4A1B11");
+    domeGrad.addColorStop(0, "#7D6E8E");
+    domeGrad.addColorStop(0.55, "#584E6E");
+    domeGrad.addColorStop(1, "#39334B");
   }
 
   ctx.fillStyle = domeGrad;
@@ -527,15 +544,15 @@ export function drawOrganicBumper(
   ctx.restore();
 
   ctx.strokeStyle =
-    bulb > 0.05 ? "rgba(255, 245, 224, 0.92)" : "rgba(255, 200, 176, 0.36)";
-  ctx.lineWidth = 1.8;
+    bulb > 0.05 ? "rgba(244, 236, 228, 0.78)" : "rgba(212, 206, 209, 0.28)";
+  ctx.lineWidth = 1.6;
   ctx.lineCap = "round";
   ctx.beginPath();
   ctx.arc(bmp.x, bmp.y, innerR - 2.4, Math.PI * 1.06, Math.PI * 1.66);
   ctx.stroke();
 
   ctx.fillStyle =
-    bulb > 0.05 ? "rgba(255, 252, 240, 0.98)" : "rgba(232, 168, 145, 0.45)";
+    bulb > 0.05 ? "rgba(244, 238, 232, 0.88)" : "rgba(212, 206, 209, 0.38)";
   ctx.beginPath();
   ctx.arc(bmp.x, bmp.y, Math.max(3.6, innerR * 0.32), 0, Math.PI * 2);
   ctx.fill();
@@ -548,8 +565,7 @@ export function drawIridescentPrism(
   isHovered: boolean
 ): void {
   const pulse = spl.pulse ?? 0;
-  const r = spl.radius * (1 + pulse * 0.14);
-  // Horizontally elongated faceted crystal silhouette centered over exact splitter sensor
+  const r = spl.radius * (1 + pulse * 0.12);
   const hw = r * 1.28;
   const hh = r * 0.68;
   const bev = hw * 0.28;
@@ -569,29 +585,29 @@ export function drawIridescentPrism(
   };
 
   // Layer 1: Soft translucent contact shadow
-  ctx.fillStyle = "rgba(105, 118, 152, 0.14)";
+  ctx.fillStyle = "rgba(10, 12, 22, 0.24)";
   traceCrystal(2, 4.2, 0.5);
   ctx.fill();
 
-  // Impact prismatic pulse ring
+  // Gentle expanding crystal pulse ring
   if (pulse > 0.04) {
-    ctx.strokeStyle = `rgba(150, 178, 245, ${(pulse * 0.55).toFixed(3)})`;
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = `rgba(212, 206, 209, ${(pulse * 0.42).toFixed(3)})`;
+    ctx.lineWidth = 1.6;
     traceCrystal(0, 0, (1 - pulse) * 8);
     ctx.stroke();
   }
 
-  // Layer 2 & 3: Iridescent translucent crystal body gradient
+  // Layer 2 & 3: Translucent lavender glass & dusty blue gradient
   const prismGrad = ctx.createLinearGradient(
     spl.x - hw,
     spl.y - hh,
     spl.x + hw,
     spl.y + hh
   );
-  prismGrad.addColorStop(0, "rgba(182, 236, 249, 0.90)"); // soft cyan
-  prismGrad.addColorStop(0.35, "rgba(232, 224, 255, 0.88)"); // pale lavender
-  prismGrad.addColorStop(0.7, "rgba(250, 214, 240, 0.88)"); // subtle rose pink
-  prismGrad.addColorStop(1, "rgba(196, 232, 252, 0.90)"); // ice sky
+  prismGrad.addColorStop(0, "rgba(137, 129, 159, 0.84)");
+  prismGrad.addColorStop(0.42, "rgba(212, 206, 209, 0.82)");
+  prismGrad.addColorStop(0.75, "rgba(181, 176, 189, 0.80)");
+  prismGrad.addColorStop(1, "rgba(113, 132, 154, 0.84)");
 
   ctx.fillStyle = prismGrad;
   traceCrystal();
@@ -602,7 +618,7 @@ export function drawIridescentPrism(
   traceCrystal();
   ctx.clip();
 
-  ctx.fillStyle = "rgba(255, 255, 255, 0.42)";
+  ctx.fillStyle = "rgba(240, 236, 245, 0.32)";
   ctx.beginPath();
   ctx.moveTo(spl.x - hw + bev, spl.y - hh);
   ctx.lineTo(spl.x + hw * 0.18, spl.y - hh);
@@ -612,8 +628,8 @@ export function drawIridescentPrism(
   ctx.fill();
 
   // Internal crisp facet ridges
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.72)";
-  ctx.lineWidth = 1.1;
+  ctx.strokeStyle = "rgba(240, 236, 245, 0.46)";
+  ctx.lineWidth = 1.05;
   ctx.beginPath();
   ctx.moveTo(spl.x - hw, spl.y);
   ctx.lineTo(spl.x - hw + bev + 3, spl.y - hh * 0.35);
@@ -626,7 +642,7 @@ export function drawIridescentPrism(
   ctx.stroke();
 
   if (pulse > 0.04) {
-    ctx.fillStyle = `rgba(255, 255, 255, ${(pulse * 0.45).toFixed(3)})`;
+    ctx.fillStyle = `rgba(244, 238, 232, ${(pulse * 0.32).toFixed(3)})`;
     traceCrystal();
     ctx.fill();
   }
@@ -634,8 +650,8 @@ export function drawIridescentPrism(
 
   // Outer crystal rim stroke
   ctx.strokeStyle =
-    isSelected || isHovered ? TOKENS.ink : "rgba(120, 134, 172, 0.85)";
-  ctx.lineWidth = isSelected ? 2.1 : 1.3;
+    isSelected || isHovered ? "#C5A77C" : "rgba(181, 176, 189, 0.72)";
+  ctx.lineWidth = isSelected ? 2.0 : 1.2;
   traceCrystal();
   ctx.stroke();
 }
@@ -648,13 +664,12 @@ export function drawPremiumEmitter(
   isHovered: boolean
 ): void {
   const pulse = em.pulse ?? 0;
-  const r = 16.5 + pulse * 2.5;
+  const r = 16.5 + pulse * 2.0;
 
-  // Direction indicator vector if launched with initial velocity
   if (Math.hypot(em.vx, em.vy) > 10) {
     const ang = Math.atan2(em.vy, em.vx);
     ctx.strokeStyle = TOKENS.slate;
-    ctx.lineWidth = 2.1;
+    ctx.lineWidth = 2.0;
     ctx.lineCap = "round";
     ctx.beginPath();
     ctx.moveTo(em.x + Math.cos(ang) * 20, em.y + Math.sin(ang) * 20);
@@ -662,77 +677,73 @@ export function drawPremiumEmitter(
     ctx.stroke();
   }
 
-  // Subtle horizontal sculpted ivory-and-brass wing housing (matches reference Emitter silhouette)
+  // Soft graphite & champagne wing housing
   const wingHW = 25;
   const wingHH = 7.5;
 
-  // Wing contact shadow
-  ctx.fillStyle = "rgba(28, 35, 33, 0.11)";
+  ctx.fillStyle = "rgba(10, 12, 22, 0.34)";
   ctx.beginPath();
   ctx.roundRect(em.x - wingHW + 1.5, em.y - wingHH + 3.8, wingHW * 2, wingHH * 2, wingHH);
   ctx.fill();
 
-  // Wing lower depth edge
-  ctx.fillStyle = "#B8AF9F";
+  ctx.fillStyle = "#141828";
   ctx.beginPath();
   ctx.roundRect(em.x - wingHW, em.y - wingHH + 1.8, wingHW * 2, wingHH * 2, wingHH);
   ctx.fill();
 
-  // Wing ivory body
   const wingGrad = ctx.createLinearGradient(em.x, em.y - wingHH, em.x, em.y + wingHH);
-  wingGrad.addColorStop(0, "#FAF8F2");
-  wingGrad.addColorStop(1, "#DED8CC");
+  wingGrad.addColorStop(0, "#353B56");
+  wingGrad.addColorStop(1, "#22273B");
   ctx.fillStyle = wingGrad;
-  ctx.strokeStyle = isSelected || isHovered ? TOKENS.ink : "#9F9687";
+  ctx.strokeStyle = isSelected || isHovered ? "#C5A77C" : "rgba(137, 129, 159, 0.45)";
   ctx.lineWidth = 1.15;
   ctx.beginPath();
   ctx.roundRect(em.x - wingHW, em.y - wingHH, wingHW * 2, wingHH * 2, wingHH);
   ctx.fill();
   ctx.stroke();
 
-  // Champagne-gold wing end caps
+  // Brushed champagne end caps
   [-1, 1].forEach((dir) => {
     const capX = dir < 0 ? em.x - wingHW : em.x + wingHW - 6.5;
     const capGrad = ctx.createLinearGradient(capX, em.y - wingHH, capX, em.y + wingHH);
-    capGrad.addColorStop(0, "#F7E49E");
-    capGrad.addColorStop(1, "#AF8524");
+    capGrad.addColorStop(0, "#DFC8A6");
+    capGrad.addColorStop(1, "#9B7E58");
     ctx.fillStyle = capGrad;
     ctx.beginPath();
     ctx.roundRect(capX, em.y - wingHH, 6.5, wingHH * 2, 3.5);
     ctx.fill();
   });
 
-  // Central launcher collar shadow
-  ctx.fillStyle = "rgba(28, 35, 33, 0.14)";
+  ctx.fillStyle = "rgba(10, 12, 22, 0.34)";
   ctx.beginPath();
   ctx.arc(em.x + 1, em.y + 3, r * 0.84, 0, Math.PI * 2);
   ctx.fill();
 
-  // Brushed champagne-gold center bezel
+  // Brushed champagne center bezel
   const bezelGrad = ctx.createLinearGradient(em.x - r, em.y - r, em.x + r, em.y + r);
-  bezelGrad.addColorStop(0, "#FAEAAC");
-  bezelGrad.addColorStop(0.5, "#D9B14A");
-  bezelGrad.addColorStop(1, "#9B7218");
+  bezelGrad.addColorStop(0, "#E4CFAF");
+  bezelGrad.addColorStop(0.5, "#C5A77C");
+  bezelGrad.addColorStop(1, "#8A6F4D");
   ctx.fillStyle = bezelGrad;
-  ctx.strokeStyle = isSelected || isHovered ? TOKENS.accent : "#785710";
-  ctx.lineWidth = isSelected ? 2.1 : 1.3;
+  ctx.strokeStyle = isSelected || isHovered ? "#EAE6EC" : "#6F593D";
+  ctx.lineWidth = isSelected ? 2.0 : 1.2;
   ctx.beginPath();
   ctx.arc(em.x, em.y, r * 0.82, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
-  // Inner ivory dial face
-  ctx.fillStyle = "#F5F2EA";
+  // Deep midnight inner dial face
+  ctx.fillStyle = "#161B2C";
   ctx.beginPath();
   ctx.arc(em.x, em.y, r * 0.62, 0, Math.PI * 2);
   ctx.fill();
 
-  // Activation progress arc around central lens
+  // Calm champagne activation progress arc
   const interval = Math.max(0.25, em.beatInterval);
   const timeUntil = Math.max(0, em.nextEmitBeat - beatClock);
   const progress = 1 - Math.min(1, timeUntil / interval);
-  ctx.strokeStyle = "#CE5B46";
-  ctx.lineWidth = 2.4;
+  ctx.strokeStyle = "#C5A77C";
+  ctx.lineWidth = 2.2;
   ctx.lineCap = "round";
   ctx.beginPath();
   ctx.arc(
@@ -744,19 +755,18 @@ export function drawPremiumEmitter(
   );
   ctx.stroke();
 
-  // Central luminous pearl aperture + emit pulse ring
   if (pulse > 0.04) {
-    ctx.strokeStyle = `rgba(232, 168, 60, ${(pulse * 0.65).toFixed(3)})`;
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = `rgba(212, 206, 209, ${(pulse * 0.42).toFixed(3)})`;
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.arc(em.x, em.y, r + (1 - pulse) * 9, 0, Math.PI * 2);
+    ctx.arc(em.x, em.y, r + (1 - pulse) * 8, 0, Math.PI * 2);
     ctx.stroke();
   }
 
   const coreGrad = ctx.createRadialGradient(em.x - 1.5, em.y - 1.5, 0.5, em.x, em.y, 4.8);
-  coreGrad.addColorStop(0, "#FFFFFF");
-  coreGrad.addColorStop(0.65, "#E8DFCF");
-  coreGrad.addColorStop(1, "#8D7F6B");
+  coreGrad.addColorStop(0, "#F4EFF2");
+  coreGrad.addColorStop(0.65, "#C8C1D0");
+  coreGrad.addColorStop(1, "#6C6582");
   ctx.fillStyle = coreGrad;
   ctx.beginPath();
   ctx.arc(em.x, em.y, 4.6, 0, Math.PI * 2);
@@ -772,36 +782,71 @@ export function drawPremiumMarble(
   scale: number,
   _variant: MarbleVariant = "pearl"
 ): void {
-  // Pure unchanging brushed-silver / pearl-steel sphere — no halo, no glow, no trail, no squash!
-  ctx.fillStyle = "rgba(3, 6, 12, 0.36)";
+  // 1. Restrained Motion Trail (gentle soft pearl/lavender taper)
+  if (m.trail.length >= 2) {
+    ctx.save();
+    ctx.lineCap = "round";
+    for (let i = 1; i < m.trail.length; i++) {
+      const p0 = m.trail[i - 1];
+      const p1 = m.trail[i];
+      const frac = i / m.trail.length;
+      ctx.strokeStyle = `rgba(181, 176, 189, ${(frac * 0.22).toFixed(3)})`;
+      ctx.lineWidth = Math.max(1.1, m.radius * 0.62 * frac);
+      ctx.beginPath();
+      ctx.moveTo(p0.x, p0.y);
+      ctx.lineTo(p1.x, p1.y);
+      ctx.stroke();
+    }
+    const last = m.trail[m.trail.length - 1];
+    ctx.strokeStyle = "rgba(212, 206, 209, 0.24)";
+    ctx.lineWidth = m.radius * 0.65;
+    ctx.beginPath();
+    ctx.moveTo(last.x, last.y);
+    ctx.lineTo(ix, iy);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 2. Soft diffused contact shadow
+  ctx.fillStyle = "rgba(10, 12, 22, 0.36)";
   ctx.beginPath();
-  ctx.ellipse(ix + 2.2, iy + 4.4, m.radius * 0.94, m.radius * 0.8, 0, 0, Math.PI * 2);
+  ctx.ellipse(ix + 2.0, iy + 4.2, m.radius * 0.94, m.radius * 0.78, 0, 0, Math.PI * 2);
   ctx.fill();
 
+  const pulse = Math.max(0, Math.min(1, m.squash ?? 0));
+  const r = m.radius;
+
+  // 3. Small soft luminous pulse on collision (calm, never excessive)
+  if (pulse > 0.02) {
+    const auraR = r * (1.5 + pulse * 0.45);
+    const aura = ctx.createRadialGradient(ix, iy, r * 0.4, ix, iy, auraR);
+    aura.addColorStop(0, `rgba(212, 206, 209, ${(pulse * 0.28).toFixed(3)})`);
+    aura.addColorStop(0.55, `rgba(197, 167, 124, ${(pulse * 0.14).toFixed(3)})`);
+    aura.addColorStop(1, "rgba(137, 129, 159, 0)");
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(ix, iy, auraR, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   if (isFollowed) {
-    ctx.strokeStyle = "rgba(86, 216, 255, 0.58)";
+    ctx.strokeStyle = "rgba(197, 167, 124, 0.56)";
     ctx.lineWidth = 1.6 / Math.max(0.75, Math.min(1.6, scale));
     ctx.beginPath();
-    ctx.arc(ix, iy, m.radius + 5.5, 0, Math.PI * 2);
+    ctx.arc(ix, iy, r + 5.2, 0, Math.PI * 2);
     ctx.stroke();
   }
 
+  // 4. Dream Marble: Deep Blue / Smoky Violet Translucent Glass with Soft Lavender Reflections & Warm Pearl Highlight
   ctx.save();
   ctx.translate(ix, iy);
 
-  const r = m.radius;
-  const sphereGrad = ctx.createRadialGradient(
-    -r * 0.34,
-    -r * 0.36,
-    r * 0.08,
-    0,
-    0,
-    r
-  );
-  sphereGrad.addColorStop(0, "#FFFFFF");
-  sphereGrad.addColorStop(0.38, "#D4DFEC");
-  sphereGrad.addColorStop(0.84, "#7D8FA4");
-  sphereGrad.addColorStop(1, "#9EB0C4");
+  const sphereGrad = ctx.createRadialGradient(-r * 0.32, -r * 0.34, r * 0.08, 0, 0, r);
+  sphereGrad.addColorStop(0, "#A9A1C7");
+  sphereGrad.addColorStop(0.32, "#6E6792");
+  sphereGrad.addColorStop(0.74, "#3E3B59");
+  sphereGrad.addColorStop(0.92, "#292F47");
+  sphereGrad.addColorStop(1, "#89819F");
 
   ctx.fillStyle = sphereGrad;
   ctx.beginPath();
@@ -813,24 +858,49 @@ export function drawPremiumMarble(
   ctx.arc(0, 0, r, 0, Math.PI * 2);
   ctx.clip();
 
-  // Crisp upper-left metallic studio specular highlight
+  // Gentle internal illumination + lower-right warm champagne caustic refraction
+  const innerIllum = ctx.createRadialGradient(
+    r * 0.22,
+    r * 0.24,
+    0,
+    r * 0.15,
+    r * 0.18,
+    r * 0.88
+  );
+  innerIllum.addColorStop(0, `rgba(212, 206, 209, ${(0.36 + pulse * 0.26).toFixed(3)})`);
+  innerIllum.addColorStop(0.5, `rgba(197, 167, 124, ${(0.18 + pulse * 0.16).toFixed(3)})`);
+  innerIllum.addColorStop(1, "rgba(69, 65, 93, 0)");
+  ctx.fillStyle = innerIllum;
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Soft lavender Fresnel crescent along lower edge
+  ctx.strokeStyle = "rgba(181, 176, 189, 0.45)";
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(0, 0, r - 0.9, Math.PI * 0.15, Math.PI * 0.78);
+  ctx.stroke();
+
+  // Small Warm Pearl highlight droplet
   ctx.save();
-  ctx.translate(-r * 0.32, -r * 0.34);
+  ctx.translate(-r * 0.33, -r * 0.34);
   ctx.rotate(-0.62);
-  const specGrad = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 0.38);
-  specGrad.addColorStop(0, "rgba(255, 255, 255, 0.95)");
-  specGrad.addColorStop(0.65, "rgba(255, 255, 255, 0.52)");
-  specGrad.addColorStop(1, "rgba(255, 255, 255, 0)");
+  const specGrad = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 0.34);
+  specGrad.addColorStop(0, "rgba(250, 245, 242, 0.94)");
+  specGrad.addColorStop(0.55, "rgba(212, 206, 209, 0.50)");
+  specGrad.addColorStop(1, "rgba(212, 206, 209, 0)");
   ctx.fillStyle = specGrad;
   ctx.beginPath();
-  ctx.ellipse(0, 0, r * 0.34, r * 0.22, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 0, r * 0.3, r * 0.2, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 
   ctx.restore();
 
-  ctx.strokeStyle = "rgba(15, 23, 36, 0.72)";
-  ctx.lineWidth = 0.85;
+  // Delicate luminous rim contour ensuring clear readability against #191E30
+  ctx.strokeStyle = "rgba(212, 206, 209, 0.56)";
+  ctx.lineWidth = 0.95;
   ctx.beginPath();
   ctx.arc(0, 0, r, 0, Math.PI * 2);
   ctx.stroke();

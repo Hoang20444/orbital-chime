@@ -22,11 +22,11 @@ export const WinBanner: React.FC<WinBannerProps> = ({
         left: "50%",
         transform: "translateX(-50%)",
         zIndex: 25,
-        backgroundColor: "#141E2E",
-        border: "1.5px solid #3AE8C2",
+        backgroundColor: "#191E30",
+        border: "1px solid rgba(197, 167, 124, 0.55)",
         borderRadius: 14,
         padding: "10px 14px",
-        boxShadow: "0 14px 34px rgba(2, 6, 12, 0.55)",
+        boxShadow: "0 14px 34px rgba(10, 12, 22, 0.55)",
         display: "flex",
         alignItems: "center",
         gap: 12,
@@ -40,7 +40,7 @@ export const WinBanner: React.FC<WinBannerProps> = ({
             width: 10,
             height: 10,
             borderRadius: 999,
-            backgroundColor: "#4D8A78",
+            backgroundColor: "#C5A77C",
             display: "inline-block",
           }}
         />
@@ -69,12 +69,12 @@ export const WinBanner: React.FC<WinBannerProps> = ({
             onClick={onNextTrack}
             style={{
               border: "none",
-              backgroundColor: "#4D8A78",
-              color: "#F6F7F4",
+              backgroundColor: "#C5A77C",
+              color: "#171A28",
               borderRadius: 9,
               padding: "6px 13px",
               fontSize: 13,
-              fontWeight: 600,
+              fontWeight: 700,
             }}
           >
             {t.nextTrack} →

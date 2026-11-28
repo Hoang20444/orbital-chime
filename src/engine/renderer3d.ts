@@ -22,53 +22,53 @@ import type {
 import type { CameraState, RenderOptions } from "./renderer.ts";
 
 /* ------------------------------------------------------------------ */
-/*  Nocturnal Studio Palette — Resting vs Lamp-Lit States              */
+/*  Dreamy Midnight Palette — Refined Sculptural & Moonlight States    */
 /* ------------------------------------------------------------------ */
 
 const BAR_REST_COLORS: Record<MaterialType, number> = {
-  marimba: 0x6c4220,
-  brass: 0x785c1e,
-  ceramic: 0x24584e,
-  bass: 0x1c3550,
+  marimba: 0x7c5d46, // Subtle Warm Bronze
+  brass: 0x9c825e,   // Brushed Champagne Metal
+  ceramic: 0x6d6588, // Translucent Lavender Glass
+  bass: 0x4c5d72,    // Dusty Blue & Muted Silver
 };
 
 const BAR_LIT_COLORS: Record<MaterialType, number> = {
-  marimba: 0xffc678,
-  brass: 0xffef96,
-  ceramic: 0x7efce4,
-  bass: 0x7ec8ff,
+  marimba: 0xd8ba98,
+  brass: 0xe8d4b4,
+  ceramic: 0xd4cbe6,
+  bass: 0xaec0d4,
 };
 
 const BAR_EMISSIVE_COLORS: Record<MaterialType, number> = {
-  marimba: 0xff9228,
-  brass: 0xffcc38,
-  ceramic: 0x22ecc4,
-  bass: 0x3292ff,
+  marimba: 0xb38d6a,
+  brass: 0xc5a77c,
+  ceramic: 0x89819f,
+  bass: 0x71849a,
 };
 
 const BAR_WALL_LIGHT_COLORS: Record<MaterialType, number> = {
-  marimba: 0xff9e3d,
-  brass: 0xffd85a,
-  ceramic: 0x34f5cf,
-  bass: 0x4ca6ff,
+  marimba: 0xc5a77c,
+  brass: 0xd8be98,
+  ceramic: 0x89819f,
+  bass: 0x71849a,
 };
 
 const CORE_COLORS: Record<MaterialType, number> = {
-  marimba: 0xffe8be,
-  brass: 0xffffdf,
-  ceramic: 0xd8fff6,
-  bass: 0xd6eeff,
+  marimba: 0xead8c4,
+  brass: 0xf0e4d0,
+  ceramic: 0xe4ddf0,
+  bass: 0xd4ced1,
 };
 
 const LABEL_LIT_CSS: Record<MaterialType, string> = {
-  marimba: "#FFCA7A",
-  brass: "#FFE98A",
-  ceramic: "#6CF7DC",
-  bass: "#76C4FF",
+  marimba: "#E6D2BE",
+  brass: "#EFE2CE",
+  ceramic: "#E6E1F0",
+  bass: "#D4CED1",
 };
 
 const RAIL_CENTER_Z = 2;
-const BACKWALL_Z = -11;
+const BACKWALL_Z = -12;
 
 /* ------------------------------------------------------------------ */
 /*  Mesh bookkeeping                                                   */
@@ -78,6 +78,7 @@ interface BarMeshEntry {
   group: THREE.Group;
   body: THREE.Mesh;
   core: THREE.Mesh;
+  waveSprite: THREE.Sprite;
   wallWash: THREE.Mesh;
   pinA: THREE.Mesh;
   pinB: THREE.Mesh;
@@ -130,6 +131,10 @@ interface RailMeshEntry {
 interface MarbleMeshEntry {
   group: THREE.Group;
   sphere: THREE.Mesh;
+  innerCore: THREE.Mesh;
+  specDot: THREE.Mesh;
+  rimSprite: THREE.Sprite;
+  trailLine: THREE.Line;
 }
 
 interface ActiveLampLight {
@@ -200,166 +205,86 @@ function makeWallWashTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function makeBackdropTexture(): THREE.CanvasTexture {
-  const c = document.createElement("canvas");
-  c.width = 256;
-  c.height = 256;
-  const g = c.getContext("2d")!;
-  const base = g.createLinearGradient(0, 0, 0, 256);
-  base.addColorStop(0, "#090E18");
-  base.addColorStop(0.5, "#0F1829");
-  base.addColorStop(1, "#080C15");
-  g.fillStyle = base;
-  g.fillRect(0, 0, 256, 256);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-/**
- * Seamless repeating architectural slate & celestial blueprint tile for the physical 3D backwall.
- * Reacts realistically to Three.js PointLights whenever nearby musical bars light up!
- */
-function makeObservatoryWallTextures(): {
-  map: THREE.CanvasTexture;
-  bumpMap: THREE.CanvasTexture;
-} {
+function makeDreamscapeBackdropTexture(): THREE.CanvasTexture {
   const size = 512;
   const c = document.createElement("canvas");
   c.width = size;
   c.height = size;
   const g = c.getContext("2d")!;
 
-  // Deep nocturnal obsidian-slate base so unlit areas stay dark while PointLights pop dramatically
-  g.fillStyle = "#060B14";
+  // Layer 1: Smooth Midnight Gradient (Nightfall #111522 -> Midnight #191E30 -> Blue Haze #292F47 -> Smoky Violet #45415D)
+  const base = g.createLinearGradient(0, 0, size * 0.16, size);
+  base.addColorStop(0, "#111522");
+  base.addColorStop(0.32, "#191E30");
+  base.addColorStop(0.62, "#292F47");
+  base.addColorStop(0.84, "#373450");
+  base.addColorStop(1, "#161B2C");
+  g.fillStyle = base;
   g.fillRect(0, 0, size, size);
 
-  // Subtle organic slate cloud mottling (seamless wrap)
-  let seed = 4219;
-  const rand = () => {
+  // Subtle ambient moonlight washes baked softly with zero hard circles
+  const washA = g.createRadialGradient(size * 0.25, size * 0.28, 0, size * 0.25, size * 0.28, size * 0.62);
+  washA.addColorStop(0, "rgba(113, 132, 154, 0.14)");
+  washA.addColorStop(0.5, "rgba(41, 47, 71, 0.08)");
+  washA.addColorStop(1, "rgba(25, 30, 48, 0)");
+  g.fillStyle = washA;
+  g.fillRect(0, 0, size, size);
+
+  const washB = g.createRadialGradient(size * 0.72, size * 0.68, 0, size * 0.72, size * 0.68, size * 0.66);
+  washB.addColorStop(0, "rgba(137, 129, 159, 0.14)");
+  washB.addColorStop(0.55, "rgba(69, 65, 93, 0.08)");
+  washB.addColorStop(1, "rgba(25, 30, 48, 0)");
+  g.fillStyle = washB;
+  g.fillRect(0, 0, size, size);
+
+  // Subtle per-pixel dithering using high bits (zero column periodicity) to eliminate gradient banding
+  const img = g.getImageData(0, 0, size, size);
+  const d = img.data;
+  let seed = 1337;
+  for (let i = 0; i < d.length; i += 4) {
     seed = (seed * 1664525 + 1013904223) >>> 0;
-    return seed / 0xffffffff;
-  };
-  for (let i = 0; i < 90; i++) {
-    const x = rand() * size;
-    const y = rand() * size;
-    const r = 36 + rand() * 88;
-    const bright = rand() > 0.5;
-    for (const ox of [-size, 0, size]) {
-      for (const oy of [-size, 0, size]) {
-        if (x + ox + r < 0 || x + ox - r > size || y + oy + r < 0 || y + oy - r > size) {
-          continue;
-        }
-        const rg = g.createRadialGradient(x + ox, y + oy, 2, x + ox, y + oy, r);
-        rg.addColorStop(
-          0,
-          bright ? "rgba(22, 36, 62, 0.16)" : "rgba(2, 4, 10, 0.22)"
-        );
-        rg.addColorStop(1, "rgba(6, 11, 20, 0)");
-        g.fillStyle = rg;
-        g.fillRect(0, 0, size, size);
-      }
+    const n = (((seed >>> 16) & 0xff) / 255 - 0.5) * 2.6;
+    d[i] = Math.max(0, Math.min(255, d[i] + n));
+    d[i + 1] = Math.max(0, Math.min(255, d[i + 1] + n));
+    d[i + 2] = Math.max(0, Math.min(255, d[i + 2] + n));
+  }
+  g.putImageData(img, 0, 0);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Ultra-feathered Gaussian cloud/veil texture with smooth (1 - r^2)^3 falloff
+ * so atmospheric depth layers never show circular boundaries or hard gradient steps.
+ */
+function makeDreamCloudTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const c = document.createElement("canvas");
+  c.width = size;
+  c.height = size;
+  const g = c.getContext("2d")!;
+  const img = g.createImageData(size, size);
+  const data = img.data;
+  const half = size * 0.5;
+  for (let y = 0; y < size; y++) {
+    const dy = (y + 0.5 - half) / half;
+    for (let x = 0; x < size; x++) {
+      const dx = (x + 0.5 - half) / half;
+      const r2 = dx * dx + dy * dy;
+      const w = r2 >= 1 ? 0 : Math.pow(1 - r2, 3);
+      const idx = (y * size + x) * 4;
+      data[idx] = 255;
+      data[idx + 1] = 255;
+      data[idx + 2] = 255;
+      data[idx + 3] = Math.round(w * 255);
     }
   }
-
-  // Fine architectural sub-grid (64px) & primary panel seams (256px)
-  g.strokeStyle = "rgba(74, 114, 168, 0.15)";
-  g.lineWidth = 1;
-  for (let p = 0; p < size; p += 64) {
-    g.beginPath();
-    g.moveTo(p + 0.5, 0);
-    g.lineTo(p + 0.5, size);
-    g.moveTo(0, p + 0.5);
-    g.lineTo(size, p + 0.5);
-    g.stroke();
-  }
-
-  g.strokeStyle = "rgba(108, 158, 220, 0.28)";
-  g.lineWidth = 1.25;
-  for (let p = 0; p < size; p += 256) {
-    g.beginPath();
-    g.moveTo(p + 0.5, 0);
-    g.lineTo(p + 0.5, size);
-    g.moveTo(0, p + 0.5);
-    g.lineTo(size, p + 0.5);
-    g.stroke();
-  }
-
-  // Delicate diagonal astronomical sightlines + precision "+" reticles at intersections
-  g.strokeStyle = "rgba(88, 136, 194, 0.11)";
-  g.lineWidth = 1;
-  g.beginPath();
-  g.moveTo(0, 0);
-  g.lineTo(size, size);
-  g.moveTo(size, 0);
-  g.lineTo(0, size);
-  g.stroke();
-
-  // Subtle inlaid micro-ring at tile center (256, 256)
-  g.strokeStyle = "rgba(202, 160, 92, 0.22)";
-  g.lineWidth = 1.15;
-  g.beginPath();
-  g.arc(256, 256, 72, 0, Math.PI * 2);
-  g.stroke();
-  g.setLineDash([4, 6]);
-  g.strokeStyle = "rgba(88, 172, 232, 0.2)";
-  g.beginPath();
-  g.arc(256, 256, 108, 0, Math.PI * 2);
-  g.stroke();
-  g.setLineDash([]);
-
-  // Precision crosshairs at 128px intervals
-  g.strokeStyle = "rgba(148, 196, 246, 0.34)";
-  g.lineWidth = 1.2;
-  for (let gx = 128; gx < size; gx += 256) {
-    for (let gy = 128; gy < size; gy += 256) {
-      g.beginPath();
-      g.moveTo(gx - 5, gy);
-      g.lineTo(gx + 5, gy);
-      g.moveTo(gx, gy - 5);
-      g.lineTo(gx, gy + 5);
-      g.stroke();
-    }
-  }
-
-  const map = new THREE.CanvasTexture(c);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.wrapS = THREE.RepeatWrapping;
-  map.wrapT = THREE.RepeatWrapping;
-  map.repeat.set(18, 44);
-  map.anisotropy = 4;
-
-  // Matching subtle brushed-slate bump map so grazing PointLights reveal crisp surface grain
-  const bc = document.createElement("canvas");
-  bc.width = 256;
-  bc.height = 256;
-  const bg = bc.getContext("2d")!;
-  bg.fillStyle = "#808080";
-  bg.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 1800; i++) {
-    const x = rand() * 256;
-    const y = rand() * 256;
-    const v = Math.floor(114 + rand() * 28);
-    bg.fillStyle = `rgb(${v},${v},${v})`;
-    bg.fillRect(x, y, 2, 1);
-  }
-  bg.strokeStyle = "#666666";
-  bg.lineWidth = 1.5;
-  for (let p = 0; p < 256; p += 128) {
-    bg.beginPath();
-    bg.moveTo(p, 0);
-    bg.lineTo(p, 256);
-    bg.moveTo(0, p);
-    bg.lineTo(256, p);
-    bg.stroke();
-  }
-
-  const bumpMap = new THREE.CanvasTexture(bc);
-  bumpMap.wrapS = THREE.RepeatWrapping;
-  bumpMap.wrapT = THREE.RepeatWrapping;
-  bumpMap.repeat.set(36, 88);
-
-  return { map, bumpMap };
+  g.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
 
 function buildDualRodTube(pts: Vec2[], z: number, radius: number): THREE.TubeGeometry {
@@ -401,18 +326,16 @@ export class OrbitalRenderer3D {
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private sunLight: THREE.DirectionalLight;
-  private backwallMesh: THREE.Mesh;
-  private wallMap: THREE.CanvasTexture;
-  private wallBumpMap: THREE.CanvasTexture;
+  private shadowPlane: THREE.Mesh;
+  private dreamCloudTex: THREE.CanvasTexture;
   private wallWashTex: THREE.CanvasTexture;
-  private ornamentGroup: THREE.Group;
-  private starPoints: THREE.Points;
+  private atmosphereGroup: THREE.Group;
   private envTexture: THREE.Texture;
   private backdrop: THREE.CanvasTexture;
   private softDot: THREE.CanvasTexture;
 
-  // Pool of real 3D PointLights so glowing bars physically illuminate the backwall & nearby objects!
-  private readonly LAMP_LIGHT_COUNT = 16;
+  // Lightweight pool of soft local lights for gentle musical glow
+  private readonly LAMP_LIGHT_COUNT = 6;
   private lampLights: THREE.PointLight[] = [];
   private activeLampCandidates: ActiveLampLight[] = [];
 
@@ -427,29 +350,31 @@ export class OrbitalRenderer3D {
   private railMeshes = new Map<string, RailMeshEntry>();
   private marbleMeshes = new Map<number, MarbleMeshEntry>();
 
-  private sharedMarbleGeo = new THREE.SphereGeometry(8, 36, 28);
+  private sharedMarbleGeo = new THREE.SphereGeometry(8, 32, 24);
+  private marbleCoreGeo = new THREE.SphereGeometry(4.1, 18, 14);
+  private marbleSpecGeo = new THREE.SphereGeometry(1.45, 12, 10);
   private sharedPinGeo = new THREE.CylinderGeometry(2.1, 2.3, 4.5, 14);
   private sharedRailCapGeo = new THREE.SphereGeometry(1, 14, 10);
   private sharedBridgeGeo = new THREE.CylinderGeometry(1, 1, 1, 16);
   private sharedWashPlaneGeo = new THREE.PlaneGeometry(1, 1);
 
   private marbleMat: THREE.MeshPhysicalMaterial;
+  private marbleCoreMat: THREE.MeshBasicMaterial;
+  private marbleSpecMat: THREE.MeshBasicMaterial;
   private barMaterials: Record<MaterialType, THREE.MeshPhysicalMaterial>;
   private silentMaterial: THREE.MeshPhysicalMaterial;
   private pinMaterial: THREE.MeshPhysicalMaterial;
   private brassMat: THREE.MeshPhysicalMaterial;
   private railGraphiteMat: THREE.MeshPhysicalMaterial;
-  private railChromeMat: THREE.MeshPhysicalMaterial;
-  private inlayGoldMat: THREE.MeshStandardMaterial;
-  private inlayCyanMat: THREE.MeshStandardMaterial;
-  private constellationLineMat: THREE.LineBasicMaterial;
+  private railChampagneMat: THREE.MeshPhysicalMaterial;
   private cameraViewMode: "perspective" | "front" = "perspective";
 
-  // Subtle nocturnal stardust motes
-  private readonly DUST_COUNT = 110;
+  // Layer 4: Subtle sparse floating dust motes (slow, low opacity, independent of physics)
+  private readonly DUST_COUNT = 42;
   private dustPoints: THREE.Points;
   private dustPos: Float32Array;
   private dustVel: Float32Array;
+  private cloudBasePos: Array<{ x: number; y: number; z: number; phase: number; ampX: number; ampY: number }> = [];
 
   private raycaster = new THREE.Raycaster();
   private stagePlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
@@ -469,29 +394,30 @@ export class OrbitalRenderer3D {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.04;
+    this.renderer.toneMappingExposure = 0.98;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     this.scene = new THREE.Scene();
-    this.backdrop = makeBackdropTexture();
+    this.backdrop = makeDreamscapeBackdropTexture();
     this.scene.background = this.backdrop;
     this.softDot = makeSoftDotTexture();
+    this.dreamCloudTex = makeDreamCloudTexture();
     this.wallWashTex = makeWallWashTexture();
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.envTexture = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.envTexture = pmrem.fromScene(new RoomEnvironment(), 0.05).texture;
     this.scene.environment = this.envTexture;
     pmrem.dispose();
 
     this.camera = new THREE.PerspectiveCamera(34, 16 / 9, 10, 6000);
 
-    // Moody nocturnal ambient base so unlit regions stay deep slate while PointLights pop vividly!
-    const hemi = new THREE.HemisphereLight(0xb8d4ff, 0x070b14, 0.38);
+    // Soft diffused moonlight lighting rig (Moon Lavender + Dusty Blue + Warm Champagne)
+    const hemi = new THREE.HemisphereLight(0x89819f, 0x151928, 0.72);
     this.scene.add(hemi);
 
-    this.sunLight = new THREE.DirectionalLight(0xe4eeff, 0.72);
+    this.sunLight = new THREE.DirectionalLight(0xdcd6e2, 0.86);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(2048, 2048);
+    this.sunLight.shadow.mapSize.set(1024, 1024);
     this.sunLight.shadow.camera.near = 100;
     this.sunLight.shadow.camera.far = 1800;
     const d = 820;
@@ -500,221 +426,171 @@ export class OrbitalRenderer3D {
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
     this.sunLight.shadow.bias = -0.0006;
-    this.sunLight.shadow.radius = 4;
+    this.sunLight.shadow.radius = 6;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    const rimLight = new THREE.DirectionalLight(0x5fa8ff, 0.24);
+    const rimLight = new THREE.DirectionalLight(0x71849a, 0.38);
     rimLight.position.set(600, -500, 320);
     this.scene.add(rimLight);
 
-    // Pool of real 3D PointLights (decay = 0 for predictable world-space studio falloff in Three r187)
+    const warmLight = new THREE.DirectionalLight(0xc5a77c, 0.22);
+    warmLight.position.set(-480, 420, 260);
+    this.scene.add(warmLight);
+
+    // Lightweight local point light pool for calm environmental glow
     for (let i = 0; i < this.LAMP_LIGHT_COUNT; i++) {
-      const pl = new THREE.PointLight(0xffffff, 0, 350, 0);
+      const pl = new THREE.PointLight(0xffffff, 0, 280, 0);
       pl.castShadow = false;
       this.scene.add(pl);
       this.lampLights.push(pl);
     }
 
-    // Physical 3D Architectural Slate & Blueprint Backwall (receives shadows AND real PointLight!)
-    const wallTex = makeObservatoryWallTextures();
-    this.wallMap = wallTex.map;
-    this.wallBumpMap = wallTex.bumpMap;
-    this.backwallMesh = new THREE.Mesh(
+    // Soft shadow catcher on backdrop depth plane
+    this.shadowPlane = new THREE.Mesh(
       new THREE.PlaneGeometry(8000, 20000),
-      new THREE.MeshStandardMaterial({
-        map: this.wallMap,
-        bumpMap: this.wallBumpMap,
-        bumpScale: 2.2,
-        roughness: 0.86,
-        metalness: 0.06,
-        envMapIntensity: 0.02,
-      })
+      new THREE.ShadowMaterial({ color: 0x0b0e1a, opacity: 0.24 })
     );
-    this.backwallMesh.position.set(500, -4000, BACKWALL_Z);
-    this.backwallMesh.receiveShadow = true;
-    this.scene.add(this.backwallMesh);
+    this.shadowPlane.position.set(500, -4000, BACKWALL_Z);
+    this.shadowPlane.receiveShadow = true;
+    this.scene.add(this.shadowPlane);
 
-    // Metallic brass & cyan architectural inlays flush against the observatory backwall
-    this.inlayGoldMat = new THREE.MeshStandardMaterial({
-      color: 0xd4a454,
-      emissive: new THREE.Color(0x4c3614),
-      emissiveIntensity: 0.35,
-      roughness: 0.34,
-      metalness: 0.76,
-      transparent: true,
-      opacity: 0.44,
-      envMapIntensity: 0.12,
-      depthWrite: false,
-    });
-    this.inlayCyanMat = new THREE.MeshStandardMaterial({
-      color: 0x58a8e2,
-      emissive: new THREE.Color(0x143b62),
-      emissiveIntensity: 0.35,
-      roughness: 0.36,
-      metalness: 0.68,
-      transparent: true,
-      opacity: 0.38,
-      envMapIntensity: 0.1,
-      depthWrite: false,
-    });
-    this.constellationLineMat = new THREE.LineBasicMaterial({
-      color: 0x6ba2d8,
-      transparent: true,
-      opacity: 0.28,
-      depthWrite: false,
-    });
+    // Layer 2 & 3: Layered dreamy ambient light & depth mist veils (zero dense fog)
+    this.atmosphereGroup = new THREE.Group();
+    this.buildDreamscapeAtmosphere();
+    this.scene.add(this.atmosphereGroup);
 
-    this.ornamentGroup = new THREE.Group();
-    this.buildObservatoryOrnaments();
-    this.scene.add(this.ornamentGroup);
-
-    // Starlight & coordinate pinpoint nodes across the backwall
-    const starPositions: number[] = [];
-    const starColors: number[] = [];
-    let sSeed = 918273;
-    const sRand = () => {
-      sSeed = (sSeed * 1664525 + 1013904223) >>> 0;
-      return sSeed / 0xffffffff;
-    };
-    for (let i = 0; i < 620; i++) {
-      const sx = -700 + sRand() * 2400;
-      const sy = -300 + sRand() * 6800;
-      starPositions.push(sx, -sy, BACKWALL_Z + 0.6);
-      const warm = sRand() > 0.68;
-      if (warm) {
-        starColors.push(0.95, 0.82, 0.58);
-      } else {
-        starColors.push(0.55, 0.78, 1.0);
-      }
-    }
-    const starGeo = new THREE.BufferGeometry();
-    starGeo.setAttribute("position", new THREE.Float32BufferAttribute(starPositions, 3));
-    starGeo.setAttribute("color", new THREE.Float32BufferAttribute(starColors, 3));
-    this.starPoints = new THREE.Points(
-      starGeo,
-      new THREE.PointsMaterial({
-        size: 3.2,
-        vertexColors: true,
-        transparent: true,
-        opacity: 0.52,
-        map: this.softDot,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        sizeAttenuation: true,
-      })
-    );
-    this.scene.add(this.starPoints);
-
-    // Resting instrument materials (moody satin finish; ignite like bulbs on hit!)
+    // Resting instrument materials — refined sculptural bronze, champagne, lavender glass & dusty blue
     this.barMaterials = {
       marimba: new THREE.MeshPhysicalMaterial({
         color: BAR_REST_COLORS.marimba,
-        roughness: 0.36,
-        metalness: 0.08,
-        clearcoat: 0.48,
-        clearcoatRoughness: 0.22,
-        envMapIntensity: 0.45,
+        roughness: 0.38,
+        metalness: 0.38,
+        clearcoat: 0.32,
+        clearcoatRoughness: 0.24,
+        envMapIntensity: 0.48,
       }),
       brass: new THREE.MeshPhysicalMaterial({
         color: BAR_REST_COLORS.brass,
-        roughness: 0.26,
-        metalness: 0.78,
-        clearcoat: 0.45,
-        clearcoatRoughness: 0.18,
-        envMapIntensity: 0.65,
+        roughness: 0.3,
+        metalness: 0.72,
+        clearcoat: 0.35,
+        clearcoatRoughness: 0.22,
+        envMapIntensity: 0.58,
       }),
       ceramic: new THREE.MeshPhysicalMaterial({
         color: BAR_REST_COLORS.ceramic,
         roughness: 0.16,
         metalness: 0.06,
-        clearcoat: 0.88,
+        clearcoat: 0.92,
         clearcoatRoughness: 0.08,
-        envMapIntensity: 0.52,
+        sheen: 0.75,
+        sheenColor: new THREE.Color(0xd4ced1),
+        transparent: true,
+        opacity: 0.88,
+        envMapIntensity: 0.55,
       }),
       bass: new THREE.MeshPhysicalMaterial({
         color: BAR_REST_COLORS.bass,
-        roughness: 0.28,
-        metalness: 0.48,
-        clearcoat: 0.65,
-        clearcoatRoughness: 0.15,
-        envMapIntensity: 0.55,
+        roughness: 0.32,
+        metalness: 0.54,
+        clearcoat: 0.42,
+        clearcoatRoughness: 0.2,
+        envMapIntensity: 0.52,
       }),
     };
 
     this.brassMat = new THREE.MeshPhysicalMaterial({
-      color: 0xc89a38,
-      roughness: 0.24,
-      metalness: 0.88,
-      clearcoat: 0.5,
-      envMapIntensity: 0.85,
+      color: 0xc5a77c,
+      roughness: 0.32,
+      metalness: 0.72,
+      clearcoat: 0.34,
+      envMapIntensity: 0.58,
     });
 
     this.silentMaterial = new THREE.MeshPhysicalMaterial({
-      color: 0x2c3646,
-      roughness: 0.42,
+      color: 0x363a52,
+      roughness: 0.45,
       metalness: 0.25,
-      clearcoat: 0.35,
+      clearcoat: 0.28,
       transparent: true,
-      opacity: 0.82,
+      opacity: 0.84,
     });
 
     this.pinMaterial = new THREE.MeshPhysicalMaterial({
-      color: 0xaec0d4,
-      roughness: 0.22,
-      metalness: 0.92,
-      envMapIntensity: 0.9,
+      color: 0xb5b0bd,
+      roughness: 0.3,
+      metalness: 0.75,
+      envMapIntensity: 0.58,
     });
 
-    // Pure unchanging brushed-silver / pearl-steel marble — zero glow, zero halo, zero color shift!
+    // Dream Marble: Deep midnight-blue & smoky violet translucent glass with soft lavender sheen
     this.marbleMat = new THREE.MeshPhysicalMaterial({
-      color: 0xdce5f0,
-      roughness: 0.13,
-      metalness: 0.58,
+      color: 0x524b7a,
+      emissive: new THREE.Color(0x3a355e),
+      emissiveIntensity: 0.42,
+      roughness: 0.09,
+      metalness: 0.08,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.05,
-      envMapIntensity: 1.28,
+      clearcoatRoughness: 0.04,
+      sheen: 0.9,
+      sheenColor: new THREE.Color(0xd4ced1),
+      transparent: true,
+      opacity: 0.84,
+      depthWrite: true,
+      envMapIntensity: 0.92,
+    });
+    this.marbleCoreMat = new THREE.MeshBasicMaterial({
+      color: 0xe6dfd8,
+      transparent: true,
+      opacity: 0.62,
+    });
+    this.marbleSpecMat = new THREE.MeshBasicMaterial({
+      color: 0xf7f2ee,
+      transparent: true,
+      opacity: 0.92,
     });
 
+    // Sculptural soft brushed graphite-pewter & brushed champagne Dual-Support Rail materials
     this.railGraphiteMat = new THREE.MeshPhysicalMaterial({
-      color: 0x1b2432,
-      roughness: 0.22,
-      metalness: 0.88,
-      clearcoat: 0.8,
-      clearcoatRoughness: 0.12,
-      envMapIntensity: 0.95,
+      color: 0x43465a,
+      roughness: 0.36,
+      metalness: 0.64,
+      clearcoat: 0.32,
+      clearcoatRoughness: 0.24,
+      envMapIntensity: 0.52,
     });
 
-    this.railChromeMat = new THREE.MeshPhysicalMaterial({
-      color: 0x9fb0c4,
-      roughness: 0.2,
-      metalness: 0.9,
-      clearcoat: 0.75,
-      clearcoatRoughness: 0.14,
-      envMapIntensity: 1.05,
+    this.railChampagneMat = new THREE.MeshPhysicalMaterial({
+      color: 0xbda382,
+      roughness: 0.34,
+      metalness: 0.68,
+      clearcoat: 0.3,
+      clearcoatRoughness: 0.22,
+      envMapIntensity: 0.55,
     });
 
-    // Subtle nocturnal atmospheric dust motes
+    // Layer 4: Sparse, slow-drifting floating dust motes (very low opacity)
     this.dustPos = new Float32Array(this.DUST_COUNT * 3);
     this.dustVel = new Float32Array(this.DUST_COUNT * 3);
     for (let i = 0; i < this.DUST_COUNT; i++) {
-      this.dustPos[i * 3] = (Math.random() - 0.5) * 1500;
-      this.dustPos[i * 3 + 1] = (Math.random() - 0.5) * 1100;
-      this.dustPos[i * 3 + 2] = -6 + Math.random() * 70;
-      this.dustVel[i * 3] = (Math.random() - 0.5) * 5;
-      this.dustVel[i * 3 + 1] = 2.5 + Math.random() * 5.5;
-      this.dustVel[i * 3 + 2] = (Math.random() - 0.5) * 1.6;
+      this.dustPos[i * 3] = (Math.random() - 0.5) * 1450;
+      this.dustPos[i * 3 + 1] = (Math.random() - 0.5) * 1050;
+      this.dustPos[i * 3 + 2] = -10 + Math.random() * 55;
+      this.dustVel[i * 3] = (Math.random() - 0.5) * 3.2;
+      this.dustVel[i * 3 + 1] = 1.4 + Math.random() * 2.8;
+      this.dustVel[i * 3 + 2] = (Math.random() - 0.5) * 1.0;
     }
     const dustGeo = new THREE.BufferGeometry();
     dustGeo.setAttribute("position", new THREE.BufferAttribute(this.dustPos, 3));
     this.dustPoints = new THREE.Points(
       dustGeo,
       new THREE.PointsMaterial({
-        color: 0x82acce,
-        size: 3.2,
+        color: 0xd4ced1,
+        size: 2.6,
         map: this.softDot,
         transparent: true,
-        opacity: 0.22,
+        opacity: 0.16,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         sizeAttenuation: true,
@@ -725,145 +601,42 @@ export class OrbitalRenderer3D {
   }
 
   /**
-   * Builds tasteful inlaid Orbital Astrolabe concentric rings, harmonic arcs, degree ticks,
-   * and constellation geometry across the backwall so the background feels richly crafted
-   * and catches real colored PointLight reflections when bars light up!
+   * Builds soft feathered atmospheric moonlight & smoky violet depth layers behind the stage
+   * without any technical grids, stars, or dense fog.
    */
-  private buildObservatoryOrnaments(): void {
-    const zInlay = BACKWALL_Z + 0.45;
-    const medallions = [
-      { x: 500, y: 350, scale: 1.0 },
-      { x: 120, y: 740, scale: 0.68 },
-      { x: 890, y: 820, scale: 0.72 },
-      { x: 490, y: 1260, scale: 0.92 },
-      { x: 80, y: 1720, scale: 0.66 },
-      { x: 920, y: 1790, scale: 0.7 },
-      { x: 500, y: 2220, scale: 0.9 },
-      { x: 140, y: 2740, scale: 0.68 },
-      { x: 880, y: 2820, scale: 0.68 },
-      { x: 500, y: 3260, scale: 0.88 },
+  private buildDreamscapeAtmosphere(): void {
+    const veils = [
+      { x: -340, y: 180, z: -48, w: 1200, h: 980, color: 0x71849a, op: 0.15 },
+      { x: 360, y: -120, z: -44, w: 1280, h: 1020, color: 0x89819f, op: 0.14 },
+      { x: -60, y: -260, z: -52, w: 1450, h: 1100, color: 0x45415d, op: 0.28 },
+      { x: 240, y: 260, z: -38, w: 1080, h: 860, color: 0x292f47, op: 0.28 },
+      { x: -280, y: -160, z: -34, w: 960, h: 780, color: 0x89819f, op: 0.1 },
+      { x: 80, y: 40, z: -28, w: 1150, h: 880, color: 0x71849a, op: 0.08 },
+      { x: 0, y: -320, z: -24, w: 1300, h: 920, color: 0x45415d, op: 0.14 },
     ];
-
-    for (let mIdx = 0; mIdx < medallions.length; mIdx++) {
-      const m = medallions[mIdx];
-      const g = new THREE.Group();
-      g.position.set(m.x, -m.y, zInlay);
-
-      const r1 = 155 * m.scale;
-      const r2 = 245 * m.scale;
-      const r3 = 340 * m.scale;
-
-      // Primary brass harmonic ring
-      const ring1 = new THREE.Mesh(
-        new THREE.RingGeometry(r1 - 1.3, r1, 96),
-        this.inlayGoldMat
-      );
-      // Outer cyan-slate orbital ring
-      const ring2 = new THREE.Mesh(
-        new THREE.RingGeometry(r2 - 1.1, r2, 112),
-        this.inlayCyanMat
-      );
-      // Segmented outer astrolabe arcs
-      const arcA = new THREE.Mesh(
-        new THREE.RingGeometry(r3 - 1.2, r3, 64, 1, mIdx * 0.7, Math.PI * 0.58),
-        this.inlayGoldMat
-      );
-      const arcB = new THREE.Mesh(
-        new THREE.RingGeometry(
-          r3 - 1.2,
-          r3,
-          64,
-          1,
-          mIdx * 0.7 + Math.PI,
-          Math.PI * 0.58
-        ),
-        this.inlayCyanMat
-      );
-      g.add(ring1, ring2, arcA, arcB);
-
-      // 24 radial degree ticks + cardinal crosshairs
-      const tickVerts: number[] = [];
-      for (let t = 0; t < 24; t++) {
-        const a = (t / 24) * Math.PI * 2;
-        const inner = t % 6 === 0 ? r2 - 14 : r2 - 6;
-        const outer = t % 6 === 0 ? r2 + 14 : r2 + 6;
-        tickVerts.push(
-          Math.cos(a) * inner,
-          Math.sin(a) * inner,
-          0.1,
-          Math.cos(a) * outer,
-          Math.sin(a) * outer,
-          0.1
-        );
-      }
-      // Subtle center compass cross
-      tickVerts.push(-22 * m.scale, 0, 0.1, 22 * m.scale, 0, 0.1);
-      tickVerts.push(0, -22 * m.scale, 0.1, 0, 22 * m.scale, 0.1);
-
-      const tickGeo = new THREE.BufferGeometry();
-      tickGeo.setAttribute("position", new THREE.Float32BufferAttribute(tickVerts, 3));
-      g.add(new THREE.LineSegments(tickGeo, this.constellationLineMat));
-
-      this.ornamentGroup.add(g);
+    this.cloudBasePos = [];
+    for (let i = 0; i < veils.length; i++) {
+      const v = veils[i];
+      const mat = new THREE.MeshBasicMaterial({
+        map: this.dreamCloudTex,
+        color: v.color,
+        transparent: true,
+        opacity: v.op,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(this.sharedWashPlaneGeo, mat);
+      mesh.position.set(v.x, v.y, v.z);
+      mesh.scale.set(v.w, v.h, 1);
+      this.atmosphereGroup.add(mesh);
+      this.cloudBasePos.push({
+        x: v.x,
+        y: v.y,
+        z: v.z,
+        phase: i * 1.15,
+        ampX: 16 + (i % 3) * 8,
+        ampY: 10 + (i % 2) * 8,
+      });
     }
-
-    // Delicate constellation polylines & nodes framing the left, center, and right margins
-    const constellations: Vec2[][] = [
-      [
-        { x: -240, y: 160 },
-        { x: -130, y: 240 },
-        { x: -185, y: 370 },
-        { x: -75, y: 470 },
-      ],
-      [
-        { x: 1080, y: 180 },
-        { x: 1190, y: 290 },
-        { x: 1120, y: 430 },
-        { x: 1230, y: 540 },
-      ],
-      [
-        { x: 380, y: 520 },
-        { x: 470, y: 610 },
-        { x: 590, y: 575 },
-        { x: 660, y: 680 },
-      ],
-      [
-        { x: -220, y: 980 },
-        { x: -110, y: 1110 },
-        { x: -170, y: 1250 },
-        { x: -60, y: 1360 },
-      ],
-      [
-        { x: 1090, y: 1040 },
-        { x: 1210, y: 1160 },
-        { x: 1140, y: 1310 },
-        { x: 1245, y: 1420 },
-      ],
-      [
-        { x: 360, y: 1480 },
-        { x: 485, y: 1560 },
-        { x: 585, y: 1510 },
-        { x: 650, y: 1630 },
-      ],
-    ];
-
-    const cVerts: number[] = [];
-    const nodeGeo = new THREE.CircleGeometry(2.6, 12);
-    for (const poly of constellations) {
-      for (let i = 0; i < poly.length; i++) {
-        const pt = poly[i];
-        const dot = new THREE.Mesh(nodeGeo, this.inlayGoldMat);
-        dot.position.set(pt.x, -pt.y, zInlay + 0.15);
-        this.ornamentGroup.add(dot);
-        if (i + 1 < poly.length) {
-          const nxt = poly[i + 1];
-          cVerts.push(pt.x, -pt.y, zInlay + 0.1, nxt.x, -nxt.y, zInlay + 0.1);
-        }
-      }
-    }
-    const cLineGeo = new THREE.BufferGeometry();
-    cLineGeo.setAttribute("position", new THREE.Float32BufferAttribute(cVerts, 3));
-    this.ornamentGroup.add(new THREE.LineSegments(cLineGeo, this.constellationLineMat));
   }
 
   private makeWallWashMesh(colorHex: number): THREE.Mesh {
@@ -918,6 +691,7 @@ export class OrbitalRenderer3D {
     this.sunLight.target.updateMatrixWorld();
 
     this.dustPoints.position.set(fx, fy, 0);
+    this.atmosphereGroup.position.set(fx * 0.9, fy * 0.9, 0);
   }
 
   public screenToStage(clientX: number, clientY: number, rect: DOMRect): Vec2 | null {
@@ -1024,6 +798,19 @@ export class OrbitalRenderer3D {
         const core = new THREE.Mesh(this.getCoreGeometry(halfLen), coreMat);
         core.position.set(0, 0, depth * 0.5 + 2.6);
 
+        const waveSprite = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: this.softDot,
+            color: 0xeae4e8,
+            transparent: true,
+            opacity: 0,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          })
+        );
+        waveSprite.position.set(0, 0, depth * 0.5 + 3.2);
+        waveSprite.scale.set(22, 16, 1);
+
         const wallWash = this.makeWallWashMesh(BAR_WALL_LIGHT_COLORS[bar.material]);
         this.scene.add(wallWash);
 
@@ -1032,12 +819,13 @@ export class OrbitalRenderer3D {
         const pinB = new THREE.Mesh(this.sharedPinGeo, this.pinMaterial);
         pinB.rotation.x = Math.PI * 0.5;
 
-        group.add(body, core, pinA, pinB);
+        group.add(body, core, waveSprite, pinA, pinB);
         this.scene.add(group);
         entry = {
           group,
           body,
           core,
+          waveSprite,
           wallWash,
           pinA,
           pinB,
@@ -1053,6 +841,7 @@ export class OrbitalRenderer3D {
         entry.body.geometry = this.getBarGeometry(halfLen, halfThick, depth);
         entry.core.geometry = this.getCoreGeometry(halfLen);
         entry.core.position.z = depth * 0.5 + 2.6;
+        entry.waveSprite.position.z = depth * 0.5 + 3.2;
         const pinX = Math.max(4, halfLen - 8);
         entry.pinA.position.set(-pinX, 0, depth * 0.5 + 2.2);
         entry.pinB.position.set(pinX, 0, depth * 0.5 + 2.2);
@@ -1074,37 +863,48 @@ export class OrbitalRenderer3D {
       if (!bar.silent) {
         this.tmpColorA.setHex(BAR_REST_COLORS[bar.material]);
         this.tmpColorB.setHex(BAR_LIT_COLORS[bar.material]);
-        bodyMat.color.copy(this.tmpColorA).lerp(this.tmpColorB, bulbEase * 0.94);
+        bodyMat.color.copy(this.tmpColorA).lerp(this.tmpColorB, bulbEase * 0.78);
 
         bodyMat.emissive.setHex(BAR_EMISSIVE_COLORS[bar.material]);
         bodyMat.emissiveIntensity = isSel
-          ? Math.max(0.55, 0.08 + bulbEase * 2.25)
-          : 0.06 + bulbEase * 2.25;
+          ? Math.max(0.32, 0.04 + bulbEase * 0.85)
+          : 0.03 + bulbEase * 0.85;
       } else {
-        bodyMat.emissive.setHex(0x38bdf8);
-        bodyMat.emissiveIntensity = isSel ? 0.35 : 0.02;
+        bodyMat.emissive.setHex(0xc5a77c);
+        bodyMat.emissiveIntensity = isSel ? 0.25 : 0.02;
       }
 
       const coreMat = entry.core.material as THREE.MeshBasicMaterial;
-      coreMat.opacity = bar.silent ? 0 : 0.16 + bulbEase * 0.84;
+      coreMat.opacity = bar.silent ? 0 : 0.14 + bulbEase * 0.44;
 
-      // Cast wide, soft lightbulb glow directly onto the observatory backwall behind this bar
+      // Soft pearl highlight gliding gently along the bar surface on musical activation
+      const waveMat = entry.waveSprite.material as THREE.SpriteMaterial;
+      if (!bar.silent && bulbEase > 0.02) {
+        entry.waveSprite.visible = true;
+        const travel = 1 - Math.min(1, rawGlow);
+        entry.waveSprite.position.x = (-0.75 + travel * 1.5) * halfLen * 0.85;
+        waveMat.opacity = Math.sin(Math.min(1, bulbEase) * Math.PI) * 0.56;
+      } else {
+        entry.waveSprite.visible = false;
+      }
+
+      // Soft, restrained backwall glow (zero blinding spotlights)
       const washMat = entry.wallWash.material as THREE.MeshBasicMaterial;
       if (!bar.silent && bulbEase > 0.02) {
         entry.wallWash.visible = true;
         entry.wallWash.position.set(midX, -midY, BACKWALL_Z + 0.9);
         entry.wallWash.rotation.z = -angle;
-        const wx = Math.max(195, len * 3.35) * (0.85 + bulbEase * 0.28);
-        const wy = Math.max(165, len * 2.55) * (0.85 + bulbEase * 0.28);
+        const wx = Math.max(150, len * 2.4) * (0.85 + bulbEase * 0.2);
+        const wy = Math.max(120, len * 1.8) * (0.85 + bulbEase * 0.2);
         entry.wallWash.scale.set(wx, wy, 1);
-        washMat.opacity = bulbEase * 0.54;
+        washMat.opacity = bulbEase * 0.2;
 
         this.activeLampCandidates.push({
           x: midX,
           y: -midY,
           color: BAR_WALL_LIGHT_COLORS[bar.material],
-          power: bulbEase * 7.2,
-          radius: 340,
+          power: bulbEase * 1.8,
+          radius: 260,
         });
       } else {
         entry.wallWash.visible = false;
@@ -1113,7 +913,7 @@ export class OrbitalRenderer3D {
       const bob = Math.sin(this.clock * 1.3 + entry.phase) * 0.9;
       entry.group.position.set(midX, -midY - flex * 0.55, (isSel ? 5 : 0) + bob);
       entry.group.rotation.z = -angle;
-      entry.group.scale.set(1 + flexGlow * 0.025, 1 - flexGlow * 0.14, 1 + bulbEase * 0.06);
+      entry.group.scale.set(1 + flexGlow * 0.025, 1 - flexGlow * 0.14, 1 + bulbEase * 0.04);
     }
 
     for (const [id, entry] of this.barMeshes.entries()) {
@@ -1122,6 +922,7 @@ export class OrbitalRenderer3D {
         this.scene.remove(entry.wallWash);
         (entry.body.material as THREE.Material).dispose();
         (entry.core.material as THREE.Material).dispose();
+        (entry.waveSprite.material as THREE.Material).dispose();
         (entry.wallWash.material as THREE.Material).dispose();
         this.barMeshes.delete(id);
       }
@@ -1138,10 +939,10 @@ export class OrbitalRenderer3D {
         const collar = new THREE.Mesh(
           new THREE.CylinderGeometry(bmp.radius, bmp.radius * 1.05, 14, 32),
           new THREE.MeshPhysicalMaterial({
-            color: 0x222c3a,
-            roughness: 0.28,
-            metalness: 0.75,
-            clearcoat: 0.65,
+            color: 0x32364a,
+            roughness: 0.34,
+            metalness: 0.62,
+            clearcoat: 0.36,
           })
         );
         collar.rotation.x = Math.PI * 0.5;
@@ -1150,12 +951,12 @@ export class OrbitalRenderer3D {
         const dome = new THREE.Mesh(
           new THREE.SphereGeometry(Math.max(6, bmp.radius - 3.4), 28, 18),
           new THREE.MeshPhysicalMaterial({
-            color: 0x7c3626,
-            roughness: 0.2,
-            clearcoat: 1,
-            clearcoatRoughness: 0.08,
-            emissive: new THREE.Color(0xff5e2b),
-            emissiveIntensity: 0.08,
+            color: 0x5c506d,
+            roughness: 0.24,
+            clearcoat: 0.85,
+            clearcoatRoughness: 0.1,
+            emissive: new THREE.Color(0xc5a77c),
+            emissiveIntensity: 0.04,
           })
         );
         dome.position.z = 5;
@@ -1163,16 +964,16 @@ export class OrbitalRenderer3D {
         dome.castShadow = true;
 
         const ringTube = new THREE.Mesh(
-          new THREE.TorusGeometry(Math.max(7, bmp.radius - 1.8), 1.05, 10, 36),
+          new THREE.TorusGeometry(Math.max(7, bmp.radius - 1.8), 1.0, 10, 36),
           new THREE.MeshBasicMaterial({
-            color: 0xff9a5a,
+            color: 0xc5a77c,
             transparent: true,
             opacity: 0.28,
           })
         );
         ringTube.position.z = 6.2;
 
-        const wallWash = this.makeWallWashMesh(0xff7638);
+        const wallWash = this.makeWallWashMesh(0xc5a77c);
         this.scene.add(wallWash);
 
         group.add(collar, dome, ringTube);
@@ -1182,33 +983,33 @@ export class OrbitalRenderer3D {
       }
 
       const pulse = bmp.pulse ?? 0;
-      const bulb = pulse > 0 ? Math.pow(pulse, 0.65) : 0;
-      const p = 1 + pulse * 0.1;
+      const bulb = pulse > 0 ? Math.pow(pulse, 0.72) : 0;
+      const p = 1 + pulse * 0.08;
       entry.group.position.set(bmp.x, -bmp.y, 0);
-      entry.group.scale.set(p, p, 1 - pulse * 0.16);
+      entry.group.scale.set(p, p, 1 - pulse * 0.14);
 
       const domeMat = entry.dome.material as THREE.MeshPhysicalMaterial;
-      this.tmpColorA.setHex(0x7c3626);
-      this.tmpColorB.setHex(0xffb278);
-      domeMat.color.copy(this.tmpColorA).lerp(this.tmpColorB, bulb);
-      domeMat.emissiveIntensity = 0.08 + bulb * 2.3;
+      this.tmpColorA.setHex(0x5c506d);
+      this.tmpColorB.setHex(0xd8be98);
+      domeMat.color.copy(this.tmpColorA).lerp(this.tmpColorB, bulb * 0.85);
+      domeMat.emissiveIntensity = 0.04 + bulb * 0.85;
 
-      (entry.ringTube.material as THREE.MeshBasicMaterial).opacity = 0.24 + bulb * 0.76;
+      (entry.ringTube.material as THREE.MeshBasicMaterial).opacity = 0.24 + bulb * 0.56;
 
       const washMat = entry.wallWash.material as THREE.MeshBasicMaterial;
       if (bulb > 0.02) {
         entry.wallWash.visible = true;
         entry.wallWash.position.set(bmp.x, -bmp.y, BACKWALL_Z + 0.9);
-        const ws = bmp.radius * 14.5 * (0.82 + bulb * 0.3);
+        const ws = bmp.radius * 9.5 * (0.84 + bulb * 0.2);
         entry.wallWash.scale.set(ws, ws, 1);
-        washMat.opacity = bulb * 0.5;
+        washMat.opacity = bulb * 0.18;
 
         this.activeLampCandidates.push({
           x: bmp.x,
           y: -bmp.y,
-          color: 0xff783c,
-          power: bulb * 6.2,
-          radius: 300,
+          color: 0xc5a77c,
+          power: bulb * 1.6,
+          radius: 220,
         });
       } else {
         entry.wallWash.visible = false;
@@ -1243,21 +1044,21 @@ export class OrbitalRenderer3D {
         const crystal = new THREE.Mesh(
           geo,
           new THREE.MeshPhysicalMaterial({
-            color: 0x5c7ea8,
-            roughness: 0.06,
-            metalness: 0.12,
-            clearcoat: 1,
-            iridescence: 1,
-            iridescenceIOR: 1.6,
-            emissive: new THREE.Color(0x52e5ff),
-            emissiveIntensity: 0.1,
+            color: 0x89819f,
+            roughness: 0.1,
+            metalness: 0.08,
+            clearcoat: 0.95,
+            sheen: 0.8,
+            sheenColor: new THREE.Color(0xd4ced1),
+            emissive: new THREE.Color(0x89819f),
+            emissiveIntensity: 0.06,
             transparent: true,
-            opacity: 0.9,
+            opacity: 0.86,
           })
         );
         crystal.castShadow = true;
 
-        const wallWash = this.makeWallWashMesh(0x58e8ff);
+        const wallWash = this.makeWallWashMesh(0xb5b0bd);
         this.scene.add(wallWash);
 
         group.add(crystal);
@@ -1266,32 +1067,32 @@ export class OrbitalRenderer3D {
         this.splitterMeshes.set(spl.id, entry);
       }
       const pulse = spl.pulse ?? 0;
-      const bulb = pulse > 0 ? Math.pow(pulse, 0.65) : 0;
-      const p = 1 + pulse * 0.14;
+      const bulb = pulse > 0 ? Math.pow(pulse, 0.72) : 0;
+      const p = 1 + pulse * 0.1;
       entry.group.position.set(spl.x, -spl.y, 2);
       entry.group.scale.set(p, p, p);
-      entry.crystal.rotation.y += dt * 0.9;
+      entry.crystal.rotation.y += dt * 0.75;
 
       const cMat = entry.crystal.material as THREE.MeshPhysicalMaterial;
-      this.tmpColorA.setHex(0x5c7ea8);
-      this.tmpColorB.setHex(0xc4f8ff);
-      cMat.color.copy(this.tmpColorA).lerp(this.tmpColorB, bulb);
-      cMat.emissiveIntensity = 0.1 + bulb * 2.25;
+      this.tmpColorA.setHex(0x89819f);
+      this.tmpColorB.setHex(0xd4ced1);
+      cMat.color.copy(this.tmpColorA).lerp(this.tmpColorB, bulb * 0.8);
+      cMat.emissiveIntensity = 0.06 + bulb * 0.75;
 
       const washMat = entry.wallWash.material as THREE.MeshBasicMaterial;
       if (bulb > 0.02) {
         entry.wallWash.visible = true;
         entry.wallWash.position.set(spl.x, -spl.y, BACKWALL_Z + 0.9);
-        const ws = spl.radius * 14 * (0.85 + bulb * 0.28);
+        const ws = spl.radius * 9.0 * (0.85 + bulb * 0.2);
         entry.wallWash.scale.set(ws, ws * 0.85, 1);
-        washMat.opacity = bulb * 0.48;
+        washMat.opacity = bulb * 0.18;
 
         this.activeLampCandidates.push({
           x: spl.x,
           y: -spl.y,
-          color: 0x58e8ff,
-          power: bulb * 6.0,
-          radius: 300,
+          color: 0xb5b0bd,
+          power: bulb * 1.5,
+          radius: 220,
         });
       } else {
         entry.wallWash.visible = false;
@@ -1323,16 +1124,16 @@ export class OrbitalRenderer3D {
 
         const face = new THREE.Mesh(
           new THREE.CylinderGeometry(10.5, 10.5, 11.2, 32),
-          new THREE.MeshPhysicalMaterial({ color: 0x1a2332, roughness: 0.3, clearcoat: 0.7 })
+          new THREE.MeshPhysicalMaterial({ color: 0x191e30, roughness: 0.35, clearcoat: 0.5 })
         );
         face.rotation.x = Math.PI * 0.5;
 
         const spinRing = new THREE.Mesh(
-          new THREE.TorusGeometry(18.5, 0.9, 8, 48, Math.PI * 1.4),
+          new THREE.TorusGeometry(18.5, 0.85, 8, 48, Math.PI * 1.35),
           new THREE.MeshBasicMaterial({
-            color: 0xf59e56,
+            color: 0xc5a77c,
             transparent: true,
-            opacity: 0.65,
+            opacity: 0.5,
           })
         );
         spinRing.position.z = 3;
@@ -1340,10 +1141,10 @@ export class OrbitalRenderer3D {
         const core = new THREE.Mesh(
           new THREE.SphereGeometry(4, 18, 12),
           new THREE.MeshPhysicalMaterial({
-            color: 0xffb870,
-            roughness: 0.15,
-            emissive: new THREE.Color(0xff8438),
-            emissiveIntensity: 0.35,
+            color: 0xd4ced1,
+            roughness: 0.2,
+            emissive: new THREE.Color(0xc5a77c),
+            emissiveIntensity: 0.22,
           })
         );
         core.position.z = 5.6;
@@ -1354,12 +1155,12 @@ export class OrbitalRenderer3D {
         this.emitterMeshes.set(em.id, entry);
       }
       const pulse = em.pulse ?? 0;
-      const p = 1 + pulse * 0.1;
+      const p = 1 + pulse * 0.08;
       entry.group.position.set(em.x, -em.y, 2);
       entry.group.scale.set(p, p, 1);
-      entry.spinRing.rotation.z -= dt * (1.2 + pulse * 5);
+      entry.spinRing.rotation.z -= dt * (0.95 + pulse * 3.8);
       (entry.core.material as THREE.MeshPhysicalMaterial).emissiveIntensity =
-        0.3 + pulse * 1.8;
+        0.2 + pulse * 0.9;
     }
 
     for (const [id, entry] of this.emitterMeshes.entries()) {
@@ -1378,27 +1179,27 @@ export class OrbitalRenderer3D {
       if (!entry) {
         const group = new THREE.Group();
         const torus = new THREE.Mesh(
-          new THREE.TorusGeometry(r.radius, 3.2, 14, 48),
+          new THREE.TorusGeometry(r.radius, 3.0, 14, 48),
           new THREE.MeshPhysicalMaterial({
-            color: 0x8c6d2e,
-            roughness: 0.24,
-            metalness: 0.88,
-            emissive: new THREE.Color(0x2ce6b8),
-            emissiveIntensity: 0.05,
+            color: 0x8f785b,
+            roughness: 0.3,
+            metalness: 0.72,
+            emissive: new THREE.Color(0xc5a77c),
+            emissiveIntensity: 0.04,
           })
         );
         torus.castShadow = true;
         const core = new THREE.Mesh(
           new THREE.CircleGeometry(r.radius - 3, 36),
           new THREE.MeshBasicMaterial({
-            color: 0x3ef0c8,
+            color: 0xd4ced1,
             transparent: true,
-            opacity: 0.08,
+            opacity: 0.06,
             blending: THREE.AdditiveBlending,
             depthWrite: false,
           })
         );
-        const wallWash = this.makeWallWashMesh(0x38f2c8);
+        const wallWash = this.makeWallWashMesh(0xd4ced1);
         this.scene.add(wallWash);
         group.add(torus, core);
         this.scene.add(group);
@@ -1408,25 +1209,25 @@ export class OrbitalRenderer3D {
       entry.group.position.set(r.x, -r.y, 0);
       const charge = Math.max(0, Math.min(1, r.charge));
       const tMat = entry.torus.material as THREE.MeshPhysicalMaterial;
-      this.tmpColorA.setHex(0x8c6d2e);
-      this.tmpColorB.setHex(0x5ff7d2);
-      tMat.color.copy(this.tmpColorA).lerp(this.tmpColorB, charge);
-      tMat.emissiveIntensity = 0.05 + charge * 1.85;
-      (entry.core.material as THREE.MeshBasicMaterial).opacity = 0.06 + charge * 0.36;
+      this.tmpColorA.setHex(0x8f785b);
+      this.tmpColorB.setHex(0xd4ced1);
+      tMat.color.copy(this.tmpColorA).lerp(this.tmpColorB, charge * 0.85);
+      tMat.emissiveIntensity = 0.04 + charge * 0.85;
+      (entry.core.material as THREE.MeshBasicMaterial).opacity = 0.05 + charge * 0.22;
 
       if (charge > 0.04) {
         entry.wallWash.visible = true;
         entry.wallWash.position.set(r.x, -r.y, BACKWALL_Z + 0.9);
-        const ws = r.radius * 8.8;
+        const ws = r.radius * 6.0;
         entry.wallWash.scale.set(ws, ws, 1);
-        (entry.wallWash.material as THREE.MeshBasicMaterial).opacity = charge * 0.46;
+        (entry.wallWash.material as THREE.MeshBasicMaterial).opacity = charge * 0.18;
 
         this.activeLampCandidates.push({
           x: r.x,
           y: -r.y,
-          color: 0x38f2c8,
-          power: charge * 5.8,
-          radius: 300,
+          color: 0xd4ced1,
+          power: charge * 1.5,
+          radius: 220,
         });
       } else {
         entry.wallWash.visible = false;
@@ -1448,8 +1249,8 @@ export class OrbitalRenderer3D {
   }
 
   /**
-   * Pure physical marble sphere ONLY — zero halo sprite, zero floor light pool,
-   * zero glowing trail, zero color/flash mutation on collision.
+   * Dream Marble — Deep midnight-blue & smoky violet glass with soft lavender reflections,
+   * small warm pearl highlight, gentle internal illumination & restrained motion trail.
    */
   private syncMarbles(marbles: Marble[], alpha: number, dt: number): void {
     const alive = new Set<number>();
@@ -1461,9 +1262,48 @@ export class OrbitalRenderer3D {
         const sphere = new THREE.Mesh(this.sharedMarbleGeo, this.marbleMat);
         sphere.castShadow = true;
         sphere.receiveShadow = true;
-        group.add(sphere);
+
+        const innerCore = new THREE.Mesh(this.marbleCoreGeo, this.marbleCoreMat.clone());
+        innerCore.position.set(1.1, -1.1, 0);
+
+        const specDot = new THREE.Mesh(this.marbleSpecGeo, this.marbleSpecMat);
+        specDot.position.set(-2.6, 2.7, 5.2);
+
+        const rimSprite = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: this.softDot,
+            color: 0xb5b0bd,
+            transparent: true,
+            opacity: 0.22,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          })
+        );
+        rimSprite.scale.set(22, 22, 1);
+
+        // Restrained motion trail line (up to 9 points)
+        const maxPts = 9;
+        const posArr = new Float32Array(maxPts * 3);
+        const colArr = new Float32Array(maxPts * 3);
+        const trailGeo = new THREE.BufferGeometry();
+        trailGeo.setAttribute("position", new THREE.BufferAttribute(posArr, 3));
+        trailGeo.setAttribute("color", new THREE.BufferAttribute(colArr, 3));
+        const trailLine = new THREE.Line(
+          trailGeo,
+          new THREE.LineBasicMaterial({
+            vertexColors: true,
+            transparent: true,
+            opacity: 0.34,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          })
+        );
+        trailLine.frustumCulled = false;
+        this.scene.add(trailLine);
+
+        group.add(innerCore, sphere, specDot, rimSprite);
         this.scene.add(group);
-        entry = { group, sphere };
+        entry = { group, sphere, innerCore, specDot, rimSprite, trailLine };
         this.marbleMeshes.set(m.id, entry);
       }
 
@@ -1472,13 +1312,50 @@ export class OrbitalRenderer3D {
       entry.group.position.set(ix, -iy, 2);
 
       const sScale = m.radius / 8;
+      const pulse = Math.max(0, Math.min(1, m.squash ?? 0));
       entry.sphere.scale.setScalar(sScale);
       entry.sphere.rotation.z -= (m.vx * dt) / Math.max(4, m.radius);
+      entry.innerCore.scale.setScalar(sScale * (1 + pulse * 0.08));
+      (entry.innerCore.material as THREE.MeshBasicMaterial).opacity = 0.54 + pulse * 0.28;
+      entry.specDot.scale.setScalar(sScale);
+      entry.rimSprite.scale.setScalar(sScale * (21 + pulse * 5));
+      (entry.rimSprite.material as THREE.SpriteMaterial).opacity = 0.2 + pulse * 0.22;
+
+      // Update restrained motion trail
+      const pts = m.trail;
+      const count = Math.min(9, pts.length + 1);
+      const posAttr = entry.trailLine.geometry.getAttribute("position") as THREE.BufferAttribute;
+      const colAttr = entry.trailLine.geometry.getAttribute("color") as THREE.BufferAttribute;
+      if (count >= 2) {
+        entry.trailLine.visible = true;
+        const startIdx = Math.max(0, pts.length - 8);
+        for (let i = 0; i < count; i++) {
+          const isHead = i === count - 1;
+          const p = isHead ? { x: ix, y: iy } : pts[startIdx + i];
+          const frac = i / Math.max(1, count - 1);
+          posAttr.setXYZ(i, p.x, -p.y, 1.5);
+          // Fade from dark midnight -> Moon Lavender #89819F -> Soft Pearl #D4CED1
+          const rCol = (0.12 + frac * 0.72) * frac;
+          const gCol = (0.13 + frac * 0.68) * frac;
+          const bCol = (0.22 + frac * 0.62) * frac;
+          colAttr.setXYZ(i, rCol, gCol, bCol);
+        }
+        entry.trailLine.geometry.setDrawRange(0, count);
+        posAttr.needsUpdate = true;
+        colAttr.needsUpdate = true;
+      } else {
+        entry.trailLine.visible = false;
+      }
     }
 
     for (const [id, entry] of this.marbleMeshes.entries()) {
       if (!alive.has(id)) {
         this.scene.remove(entry.group);
+        this.scene.remove(entry.trailLine);
+        (entry.innerCore.material as THREE.Material).dispose();
+        (entry.rimSprite.material as THREE.Material).dispose();
+        entry.trailLine.geometry.dispose();
+        (entry.trailLine.material as THREE.Material).dispose();
         this.marbleMeshes.delete(id);
       }
     }
@@ -1505,15 +1382,23 @@ export class OrbitalRenderer3D {
   private updateAtmosphere(dt: number): void {
     for (let i = 0; i < this.DUST_COUNT; i++) {
       const ix = i * 3;
-      this.dustPos[ix] += (this.dustVel[ix] + Math.sin(this.clock * 0.6 + i) * 2.5) * dt;
+      this.dustPos[ix] += (this.dustVel[ix] + Math.sin(this.clock * 0.4 + i) * 1.2) * dt;
       this.dustPos[ix + 1] += this.dustVel[ix + 1] * dt;
       this.dustPos[ix + 2] += this.dustVel[ix + 2] * dt;
-      if (this.dustPos[ix + 1] > 550) this.dustPos[ix + 1] = -550;
-      if (this.dustPos[ix] > 760) this.dustPos[ix] = -760;
-      if (this.dustPos[ix] < -760) this.dustPos[ix] = 760;
-      if (this.dustPos[ix + 2] > 70 || this.dustPos[ix + 2] < -6) this.dustVel[ix + 2] *= -1;
+      if (this.dustPos[ix + 1] > 525) this.dustPos[ix + 1] = -525;
+      if (this.dustPos[ix] > 725) this.dustPos[ix] = -725;
+      if (this.dustPos[ix] < -725) this.dustPos[ix] = 725;
+      if (this.dustPos[ix + 2] > 45 || this.dustPos[ix + 2] < -10) this.dustVel[ix + 2] *= -1;
     }
     (this.dustPoints.geometry.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
+
+    const clouds = this.atmosphereGroup.children;
+    for (let i = 0; i < clouds.length; i++) {
+      const cfg = this.cloudBasePos[i];
+      if (!cfg) continue;
+      clouds[i].position.x = cfg.x + Math.sin(this.clock * 0.09 + cfg.phase) * cfg.ampX;
+      clouds[i].position.y = cfg.y + Math.cos(this.clock * 0.07 + cfg.phase) * cfg.ampY;
+    }
   }
 
   /* -------------------------------------------------------------- */
@@ -1579,7 +1464,7 @@ export class OrbitalRenderer3D {
         const caps: THREE.Mesh[] = [];
         for (const zOff of [halfS, -halfS]) {
           for (const pt of capPoints) {
-            const cap = new THREE.Mesh(this.sharedRailCapGeo, this.railChromeMat);
+            const cap = new THREE.Mesh(this.sharedRailCapGeo, this.railChampagneMat);
             cap.position.set(pt.x, -pt.y, zOff);
             cap.scale.setScalar(rodR * 0.99);
             cap.castShadow = true;
@@ -1590,9 +1475,9 @@ export class OrbitalRenderer3D {
 
         const bridges: THREE.Mesh[] = [];
         for (const br of localGeom.bridges) {
-          const bridge = new THREE.Mesh(this.sharedBridgeGeo, this.railChromeMat);
+          const bridge = new THREE.Mesh(this.sharedBridgeGeo, this.railChampagneMat);
           bridge.rotation.x = Math.PI * 0.5;
-          bridge.scale.set(1.95, localGeom.railSpacing, 1.95);
+          bridge.scale.set(1.85, localGeom.railSpacing, 1.85);
           bridge.position.set(
             br.point.x - br.upNormal.x * 1.65,
             -(br.point.y - br.upNormal.y * 1.65),
@@ -1605,9 +1490,9 @@ export class OrbitalRenderer3D {
 
         const standoffs: THREE.Mesh[] = [];
         for (const st of localGeom.standoffs) {
-          const post = new THREE.Mesh(this.sharedBridgeGeo, this.railChromeMat);
+          const post = new THREE.Mesh(this.sharedBridgeGeo, this.railChampagneMat);
           post.rotation.x = Math.PI * 0.5;
-          post.scale.set(2.1, 6.4, 2.1);
+          post.scale.set(1.95, 6.2, 1.95);
           post.position.set(
             st.point.x - st.upNormal.x * 1.0,
             -(st.point.y - st.upNormal.y * 1.0),
@@ -1619,9 +1504,9 @@ export class OrbitalRenderer3D {
         }
 
         const stripMatFront = new THREE.MeshBasicMaterial({
-          color: 0x38e2ff,
+          color: 0xc5a77c,
           transparent: true,
-          opacity: 0.3,
+          opacity: 0.24,
         });
         const stripMatBack = stripMatFront.clone();
 
@@ -1648,20 +1533,20 @@ export class OrbitalRenderer3D {
           const sp = new THREE.Sprite(
             new THREE.SpriteMaterial({
               map: this.softDot,
-              color: 0x7ef6ff,
+              color: 0xe6ddd0,
               transparent: true,
               opacity: 0,
               blending: THREE.AdditiveBlending,
               depthWrite: false,
             })
           );
-          sp.scale.set(14, 14, 1);
+          sp.scale.set(12, 12, 1);
           return sp;
         };
         const frontContactSprite = makeContactSprite();
         const backContactSprite = makeContactSprite();
 
-        const wallWash = this.makeWallWashMesh(0x2ee4ff);
+        const wallWash = this.makeWallWashMesh(0xc5a77c);
         this.scene.add(wallWash);
 
         group.add(
@@ -1697,16 +1582,16 @@ export class OrbitalRenderer3D {
       entry.group.rotation.z = -rail.rotation;
 
       const glow = rail.activeGlow ?? 0;
-      const bulb = glow > 0 ? Math.pow(glow, 0.7) : 0;
+      const bulb = glow > 0 ? Math.pow(glow, 0.72) : 0;
       const isSel = selectedId === rail.id;
       const wallMat = entry.frontMesh.material as THREE.MeshPhysicalMaterial;
-      this.tmpColorA.setHex(0x1b2432);
-      this.tmpColorB.setHex(0x326288);
-      wallMat.color.copy(this.tmpColorA).lerp(this.tmpColorB, bulb * 0.88);
-      wallMat.emissive.setHex(isSel ? 0x1e88b8 : 0x18a0d8);
-      wallMat.emissiveIntensity = isSel ? Math.max(0.55, bulb * 1.55) : 0.04 + bulb * 1.55;
+      this.tmpColorA.setHex(0x43465a);
+      this.tmpColorB.setHex(0x7c748d);
+      wallMat.color.copy(this.tmpColorA).lerp(this.tmpColorB, bulb * 0.72);
+      wallMat.emissive.setHex(isSel ? 0xc5a77c : 0x89819f);
+      wallMat.emissiveIntensity = isSel ? Math.max(0.28, bulb * 0.55) : 0.02 + bulb * 0.55;
 
-      const stripOp = 0.28 + bulb * 0.72;
+      const stripOp = 0.24 + bulb * 0.44;
       (entry.frontStrip.material as THREE.MeshBasicMaterial).opacity = stripOp;
       (entry.backStrip.material as THREE.MeshBasicMaterial).opacity = stripOp;
 
@@ -1719,26 +1604,26 @@ export class OrbitalRenderer3D {
         const zOff = localGeom.railSpacing * 0.5;
         entry.frontContactSprite.visible = true;
         entry.frontContactSprite.position.set(cx, cy, zOff);
-        (entry.frontContactSprite.material as THREE.SpriteMaterial).opacity = bulb * 0.72;
+        (entry.frontContactSprite.material as THREE.SpriteMaterial).opacity = bulb * 0.46;
         entry.backContactSprite.visible = true;
         entry.backContactSprite.position.set(cx, cy, -zOff);
-        (entry.backContactSprite.material as THREE.SpriteMaterial).opacity = bulb * 0.72;
+        (entry.backContactSprite.material as THREE.SpriteMaterial).opacity = bulb * 0.46;
 
-        // Backwall cyan neon tube wash behind the Dual-Support Rail
+        // Subtle warm champagne backwall wash behind active Dual-Support Rail
         const wPose = sampleRailPose(entry.geom, 0.5);
         entry.wallWash.visible = true;
         entry.wallWash.position.set(wPose.point.x, -wPose.point.y, BACKWALL_Z + 0.9);
         entry.wallWash.rotation.z = -rail.rotation;
-        const span = Math.max(185, entry.geom.totalLength * 2.25);
-        entry.wallWash.scale.set(span, Math.max(145, span * 0.65), 1);
-        washMat.opacity = bulb * 0.44;
+        const span = Math.max(145, entry.geom.totalLength * 1.65);
+        entry.wallWash.scale.set(span, Math.max(115, span * 0.62), 1);
+        washMat.opacity = bulb * 0.16;
 
         this.activeLampCandidates.push({
           x: wPose.point.x,
           y: -wPose.point.y,
-          color: 0x38e2ff,
-          power: bulb * 5.6,
-          radius: 320,
+          color: 0xc5a77c,
+          power: bulb * 1.4,
+          radius: 220,
         });
       } else {
         entry.frontContactSprite.visible = false;
@@ -1805,8 +1690,8 @@ export class OrbitalRenderer3D {
       for (const branch of opts.ghostBranches) {
         if (branch.points.length < 2) continue;
         ctx.save();
-        ctx.strokeStyle = "rgba(116, 178, 224, 0.34)";
-        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = "rgba(181, 176, 189, 0.28)";
+        ctx.lineWidth = 1.4;
         ctx.setLineDash([4, 5]);
         ctx.beginPath();
         let started = false;
@@ -1825,7 +1710,44 @@ export class OrbitalRenderer3D {
       }
     }
 
-    // 2. Note labels & selection handles
+    // 2. Calm collision light pulse & expanding harmonic rings (synchronized to impact)
+    for (const rip of world.ripples) {
+      const p = this.projectToScreen(rip.x, rip.y, 4, viewW, viewH);
+      if (!p.visible) continue;
+      const t = Math.max(0, Math.min(1, rip.age / Math.max(0.05, rip.duration)));
+      const easeOut = 1 - Math.pow(1 - t, 3);
+      const fade = Math.pow(1 - t, 1.6);
+
+      ctx.save();
+      const pulseR = 12 + easeOut * 12;
+      const pg = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, pulseR);
+      pg.addColorStop(0, `rgba(212, 206, 209, ${(fade * 0.3).toFixed(3)})`);
+      pg.addColorStop(0.6, `rgba(197, 167, 124, ${(fade * 0.12).toFixed(3)})`);
+      pg.addColorStop(1, "rgba(212, 206, 209, 0)");
+      ctx.fillStyle = pg;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, pulseR, 0, Math.PI * 2);
+      ctx.fill();
+
+      const ringR = 5 + easeOut * (rip.maxRadius * 0.8);
+      ctx.strokeStyle = rip.color;
+      ctx.globalAlpha = fade * 0.44;
+      ctx.lineWidth = 1.5 * (1 - t * 0.6);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      if (rip.doubleRing && t < 0.85) {
+        ctx.globalAlpha = fade * 0.24;
+        ctx.lineWidth = 1.05;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, ringR * 0.64, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 3. Note labels & selection handles
     for (const bar of world.bars) {
       const isSel = opts.selectedId === bar.id;
       const mx = (bar.ax + bar.bx) * 0.5;
@@ -1837,9 +1759,9 @@ export class OrbitalRenderer3D {
         const pb = this.projectToScreen(bar.bx, bar.by, 10, viewW, viewH);
         [pa, pb].forEach((pt) => {
           if (!pt.visible) return;
-          ctx.fillStyle = "#141D2B";
-          ctx.strokeStyle = "#56D8FF";
-          ctx.lineWidth = 2.2;
+          ctx.fillStyle = "#191E30";
+          ctx.strokeStyle = "#C5A77C";
+          ctx.lineWidth = 2.0;
           ctx.beginPath();
           ctx.arc(pt.x, pt.y, 6, 0, Math.PI * 2);
           ctx.fill();
@@ -1851,14 +1773,14 @@ export class OrbitalRenderer3D {
           const text = bar.noteLabel ?? lengthToNote(len, world.scaleId, bar.material).noteName;
           ctx.font = `600 12px ${FONTS.mono}`;
           const lw = ctx.measureText(text).width + 14;
-          ctx.fillStyle = "rgba(20, 29, 43, 0.94)";
-          ctx.strokeStyle = "rgba(86, 216, 255, 0.65)";
+          ctx.fillStyle = "rgba(25, 30, 48, 0.92)";
+          ctx.strokeStyle = "rgba(197, 167, 124, 0.62)";
           ctx.lineWidth = 1.2;
           ctx.beginPath();
           ctx.roundRect(labelPos.x - lw * 0.5, labelPos.y - 10, lw, 20, 6);
           ctx.fill();
           ctx.stroke();
-          ctx.fillStyle = "#EDF3FA";
+          ctx.fillStyle = "#EAE6EC";
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
           ctx.fillText(text, labelPos.x, labelPos.y);
@@ -1869,14 +1791,14 @@ export class OrbitalRenderer3D {
         ctx.fillStyle =
           bulb > 0.06
             ? LABEL_LIT_CSS[bar.material]
-            : "rgba(164, 182, 204, 0.52)";
+            : "rgba(181, 176, 189, 0.52)";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.fillText(bar.noteLabel, labelPos.x, labelPos.y - bulb * 3);
       }
     }
 
-    // 2.5. Selected Dual-Support Rail handles & direction markers
+    // 3.5. Selected Dual-Support Rail handles & direction markers
     for (const rail of world.rails ?? []) {
       if (opts.selectedId !== rail.id) continue;
       const geom = buildRailGeometry(rail);
@@ -1884,13 +1806,13 @@ export class OrbitalRenderer3D {
       const pExit = this.projectToScreen(geom.exitPoint.x, geom.exitPoint.y, 10, viewW, viewH);
       const pCenter = this.projectToScreen(rail.x, rail.y, 10, viewW, viewH);
       [
-        { pt: pEntry, label: "IN", col: "#38E2FF" },
-        { pt: pExit, label: "OUT", col: "#F7A64B" },
+        { pt: pEntry, label: "IN", col: "#C5A77C" },
+        { pt: pExit, label: "OUT", col: "#89819F" },
       ].forEach(({ pt, label, col }) => {
         if (!pt.visible) return;
-        ctx.fillStyle = "#121A26";
+        ctx.fillStyle = "#191E30";
         ctx.strokeStyle = col;
-        ctx.lineWidth = 2.4;
+        ctx.lineWidth = 2.2;
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, 7.5, 0, Math.PI * 2);
         ctx.fill();
@@ -1903,7 +1825,7 @@ export class OrbitalRenderer3D {
         ctx.fillText(label, pt.x, pt.y - 14);
       });
       if (pCenter.visible) {
-        ctx.strokeStyle = "rgba(56, 226, 255, 0.7)";
+        ctx.strokeStyle = "rgba(197, 167, 124, 0.7)";
         ctx.lineWidth = 1.6;
         ctx.beginPath();
         ctx.arc(pCenter.x, pCenter.y, 5, 0, Math.PI * 2);
@@ -1911,7 +1833,7 @@ export class OrbitalRenderer3D {
       }
     }
 
-    // 3. Draft bar preview
+    // 4. Draft bar preview
     if (opts.draftBar) {
       const db = opts.draftBar;
       const pa = this.projectToScreen(db.ax, db.ay, 6, viewW, viewH);
@@ -1920,7 +1842,7 @@ export class OrbitalRenderer3D {
       ctx.strokeStyle = LABEL_LIT_CSS[db.material];
       ctx.lineWidth = 10;
       ctx.lineCap = "round";
-      ctx.globalAlpha = 0.82;
+      ctx.globalAlpha = 0.78;
       ctx.beginPath();
       ctx.moveTo(pa.x, pa.y);
       ctx.lineTo(pb.x, pb.y);
@@ -1928,7 +1850,7 @@ export class OrbitalRenderer3D {
       ctx.restore();
     }
 
-    // 4. Note popups
+    // 5. Note popups
     for (const pop of world.popups) {
       const p = this.projectToScreen(pop.x, pop.y, 14, viewW, viewH);
       if (!p.visible) continue;
@@ -1944,17 +1866,18 @@ export class OrbitalRenderer3D {
       ctx.restore();
     }
 
-    // 5. Subtle nocturnal cinema vignette + corner framing ticks
+    // Layer 5: Gentle soft vignette (darkens outer edges gently while keeping center readable)
     const vg = ctx.createRadialGradient(
       viewW * 0.5,
       viewH * 0.48,
-      Math.min(viewW, viewH) * 0.42,
+      Math.min(viewW, viewH) * 0.4,
       viewW * 0.5,
       viewH * 0.5,
       Math.max(viewW, viewH) * 0.78
     );
-    vg.addColorStop(0, "rgba(4, 7, 12, 0)");
-    vg.addColorStop(1, "rgba(4, 7, 12, 0.34)");
+    vg.addColorStop(0, "rgba(12, 15, 26, 0)");
+    vg.addColorStop(0.62, "rgba(12, 15, 26, 0.12)");
+    vg.addColorStop(1, "rgba(10, 12, 22, 0.38)");
     ctx.fillStyle = vg;
     ctx.fillRect(0, 0, viewW, viewH);
   }
@@ -1965,23 +1888,25 @@ export class OrbitalRenderer3D {
     this.barGeoCache.clear();
     this.coreGeoCache.clear();
     this.sharedMarbleGeo.dispose();
+    this.marbleCoreGeo.dispose();
+    this.marbleSpecGeo.dispose();
     this.sharedPinGeo.dispose();
     this.sharedRailCapGeo.dispose();
     this.sharedBridgeGeo.dispose();
     this.sharedWashPlaneGeo.dispose();
     this.marbleMat.dispose();
+    this.marbleCoreMat.dispose();
+    this.marbleSpecMat.dispose();
     this.brassMat.dispose();
     this.silentMaterial.dispose();
     this.pinMaterial.dispose();
     this.railGraphiteMat.dispose();
-    this.railChromeMat.dispose();
-    this.inlayGoldMat.dispose();
-    this.inlayCyanMat.dispose();
-    this.constellationLineMat.dispose();
+    this.railChampagneMat.dispose();
     Object.values(this.barMaterials).forEach((m) => m.dispose());
     for (const entry of this.barMeshes.values()) {
       (entry.body.material as THREE.Material).dispose();
       (entry.core.material as THREE.Material).dispose();
+      (entry.waveSprite.material as THREE.Material).dispose();
       (entry.wallWash.material as THREE.Material).dispose();
     }
     for (const entry of this.railMeshes.values()) {
@@ -1996,19 +1921,22 @@ export class OrbitalRenderer3D {
       (entry.backContactSprite.material as THREE.Material).dispose();
       (entry.wallWash.material as THREE.Material).dispose();
     }
-    this.ornamentGroup.traverse((obj) => {
-      if (obj instanceof THREE.Mesh || obj instanceof THREE.LineSegments) {
-        obj.geometry.dispose();
+    for (const entry of this.marbleMeshes.values()) {
+      (entry.innerCore.material as THREE.Material).dispose();
+      (entry.rimSprite.material as THREE.Material).dispose();
+      entry.trailLine.geometry.dispose();
+      (entry.trailLine.material as THREE.Material).dispose();
+    }
+    this.atmosphereGroup.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        (obj.material as THREE.Material).dispose();
       }
     });
-    this.starPoints.geometry.dispose();
-    (this.starPoints.material as THREE.Material).dispose();
     this.dustPoints.geometry.dispose();
     (this.dustPoints.material as THREE.Material).dispose();
-    this.backwallMesh.geometry.dispose();
-    (this.backwallMesh.material as THREE.Material).dispose();
-    this.wallMap.dispose();
-    this.wallBumpMap.dispose();
+    this.shadowPlane.geometry.dispose();
+    (this.shadowPlane.material as THREE.Material).dispose();
+    this.dreamCloudTex.dispose();
     this.wallWashTex.dispose();
     this.envTexture.dispose();
     this.backdrop.dispose();

@@ -28,15 +28,16 @@ export const RailInspectorPill: React.FC<RailInspectorPillProps> = ({
         flexWrap: "wrap",
         gap: 9,
         padding: "6px 12px",
-        backgroundColor: "rgba(26, 32, 40, 0.94)",
-        color: "#F2F5F7",
-        border: "1px solid rgba(56, 226, 255, 0.44)",
+        backgroundColor: "rgba(25, 30, 48, 0.88)",
+        backdropFilter: "blur(14px)",
+        color: "var(--ink)",
+        border: "1px solid var(--border-strong)",
         borderRadius: 999,
-        boxShadow: "0 6px 20px rgba(15, 22, 28, 0.24)",
+        boxShadow: "0 10px 26px rgba(10, 12, 22, 0.42)",
         fontSize: 11.5,
       }}
     >
-      <span style={{ fontWeight: 700, color: "#38E2FF", letterSpacing: "0.02em" }}>
+      <span style={{ fontWeight: 700, color: "#C5A77C", letterSpacing: "0.02em" }}>
         {locale === "vi" ? "Ray đỡ kép" : "Dual Rail"}
       </span>
 
@@ -51,9 +52,9 @@ export const RailInspectorPill: React.FC<RailInspectorPillProps> = ({
               style={{
                 padding: "2px 7px",
                 borderRadius: 999,
-                border: "1px solid rgba(56, 226, 255, 0.5)",
-                background: active ? "#38E2FF" : "transparent",
-                color: active ? "#121820" : "#CFE9F2",
+                border: "1px solid rgba(197, 167, 124, 0.48)",
+                background: active ? "#C5A77C" : "transparent",
+                color: active ? "#171A28" : "#D4CED1",
                 fontWeight: 700,
                 fontSize: 10.5,
                 cursor: "pointer",
@@ -82,7 +83,7 @@ export const RailInspectorPill: React.FC<RailInspectorPillProps> = ({
           onChange={(e) =>
             onUpdateRail({ rotation: (Number(e.target.value) * Math.PI) / 180 })
           }
-          style={{ width: 54, accentColor: "#38E2FF" }}
+          style={{ width: 54, accentColor: "#C5A77C" }}
         />
         <span style={{ width: 30, fontFamily: "var(--font-mono)", fontSize: 10.5 }}>
           {rotDeg}°
@@ -98,7 +99,7 @@ export const RailInspectorPill: React.FC<RailInspectorPillProps> = ({
           step={5}
           value={Math.round(rail.armLength)}
           onChange={(e) => onUpdateRail({ armLength: Number(e.target.value) })}
-          style={{ width: 48, accentColor: "#38E2FF" }}
+          style={{ width: 48, accentColor: "#C5A77C" }}
         />
       </label>
 
@@ -111,7 +112,7 @@ export const RailInspectorPill: React.FC<RailInspectorPillProps> = ({
           step={0.5}
           value={Number((rail.railSpacing || 12.8).toFixed(1))}
           onChange={(e) => onUpdateRail({ railSpacing: Number(e.target.value) })}
-          style={{ width: 46, accentColor: "#38E2FF" }}
+          style={{ width: 46, accentColor: "#C5A77C" }}
         />
       </label>
 
@@ -124,7 +125,7 @@ export const RailInspectorPill: React.FC<RailInspectorPillProps> = ({
           step={4}
           value={Math.round(rail.bridgeSpacing || 52)}
           onChange={(e) => onUpdateRail({ bridgeSpacing: Number(e.target.value) })}
-          style={{ width: 46, accentColor: "#38E2FF" }}
+          style={{ width: 46, accentColor: "#C5A77C" }}
         />
       </label>
 
@@ -139,7 +140,7 @@ export const RailInspectorPill: React.FC<RailInspectorPillProps> = ({
               step={2}
               value={Math.round(rail.openingAngle)}
               onChange={(e) => onUpdateRail({ openingAngle: Number(e.target.value) })}
-              style={{ width: 46, accentColor: "#38E2FF" }}
+              style={{ width: 46, accentColor: "#C5A77C" }}
             />
           </label>
 
@@ -152,7 +153,7 @@ export const RailInspectorPill: React.FC<RailInspectorPillProps> = ({
               step={5}
               value={Math.round(rail.curvature * 100)}
               onChange={(e) => onUpdateRail({ curvature: Number(e.target.value) / 100 })}
-              style={{ width: 42, accentColor: "#38E2FF" }}
+              style={{ width: 42, accentColor: "#C5A77C" }}
             />
           </label>
         </>
@@ -167,7 +168,7 @@ export const RailInspectorPill: React.FC<RailInspectorPillProps> = ({
           step={5}
           value={Math.round(rail.boost * 100)}
           onChange={(e) => onUpdateRail({ boost: Number(e.target.value) / 100 })}
-          style={{ width: 42, accentColor: "#38E2FF" }}
+          style={{ width: 42, accentColor: "#C5A77C" }}
         />
       </label>
 
@@ -177,9 +178,9 @@ export const RailInspectorPill: React.FC<RailInspectorPillProps> = ({
         style={{
           padding: "2px 8px",
           borderRadius: 999,
-          border: "1px solid rgba(56, 226, 255, 0.55)",
-          background: rail.flipped ? "#38E2FF" : "transparent",
-          color: rail.flipped ? "#131A22" : "#38E2FF",
+          border: "1px solid rgba(197, 167, 124, 0.55)",
+          background: rail.flipped ? "#C5A77C" : "transparent",
+          color: rail.flipped ? "#171A28" : "#C5A77C",
           fontWeight: 700,
           fontSize: 10.5,
           cursor: "pointer",

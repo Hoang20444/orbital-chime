@@ -163,7 +163,7 @@ export const RhythmSequencerDrawer: React.FC<RhythmSequencerDrawerProps> = ({
             }
             style={{
               border: "1px solid var(--border)",
-              backgroundColor: "#182334",
+              backgroundColor: "#21263B",
               borderRadius: 8,
               padding: "4px 8px",
               fontSize: 12,
@@ -187,7 +187,7 @@ export const RhythmSequencerDrawer: React.FC<RhythmSequencerDrawerProps> = ({
             className="mono"
             style={{
               border: "1px solid var(--border)",
-              backgroundColor: "#182334",
+              backgroundColor: "#21263B",
               borderRadius: 8,
               padding: "4px 7px",
               fontSize: 11.5,
@@ -210,7 +210,7 @@ export const RhythmSequencerDrawer: React.FC<RhythmSequencerDrawerProps> = ({
             className="mono"
             style={{
               border: "1px solid var(--border)",
-              backgroundColor: "#182334",
+              backgroundColor: "#21263B",
               borderRadius: 8,
               padding: "4px 7px",
               fontSize: 11.5,
@@ -257,13 +257,13 @@ export const RhythmSequencerDrawer: React.FC<RhythmSequencerDrawerProps> = ({
       >
         <label style={{ display: "flex", alignItems: "center", gap: 8, flex: 1 }}>
           <span style={{ fontWeight: 600, color: "var(--slate)" }}>Swing</span>
-          <input
+            <input
             type="range"
             min={0}
             max={75}
             value={Math.round(tSnap.swing * 100)}
             onChange={(e) => rhythmEngine.setSwing(Number(e.target.value) / 100)}
-            style={{ flex: 1, accentColor: "#1C2321" }}
+            style={{ flex: 1, accentColor: "#C5A77C" }}
           />
           <span className="mono" style={{ width: 32, textAlign: "right", fontWeight: 600 }}>
             {Math.round(tSnap.swing * 100)}%
@@ -282,7 +282,7 @@ export const RhythmSequencerDrawer: React.FC<RhythmSequencerDrawerProps> = ({
             onChange={(e) =>
               rhythmEngine.setHumanize(Number(e.target.value) / 100)
             }
-            style={{ flex: 1, accentColor: "#4D8A78" }}
+            style={{ flex: 1, accentColor: "#89819F" }}
           />
           <span className="mono" style={{ width: 32, textAlign: "right", fontWeight: 600 }}>
             {Math.round(snap.humanize * 100)}%
@@ -322,7 +322,7 @@ export const RhythmSequencerDrawer: React.FC<RhythmSequencerDrawerProps> = ({
                   padding: "2px 5px",
                   fontSize: 10,
                   fontWeight: 700,
-                  backgroundColor: tr.muted ? "var(--accent-tint)" : "#182334",
+                  backgroundColor: tr.muted ? "var(--accent-tint)" : "#21263B",
                   color: tr.muted ? "var(--accent)" : "var(--slate)",
                   borderColor: tr.muted ? "var(--accent)" : "var(--border)",
                 }}
@@ -337,9 +337,9 @@ export const RhythmSequencerDrawer: React.FC<RhythmSequencerDrawerProps> = ({
                   padding: "2px 5px",
                   fontSize: 10,
                   fontWeight: 700,
-                  backgroundColor: tr.solo ? "#1E6B58" : "#182334",
-                  color: tr.solo ? "#E8FFF9" : "var(--slate)",
-                  borderColor: tr.solo ? "#3AE8C2" : "var(--border)",
+                  backgroundColor: tr.solo ? "#45415D" : "#21263B",
+                  color: tr.solo ? "#EAE6EC" : "var(--slate)",
+                  borderColor: tr.solo ? "#89819F" : "var(--border)",
                 }}
               >
                 S
@@ -351,13 +351,13 @@ export const RhythmSequencerDrawer: React.FC<RhythmSequencerDrawerProps> = ({
               const isBeatStart = idx % 4 === 0;
               const fillColor = !cell.active
                 ? isBeatStart
-                  ? "#1B283C"
-                  : "#141E2E"
+                  ? "#262B42"
+                  : "#1D2134"
                 : cell.accent
-                  ? "#F06D4F"
+                  ? "#C5A77C"
                   : cell.ghost
-                    ? "#386B7A"
-                    : "#4898E8";
+                    ? "#504D6B"
+                    : "#71849A";
 
               return (
                 <button
@@ -373,9 +373,9 @@ export const RhythmSequencerDrawer: React.FC<RhythmSequencerDrawerProps> = ({
                     height: 22,
                     borderRadius: 5,
                     border: isHead
-                      ? "1.5px solid #56D8FF"
+                      ? "1.5px solid #D4CED1"
                       : cell.active
-                        ? "1px solid rgba(255,255,255,0.22)"
+                        ? "1px solid rgba(212, 206, 209, 0.25)"
                         : "1px solid var(--border)",
                     backgroundColor: fillColor,
                     opacity: tr.muted ? 0.45 : 1,
