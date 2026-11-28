@@ -1,6 +1,15 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { lengthToNote } from "../audio/scales.ts";
+import {
+  backgroundThemeManager,
+  type ThemeTransitionState,
+} from "../theme/BackgroundThemeManager.ts";
+import {
+  BACKGROUND_THEMES,
+  type BackgroundThemeConfig,
+  type BackgroundThemeId,
+} from "../theme/backgroundThemes.ts";
 import { FONTS, MATERIALS, STAGE_H } from "../theme/tokens.ts";
 import {
   buildRailGeometry,
@@ -205,60 +214,6 @@ function makeWallWashTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function makeDreamscapeBackdropTexture(): THREE.CanvasTexture {
-  const size = 512;
-  const c = document.createElement("canvas");
-  c.width = size;
-  c.height = size;
-  const g = c.getContext("2d")!;
-
-  // Layer 1: Smooth Midnight Gradient (Nightfall #111522 -> Midnight #191E30 -> Blue Haze #292F47 -> Smoky Violet #45415D)
-  const base = g.createLinearGradient(0, 0, size * 0.16, size);
-  base.addColorStop(0, "#111522");
-  base.addColorStop(0.32, "#191E30");
-  base.addColorStop(0.62, "#292F47");
-  base.addColorStop(0.84, "#373450");
-  base.addColorStop(1, "#161B2C");
-  g.fillStyle = base;
-  g.fillRect(0, 0, size, size);
-
-  // Subtle ambient moonlight washes baked softly with zero hard circles
-  const washA = g.createRadialGradient(size * 0.25, size * 0.28, 0, size * 0.25, size * 0.28, size * 0.62);
-  washA.addColorStop(0, "rgba(113, 132, 154, 0.14)");
-  washA.addColorStop(0.5, "rgba(41, 47, 71, 0.08)");
-  washA.addColorStop(1, "rgba(25, 30, 48, 0)");
-  g.fillStyle = washA;
-  g.fillRect(0, 0, size, size);
-
-  const washB = g.createRadialGradient(size * 0.72, size * 0.68, 0, size * 0.72, size * 0.68, size * 0.66);
-  washB.addColorStop(0, "rgba(137, 129, 159, 0.14)");
-  washB.addColorStop(0.55, "rgba(69, 65, 93, 0.08)");
-  washB.addColorStop(1, "rgba(25, 30, 48, 0)");
-  g.fillStyle = washB;
-  g.fillRect(0, 0, size, size);
-
-  // Subtle per-pixel dithering using high bits (zero column periodicity) to eliminate gradient banding
-  const img = g.getImageData(0, 0, size, size);
-  const d = img.data;
-  let seed = 1337;
-  for (let i = 0; i < d.length; i += 4) {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    const n = (((seed >>> 16) & 0xff) / 255 - 0.5) * 2.6;
-    d[i] = Math.max(0, Math.min(255, d[i] + n));
-    d[i + 1] = Math.max(0, Math.min(255, d[i + 1] + n));
-    d[i + 2] = Math.max(0, Math.min(255, d[i + 2] + n));
-  }
-  g.putImageData(img, 0, 0);
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-/**
- * Ultra-feathered Gaussian cloud/veil texture with smooth (1 - r^2)^3 falloff
- * so atmospheric depth layers never show circular boundaries or hard gradient steps.
- */
 function makeDreamCloudTexture(): THREE.CanvasTexture {
   const size = 256;
   const c = document.createElement("canvas");
@@ -325,13 +280,18 @@ export class OrbitalRenderer3D {
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
+  private hemiLight: THREE.HemisphereLight;
   private sunLight: THREE.DirectionalLight;
+  private rimLight: THREE.DirectionalLight;
+  private warmLight: THREE.DirectionalLight;
   private shadowPlane: THREE.Mesh;
   private dreamCloudTex: THREE.CanvasTexture;
   private wallWashTex: THREE.CanvasTexture;
   private atmosphereGroup: THREE.Group;
+  private skyPlaneFrom: THREE.Mesh;
+  private skyPlaneTo: THREE.Mesh;
+  private backdropCache = new Map<BackgroundThemeId, THREE.CanvasTexture>();
   private envTexture: THREE.Texture;
-  private backdrop: THREE.CanvasTexture;
   private softDot: THREE.CanvasTexture;
 
   // Lightweight pool of soft local lights for gentle musical glow
@@ -369,12 +329,18 @@ export class OrbitalRenderer3D {
   private railChampagneMat: THREE.MeshPhysicalMaterial;
   private cameraViewMode: "perspective" | "front" = "perspective";
 
-  // Layer 4: Subtle sparse floating dust motes (slow, low opacity, independent of physics)
-  private readonly DUST_COUNT = 42;
+  // Layer 4: Sparse independent floating particles & optional subtle rain streaks
+  private readonly MAX_DUST_COUNT = 54;
   private dustPoints: THREE.Points;
   private dustPos: Float32Array;
-  private dustVel: Float32Array;
-  private cloudBasePos: Array<{ x: number; y: number; z: number; phase: number; ampX: number; ampY: number }> = [];
+  private dustJitter: Float32Array;
+  private readonly RAIN_COUNT = 48;
+  private rainLines: THREE.LineSegments;
+  private rainPos: Float32Array;
+  private rainBasePos: Float32Array;
+  private rainMat: THREE.LineBasicMaterial;
+  private cloudPhases: number[] = [];
+  private currentThemeState: ThemeTransitionState = backgroundThemeManager.getFrameState();
 
   private raycaster = new THREE.Raycaster();
   private stagePlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
@@ -396,10 +362,9 @@ export class OrbitalRenderer3D {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.98;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.autoClear = true;
 
     this.scene = new THREE.Scene();
-    this.backdrop = makeDreamscapeBackdropTexture();
-    this.scene.background = this.backdrop;
     this.softDot = makeSoftDotTexture();
     this.dreamCloudTex = makeDreamCloudTexture();
     this.wallWashTex = makeWallWashTexture();
@@ -410,10 +375,44 @@ export class OrbitalRenderer3D {
     pmrem.dispose();
 
     this.camera = new THREE.PerspectiveCamera(34, 16 / 9, 10, 6000);
+    this.scene.add(this.camera);
 
-    // Soft diffused moonlight lighting rig (Moon Lavender + Dusty Blue + Warm Champagne)
-    const hemi = new THREE.HemisphereLight(0x89819f, 0x151928, 0.72);
-    this.scene.add(hemi);
+    // Camera-locked crossfading sky planes rendered strictly behind every scene object
+    const initTex = this.getBackdropTexture(this.currentThemeState.toTheme.id);
+    this.skyPlaneFrom = new THREE.Mesh(
+      this.sharedWashPlaneGeo,
+      new THREE.MeshBasicMaterial({
+        map: initTex,
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: false,
+      })
+    );
+    this.skyPlaneFrom.position.set(0, 0, -2400);
+    this.skyPlaneFrom.renderOrder = -1000;
+    this.skyPlaneFrom.frustumCulled = false;
+
+    this.skyPlaneTo = new THREE.Mesh(
+      this.sharedWashPlaneGeo,
+      new THREE.MeshBasicMaterial({
+        map: initTex,
+        transparent: true,
+        opacity: 0,
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: false,
+      })
+    );
+    this.skyPlaneTo.position.set(0, 0, -2395);
+    this.skyPlaneTo.renderOrder = -999;
+    this.skyPlaneTo.frustumCulled = false;
+    this.skyPlaneTo.visible = false;
+    this.camera.add(this.skyPlaneFrom, this.skyPlaneTo);
+    this.updateSkyPlaneScale();
+
+    // Soft diffused moonlight lighting rig (driven smoothly by current background theme)
+    this.hemiLight = new THREE.HemisphereLight(0x89819f, 0x151928, 0.72);
+    this.scene.add(this.hemiLight);
 
     this.sunLight = new THREE.DirectionalLight(0xdcd6e2, 0.86);
     this.sunLight.castShadow = true;
@@ -430,13 +429,13 @@ export class OrbitalRenderer3D {
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    const rimLight = new THREE.DirectionalLight(0x71849a, 0.38);
-    rimLight.position.set(600, -500, 320);
-    this.scene.add(rimLight);
+    this.rimLight = new THREE.DirectionalLight(0x71849a, 0.38);
+    this.rimLight.position.set(600, -500, 320);
+    this.scene.add(this.rimLight);
 
-    const warmLight = new THREE.DirectionalLight(0xc5a77c, 0.22);
-    warmLight.position.set(-480, 420, 260);
-    this.scene.add(warmLight);
+    this.warmLight = new THREE.DirectionalLight(0xc5a77c, 0.22);
+    this.warmLight.position.set(-480, 420, 260);
+    this.scene.add(this.warmLight);
 
     // Lightweight local point light pool for calm environmental glow
     for (let i = 0; i < this.LAMP_LIGHT_COUNT; i++) {
@@ -570,16 +569,15 @@ export class OrbitalRenderer3D {
       envMapIntensity: 0.55,
     });
 
-    // Layer 4: Sparse, slow-drifting floating dust motes (very low opacity)
-    this.dustPos = new Float32Array(this.DUST_COUNT * 3);
-    this.dustVel = new Float32Array(this.DUST_COUNT * 3);
-    for (let i = 0; i < this.DUST_COUNT; i++) {
+    // Layer 4: Sparse, slow-drifting floating particles + gentle rain streak lines
+    this.dustPos = new Float32Array(this.MAX_DUST_COUNT * 3);
+    this.dustJitter = new Float32Array(this.MAX_DUST_COUNT * 2);
+    for (let i = 0; i < this.MAX_DUST_COUNT; i++) {
       this.dustPos[i * 3] = (Math.random() - 0.5) * 1450;
       this.dustPos[i * 3 + 1] = (Math.random() - 0.5) * 1050;
       this.dustPos[i * 3 + 2] = -10 + Math.random() * 55;
-      this.dustVel[i * 3] = (Math.random() - 0.5) * 3.2;
-      this.dustVel[i * 3 + 1] = 1.4 + Math.random() * 2.8;
-      this.dustVel[i * 3 + 2] = (Math.random() - 0.5) * 1.0;
+      this.dustJitter[i * 2] = Math.random();
+      this.dustJitter[i * 2 + 1] = 0.65 + Math.random() * 0.7;
     }
     const dustGeo = new THREE.BufferGeometry();
     dustGeo.setAttribute("position", new THREE.BufferAttribute(this.dustPos, 3));
@@ -598,44 +596,75 @@ export class OrbitalRenderer3D {
     );
     this.dustPoints.frustumCulled = false;
     this.scene.add(this.dustPoints);
+
+    // Subtle rain streak segments for Rainy Reverie
+    this.rainPos = new Float32Array(this.RAIN_COUNT * 6);
+    this.rainBasePos = new Float32Array(this.RAIN_COUNT * 3);
+    for (let i = 0; i < this.RAIN_COUNT; i++) {
+      const rx = (Math.random() - 0.5) * 1500;
+      const ry = (Math.random() - 0.5) * 1100;
+      const rz = -9 + Math.random() * 44;
+      this.rainBasePos[i * 3] = rx;
+      this.rainBasePos[i * 3 + 1] = ry;
+      this.rainBasePos[i * 3 + 2] = rz;
+      this.rainPos[i * 6] = rx;
+      this.rainPos[i * 6 + 1] = ry;
+      this.rainPos[i * 6 + 2] = rz;
+      this.rainPos[i * 6 + 3] = rx - 4.5;
+      this.rainPos[i * 6 + 4] = ry - 16;
+      this.rainPos[i * 6 + 5] = rz;
+    }
+    const rainGeo = new THREE.BufferGeometry();
+    rainGeo.setAttribute("position", new THREE.BufferAttribute(this.rainPos, 3));
+    this.rainMat = new THREE.LineBasicMaterial({
+      color: 0x9fb4c8,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    this.rainLines = new THREE.LineSegments(rainGeo, this.rainMat);
+    this.rainLines.frustumCulled = false;
+    this.rainLines.visible = false;
+    this.scene.add(this.rainLines);
+  }
+
+  private getBackdropTexture(id: BackgroundThemeId): THREE.CanvasTexture {
+    const existing = this.backdropCache.get(id);
+    if (existing) return existing;
+    const canvas = backgroundThemeManager.getBackdropCanvas3D(id);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    this.backdropCache.set(id, tex);
+    return tex;
+  }
+
+  private updateSkyPlaneScale(): void {
+    const h = 2 * 2400 * Math.tan((this.camera.fov * Math.PI) / 360);
+    const w = h * Math.max(0.5, this.camera.aspect);
+    this.skyPlaneFrom.scale.set(w * 1.05, h * 1.05, 1);
+    this.skyPlaneTo.scale.set(w * 1.05, h * 1.05, 1);
   }
 
   /**
-   * Builds soft feathered atmospheric moonlight & smoky violet depth layers behind the stage
-   * without any technical grids, stars, or dense fog.
+   * Builds reusable atmospheric depth veil planes driven by whichever theme is active.
    */
   private buildDreamscapeAtmosphere(): void {
-    const veils = [
-      { x: -340, y: 180, z: -48, w: 1200, h: 980, color: 0x71849a, op: 0.15 },
-      { x: 360, y: -120, z: -44, w: 1280, h: 1020, color: 0x89819f, op: 0.14 },
-      { x: -60, y: -260, z: -52, w: 1450, h: 1100, color: 0x45415d, op: 0.28 },
-      { x: 240, y: 260, z: -38, w: 1080, h: 860, color: 0x292f47, op: 0.28 },
-      { x: -280, y: -160, z: -34, w: 960, h: 780, color: 0x89819f, op: 0.1 },
-      { x: 80, y: 40, z: -28, w: 1150, h: 880, color: 0x71849a, op: 0.08 },
-      { x: 0, y: -320, z: -24, w: 1300, h: 920, color: 0x45415d, op: 0.14 },
-    ];
-    this.cloudBasePos = [];
+    const veils = BACKGROUND_THEMES[0].veils3d;
+    this.cloudPhases = [];
     for (let i = 0; i < veils.length; i++) {
       const v = veils[i];
       const mat = new THREE.MeshBasicMaterial({
         map: this.dreamCloudTex,
-        color: v.color,
+        color: v.colorHex,
         transparent: true,
-        opacity: v.op,
+        opacity: v.opacity,
         depthWrite: false,
       });
       const mesh = new THREE.Mesh(this.sharedWashPlaneGeo, mat);
       mesh.position.set(v.x, v.y, v.z);
       mesh.scale.set(v.w, v.h, 1);
       this.atmosphereGroup.add(mesh);
-      this.cloudBasePos.push({
-        x: v.x,
-        y: v.y,
-        z: v.z,
-        phase: i * 1.15,
-        ampX: 16 + (i % 3) * 8,
-        ampY: 10 + (i % 2) * 8,
-      });
+      this.cloudPhases.push(i * 1.15);
     }
   }
 
@@ -663,6 +692,7 @@ export class OrbitalRenderer3D {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.updateSkyPlaneScale();
   }
 
   public setCameraViewMode(mode: "perspective" | "front"): void {
@@ -691,6 +721,7 @@ export class OrbitalRenderer3D {
     this.sunLight.target.updateMatrixWorld();
 
     this.dustPoints.position.set(fx, fy, 0);
+    this.rainLines.position.set(fx, fy, 0);
     this.atmosphereGroup.position.set(fx * 0.9, fy * 0.9, 0);
   }
 
@@ -1379,25 +1410,151 @@ export class OrbitalRenderer3D {
     }
   }
 
-  private updateAtmosphere(dt: number): void {
-    for (let i = 0; i < this.DUST_COUNT; i++) {
+  private applyThemeState3D(state: ThemeTransitionState, dt: number): void {
+    const { fromTheme, toTheme, blend, isTransitioning } = state;
+
+    // 1. Crossfade camera-locked sky backdrop planes
+    const fromMat = this.skyPlaneFrom.material as THREE.MeshBasicMaterial;
+    const toMat = this.skyPlaneTo.material as THREE.MeshBasicMaterial;
+    const texFrom = this.getBackdropTexture(fromTheme.id);
+    if (fromMat.map !== texFrom) {
+      fromMat.map = texFrom;
+      fromMat.needsUpdate = true;
+    }
+    if (isTransitioning) {
+      const texTo = this.getBackdropTexture(toTheme.id);
+      if (toMat.map !== texTo) {
+        toMat.map = texTo;
+        toMat.needsUpdate = true;
+      }
+      this.skyPlaneTo.visible = true;
+      toMat.opacity = blend;
+    } else {
+      this.skyPlaneTo.visible = false;
+      toMat.opacity = 0;
+    }
+
+    // 2. Smoothly interpolate 3D lighting rig & exposure
+    const fl = fromTheme.lighting;
+    const tl = toTheme.lighting;
+    const lerpNum = (a: number, b: number) => a + (b - a) * blend;
+    const lerpColor = (target: THREE.Color, aHex: number, bHex: number) => {
+      this.tmpColorA.setHex(aHex);
+      this.tmpColorB.setHex(bHex);
+      target.copy(this.tmpColorA).lerp(this.tmpColorB, blend);
+    };
+
+    lerpColor(this.hemiLight.color, fl.hemiSkyHex, tl.hemiSkyHex);
+    lerpColor(this.hemiLight.groundColor, fl.hemiGroundHex, tl.hemiGroundHex);
+    this.hemiLight.intensity = lerpNum(fl.hemiIntensity, tl.hemiIntensity);
+
+    lerpColor(this.sunLight.color, fl.sunHex, tl.sunHex);
+    this.sunLight.intensity = lerpNum(fl.sunIntensity, tl.sunIntensity);
+
+    lerpColor(this.rimLight.color, fl.rimHex, tl.rimHex);
+    this.rimLight.intensity = lerpNum(fl.rimIntensity, tl.rimIntensity);
+
+    lerpColor(this.warmLight.color, fl.warmHex, tl.warmHex);
+    this.warmLight.intensity = lerpNum(fl.warmIntensity, tl.warmIntensity);
+
+    const shMat = this.shadowPlane.material as THREE.ShadowMaterial;
+    lerpColor(shMat.color, fl.shadowHex, tl.shadowHex);
+    shMat.opacity = lerpNum(fl.shadowOpacity, tl.shadowOpacity);
+    this.renderer.toneMappingExposure = lerpNum(fl.exposure, tl.exposure);
+
+    // 3. Interpolate & gently animate Layer 2/3 atmospheric veils
+    const driftSpeed = lerpNum(fromTheme.driftSpeed, toTheme.driftSpeed);
+    const driftAmp = lerpNum(fromTheme.driftAmpMultiplier, toTheme.driftAmpMultiplier);
+    const clouds = this.atmosphereGroup.children;
+    for (let i = 0; i < clouds.length; i++) {
+      const fv = fromTheme.veils3d[i];
+      const tv = toTheme.veils3d[i];
+      const mesh = clouds[i] as THREE.Mesh;
+      if (!fv || !tv) continue;
+      const mat = mesh.material as THREE.MeshBasicMaterial;
+      lerpColor(mat.color, fv.colorHex, tv.colorHex);
+      mat.opacity = lerpNum(fv.opacity, tv.opacity);
+      const bx = lerpNum(fv.x, tv.x);
+      const by = lerpNum(fv.y, tv.y);
+      const bw = lerpNum(fv.w, tv.w);
+      const bh = lerpNum(fv.h, tv.h);
+      const phase = this.cloudPhases[i] ?? i;
+      const ampX = (16 + (i % 3) * 8) * driftAmp;
+      const ampY = (10 + (i % 2) * 8) * driftAmp;
+      mesh.position.set(
+        bx + Math.sin(this.clock * 0.09 * driftSpeed + phase) * ampX,
+        by + Math.cos(this.clock * 0.07 * driftSpeed + phase) * ampY,
+        lerpNum(fv.z, tv.z)
+      );
+      mesh.scale.set(bw, bh, 1);
+    }
+
+    // 4. Update Layer 4 independent floating particles or subtle rain streaks
+    const activeTheme: BackgroundThemeConfig = blend >= 0.5 ? toTheme : fromTheme;
+    const fp = fromTheme.particles;
+    const tp = toTheme.particles;
+    const dustMat = this.dustPoints.material as THREE.PointsMaterial;
+    lerpColor(dustMat.color, fp.primaryHex, tp.primaryHex);
+    dustMat.size = lerpNum(fp.size3d, tp.size3d);
+
+    const rainWeight =
+      (fp.mode === "rain" ? 1 - blend : 0) + (tp.mode === "rain" ? blend : 0);
+    const dustWeight = 1 - rainWeight * 0.7;
+
+    dustMat.opacity = lerpNum(fp.opacity3d, tp.opacity3d) * dustWeight;
+    const activeCount = Math.min(
+      this.MAX_DUST_COUNT,
+      Math.max(1, Math.round(lerpNum(fp.count3d, tp.count3d)))
+    );
+    (this.dustPoints.geometry as THREE.BufferGeometry).setDrawRange(0, activeCount);
+
+    const vxMin = lerpNum(fp.velX[0], tp.velX[0]);
+    const vxMax = lerpNum(fp.velX[1], tp.velX[1]);
+    const vyMin = lerpNum(fp.velY[0], tp.velY[0]);
+    const vyMax = lerpNum(fp.velY[1], tp.velY[1]);
+    const pMode = activeTheme.particles.mode;
+
+    for (let i = 0; i < activeCount; i++) {
       const ix = i * 3;
-      this.dustPos[ix] += (this.dustVel[ix] + Math.sin(this.clock * 0.4 + i) * 1.2) * dt;
-      this.dustPos[ix + 1] += this.dustVel[ix + 1] * dt;
-      this.dustPos[ix + 2] += this.dustVel[ix + 2] * dt;
+      const j0 = this.dustJitter[i * 2];
+      const j1 = this.dustJitter[i * 2 + 1];
+      let vx = vxMin + (vxMax - vxMin) * j0;
+      let vy = (vyMin + (vyMax - vyMin) * (1 - j0)) * j1;
+      if (pMode === "bubbles" || pMode === "fireflies") {
+        vx += Math.sin(this.clock * 0.65 + i) * 2.8;
+      } else if (pMode !== "rain") {
+        vx += Math.sin(this.clock * 0.4 + i) * 1.2;
+      }
+      this.dustPos[ix] += vx * dt;
+      this.dustPos[ix + 1] += vy * dt;
       if (this.dustPos[ix + 1] > 525) this.dustPos[ix + 1] = -525;
+      if (this.dustPos[ix + 1] < -525) this.dustPos[ix + 1] = 525;
       if (this.dustPos[ix] > 725) this.dustPos[ix] = -725;
       if (this.dustPos[ix] < -725) this.dustPos[ix] = 725;
-      if (this.dustPos[ix + 2] > 45 || this.dustPos[ix + 2] < -10) this.dustVel[ix + 2] *= -1;
     }
     (this.dustPoints.geometry.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
 
-    const clouds = this.atmosphereGroup.children;
-    for (let i = 0; i < clouds.length; i++) {
-      const cfg = this.cloudBasePos[i];
-      if (!cfg) continue;
-      clouds[i].position.x = cfg.x + Math.sin(this.clock * 0.09 + cfg.phase) * cfg.ampX;
-      clouds[i].position.y = cfg.y + Math.cos(this.clock * 0.07 + cfg.phase) * cfg.ampY;
+    if (rainWeight > 0.02) {
+      this.rainLines.visible = true;
+      this.rainMat.opacity = rainWeight * 0.14;
+      for (let i = 0; i < this.RAIN_COUNT; i++) {
+        const bx = this.rainBasePos[i * 3] - dt * 36;
+        const by = this.rainBasePos[i * 3 + 1] - dt * 128;
+        const bz = this.rainBasePos[i * 3 + 2];
+        const nx = bx < -750 ? bx + 1500 : bx;
+        const ny = by < -550 ? by + 1100 : by;
+        this.rainBasePos[i * 3] = nx;
+        this.rainBasePos[i * 3 + 1] = ny;
+        this.rainPos[i * 6] = nx;
+        this.rainPos[i * 6 + 1] = ny;
+        this.rainPos[i * 6 + 2] = bz;
+        this.rainPos[i * 6 + 3] = nx - 4.8;
+        this.rainPos[i * 6 + 4] = ny - 17;
+        this.rainPos[i * 6 + 5] = bz;
+      }
+      (this.rainLines.geometry.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
+    } else {
+      this.rainLines.visible = false;
     }
   }
 
@@ -1663,7 +1820,9 @@ export class OrbitalRenderer3D {
     this.clock += dt;
     this.activeLampCandidates.length = 0;
 
+    this.currentThemeState = backgroundThemeManager.getFrameState(now);
     this.updateCamera(cameraState);
+    this.applyThemeState3D(this.currentThemeState, dt);
     this.syncRails(world.rails ?? [], selectedId);
     this.syncBars(world.bars, selectedId);
     this.syncBumpers(world.bumpers);
@@ -1672,7 +1831,6 @@ export class OrbitalRenderer3D {
     this.syncRings(world.rings);
     this.syncMarbles(world.marbles, alpha, dt);
     this.syncLampLights();
-    this.updateAtmosphere(dt);
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -1866,18 +2024,41 @@ export class OrbitalRenderer3D {
       ctx.restore();
     }
 
-    // Layer 5: Gentle soft vignette (darkens outer edges gently while keeping center readable)
+    // Layer 5: Gentle soft vignette matching current theme palette
+    const ts = this.currentThemeState;
+    const innerRatio =
+      ts.fromTheme.vignette.innerRadiusRatio +
+      (ts.toTheme.vignette.innerRadiusRatio - ts.fromTheme.vignette.innerRadiusRatio) * ts.blend;
+    const lerpRgba = (a: string, b: string, t: number): string => {
+      const p = (s: string): [number, number, number, number] => {
+        const m = s.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/i);
+        return m ? [Number(m[1]), Number(m[2]), Number(m[3]), m[4] !== undefined ? Number(m[4]) : 1] : [10, 12, 22, 0.38];
+      };
+      const pa = p(a);
+      const pb = p(b);
+      return `rgba(${Math.round(pa[0] + (pb[0] - pa[0]) * t)}, ${Math.round(pa[1] + (pb[1] - pa[1]) * t)}, ${Math.round(pa[2] + (pb[2] - pa[2]) * t)}, ${(pa[3] + (pb[3] - pa[3]) * t).toFixed(3)})`;
+    };
     const vg = ctx.createRadialGradient(
       viewW * 0.5,
       viewH * 0.48,
-      Math.min(viewW, viewH) * 0.4,
+      Math.min(viewW, viewH) * innerRatio,
       viewW * 0.5,
       viewH * 0.5,
       Math.max(viewW, viewH) * 0.78
     );
-    vg.addColorStop(0, "rgba(12, 15, 26, 0)");
-    vg.addColorStop(0.62, "rgba(12, 15, 26, 0.12)");
-    vg.addColorStop(1, "rgba(10, 12, 22, 0.38)");
+    vg.addColorStop(0, "rgba(0, 0, 0, 0)");
+    vg.addColorStop(
+      0.62,
+      ts.isTransitioning
+        ? lerpRgba(ts.fromTheme.vignette.midRgba, ts.toTheme.vignette.midRgba, ts.blend)
+        : ts.toTheme.vignette.midRgba
+    );
+    vg.addColorStop(
+      1,
+      ts.isTransitioning
+        ? lerpRgba(ts.fromTheme.vignette.edgeRgba, ts.toTheme.vignette.edgeRgba, ts.blend)
+        : ts.toTheme.vignette.edgeRgba
+    );
     ctx.fillStyle = vg;
     ctx.fillRect(0, 0, viewW, viewH);
   }
@@ -1934,12 +2115,17 @@ export class OrbitalRenderer3D {
     });
     this.dustPoints.geometry.dispose();
     (this.dustPoints.material as THREE.Material).dispose();
+    this.rainLines.geometry.dispose();
+    this.rainMat.dispose();
+    (this.skyPlaneFrom.material as THREE.Material).dispose();
+    (this.skyPlaneTo.material as THREE.Material).dispose();
+    for (const tex of this.backdropCache.values()) tex.dispose();
+    this.backdropCache.clear();
     this.shadowPlane.geometry.dispose();
     (this.shadowPlane.material as THREE.Material).dispose();
     this.dreamCloudTex.dispose();
     this.wallWashTex.dispose();
     this.envTexture.dispose();
-    this.backdrop.dispose();
     this.softDot.dispose();
     this.renderer.dispose();
   }

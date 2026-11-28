@@ -1,4 +1,6 @@
 import { lengthToNote } from "../audio/scales.ts";
+import { backgroundThemeManager, type ThemeTransitionState } from "../theme/BackgroundThemeManager.ts";
+import type { BackgroundThemeConfig } from "../theme/backgroundThemes.ts";
 import { FONTS, MATERIALS, STAGE_H, STAGE_W, TOKENS } from "../theme/tokens.ts";
 import {
   drawIridescentPrism,
@@ -104,148 +106,164 @@ const WALL_SPILL_RGB: Record<BarPiece["material"], string> = {
   bass: "113, 132, 154",
 };
 
-interface DustParticle2D {
+interface Particle2D {
   nx: number;
   ny: number;
-  vx: number;
-  vy: number;
+  vxJitter: number;
+  vyJitter: number;
   size: number;
-  alpha: number;
-  warm: boolean;
+  phase: number;
+  secondary: boolean;
 }
 
-const FLOATING_DUST_2D: DustParticle2D[] = (() => {
+const MAX_PARTICLES_2D = 44;
+const THEME_PARTICLES_2D: Particle2D[] = (() => {
   let s = 7391;
   const rand = () => {
     s = (s * 1664525 + 1013904223) >>> 0;
     return s / 0xffffffff;
   };
-  return Array.from({ length: 34 }, () => ({
+  return Array.from({ length: MAX_PARTICLES_2D }, () => ({
     nx: rand(),
     ny: rand(),
-    vx: (rand() - 0.5) * 0.008,
-    vy: -(0.004 + rand() * 0.009),
-    size: 0.9 + rand() * 1.2,
-    alpha: 0.06 + rand() * 0.1,
-    warm: rand() > 0.55,
+    vxJitter: 0.65 + rand() * 0.7,
+    vyJitter: 0.65 + rand() * 0.7,
+    size: 0.9 + rand() * 1.3,
+    phase: rand() * Math.PI * 2,
+    secondary: rand() > 0.62,
   }));
 })();
 
-let cachedBgCanvas: HTMLCanvasElement | null = null;
-let cachedBgW = 0;
-let cachedBgH = 0;
-let lastDustTime2D = performance.now();
+let lastParticleTime2D = performance.now();
 
-/**
- * Lightweight cached 5-layer Dreamy Midnight background (rebuilt only on resize).
- * Layers 1, 2, 3 & 5 live here; Layer 4 (floating dust) drifts independently each frame.
- */
-function getCachedDreamscape2D(pixelW: number, pixelH: number): HTMLCanvasElement {
-  if (cachedBgCanvas && cachedBgW === pixelW && cachedBgH === pixelH) {
-    return cachedBgCanvas;
-  }
-  const c = cachedBgCanvas ?? document.createElement("canvas");
-  c.width = Math.max(1, pixelW);
-  c.height = Math.max(1, pixelH);
-  const g = c.getContext("2d")!;
-  const w = c.width;
-  const h = c.height;
-  const maxDim = Math.max(w, h);
-  const minDim = Math.min(w, h);
-
-  // Layer 1: Midnight Gradient (Nightfall #111522 -> Midnight #191E30 -> Blue Haze #292F47 -> Smoky Violet #45415D blend)
-  const baseGrad = g.createLinearGradient(0, 0, w * 0.18, h);
-  baseGrad.addColorStop(0, "#111522");
-  baseGrad.addColorStop(0.32, "#191E30");
-  baseGrad.addColorStop(0.64, "#292F47");
-  baseGrad.addColorStop(0.84, "#35334F");
-  baseGrad.addColorStop(1, "#151929");
-  g.fillStyle = baseGrad;
-  g.fillRect(0, 0, w, h);
-
-  // Layer 2: Dreamy Ambient Light (ultra-soft Gaussian moonlight pools, zero hard circular edges)
-  const paintAmbient = (cx: number, cy: number, rad: number, rgb: string, peak: number) => {
-    const rg = g.createRadialGradient(cx, cy, 0, cx, cy, rad);
-    rg.addColorStop(0, `rgba(${rgb}, ${peak.toFixed(3)})`);
-    rg.addColorStop(0.28, `rgba(${rgb}, ${(peak * 0.62).toFixed(3)})`);
-    rg.addColorStop(0.6, `rgba(${rgb}, ${(peak * 0.2).toFixed(3)})`);
-    rg.addColorStop(0.84, `rgba(${rgb}, ${(peak * 0.04).toFixed(3)})`);
-    rg.addColorStop(1, `rgba(${rgb}, 0)`);
-    g.fillStyle = rg;
-    g.fillRect(0, 0, w, h);
+function lerpColorStrRgba(a: string, b: string, t: number): string {
+  const parse = (str: string): [number, number, number, number] => {
+    const m = str.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/i);
+    if (!m) return [12, 15, 26, 0.38];
+    return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] !== undefined ? Number(m[4]) : 1];
   };
-  paintAmbient(w * 0.24, h * 0.26, maxDim * 0.56, "113, 132, 154", 0.14);
-  paintAmbient(w * 0.72, h * 0.34, maxDim * 0.54, "137, 129, 159", 0.13);
-  paintAmbient(w * 0.48, h * 0.72, maxDim * 0.64, "69, 65, 93", 0.22);
-  paintAmbient(w * 0.62, h * 0.52, maxDim * 0.45, "137, 129, 159", 0.08);
-
-  // Layer 3: Atmospheric Depth (subtle layered mist veils for a quiet large space, zero dense fog)
-  const veilA = g.createLinearGradient(0, h * 0.12, w, h * 0.86);
-  veilA.addColorStop(0, "rgba(41, 47, 71, 0)");
-  veilA.addColorStop(0.45, "rgba(69, 65, 93, 0.14)");
-  veilA.addColorStop(0.75, "rgba(41, 47, 71, 0.10)");
-  veilA.addColorStop(1, "rgba(17, 21, 34, 0)");
-  g.fillStyle = veilA;
-  g.fillRect(0, 0, w, h);
-
-  // Layer 5: Soft Vignette (gently darkens outer edges while keeping the center clean & legible)
-  const vig = g.createRadialGradient(
-    w * 0.5,
-    h * 0.48,
-    minDim * 0.34,
-    w * 0.5,
-    h * 0.5,
-    maxDim * 0.78
-  );
-  vig.addColorStop(0, "rgba(12, 15, 26, 0)");
-  vig.addColorStop(0.62, "rgba(12, 15, 26, 0.12)");
-  vig.addColorStop(1, "rgba(10, 12, 22, 0.42)");
-  g.fillStyle = vig;
-  g.fillRect(0, 0, w, h);
-
-  cachedBgCanvas = c;
-  cachedBgW = pixelW;
-  cachedBgH = pixelH;
-  return c;
+  const pa = parse(a);
+  const pb = parse(b);
+  const r = Math.round(pa[0] + (pb[0] - pa[0]) * t);
+  const g = Math.round(pa[1] + (pb[1] - pa[1]) * t);
+  const bl = Math.round(pa[2] + (pb[2] - pa[2]) * t);
+  const al = pa[3] + (pb[3] - pa[3]) * t;
+  return `rgba(${r}, ${g}, ${bl}, ${al.toFixed(3)})`;
 }
 
-function drawFloatingDust2D(
+function drawThemeParticles2D(
   ctx: CanvasRenderingContext2D,
   cssWidth: number,
-  cssHeight: number
+  cssHeight: number,
+  themeState: ThemeTransitionState
 ): void {
   const now = performance.now();
-  const dt = Math.min(0.05, Math.max(0, (now - lastDustTime2D) / 1000));
-  lastDustTime2D = now;
+  const dt = Math.min(0.05, Math.max(0, (now - lastParticleTime2D) / 1000));
+  lastParticleTime2D = now;
+
+  const activeTheme: BackgroundThemeConfig =
+    themeState.blend >= 0.5 ? themeState.toTheme : themeState.fromTheme;
+  const spec = activeTheme.particles;
+  const count = Math.min(MAX_PARTICLES_2D, spec.count2d);
+  const transitionScale = themeState.isTransitioning
+    ? themeState.blend < 0.5
+      ? 1 - themeState.blend * 1.4
+      : (themeState.blend - 0.5) * 2
+    : 1;
+  const baseAlpha = spec.opacity2d * Math.max(0.15, transitionScale);
+  const invW = 1 / Math.max(400, cssWidth);
+  const invH = 1 / Math.max(400, cssHeight);
 
   ctx.save();
-  for (let i = 0; i < FLOATING_DUST_2D.length; i++) {
-    const p = FLOATING_DUST_2D[i];
-    p.nx = (p.nx + p.vx * dt + Math.sin(now * 0.00025 + i) * 0.002 * dt + 1) % 1;
-    p.ny = (p.ny + p.vy * dt + 1) % 1;
+  for (let i = 0; i < count; i++) {
+    const p = THEME_PARTICLES_2D[i];
+    const vxBase = spec.velX[0] + (spec.velX[1] - spec.velX[0]) * 0.5;
+    const vyBase = spec.velY[0] + (spec.velY[1] - spec.velY[0]) * 0.5;
+    let vx = vxBase * p.vxJitter;
+    let vy = -vyBase * p.vyJitter;
+
+    if (spec.mode === "bubbles") {
+      vx += Math.sin(now * 0.001 + p.phase) * 3.5;
+    } else if (spec.mode === "fireflies") {
+      vx += Math.sin(now * 0.0008 + p.phase) * 4.2;
+      vy += Math.cos(now * 0.0006 + p.phase * 1.3) * 2.2;
+    } else if (spec.mode === "dust" || spec.mode === "minimal") {
+      vx += Math.sin(now * 0.00045 + p.phase) * 1.8;
+    }
+
+    p.nx = (p.nx + vx * invW * dt + 1) % 1;
+    p.ny = (p.ny + vy * invH * dt + 1) % 1;
     const x = p.nx * cssWidth;
     const y = p.ny * cssHeight;
-    ctx.fillStyle = p.warm
-      ? `rgba(212, 206, 209, ${p.alpha.toFixed(3)})`
-      : `rgba(137, 129, 159, ${p.alpha.toFixed(3)})`;
-    ctx.beginPath();
-    ctx.arc(x, y, p.size, 0, Math.PI * 2);
-    ctx.fill();
+
+    if (spec.mode === "rain") {
+      const len = 14 + p.size * 6;
+      ctx.strokeStyle = `rgba(${spec.primaryRgb}, ${baseAlpha.toFixed(3)})`;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x - len * 0.28, y + len);
+      ctx.stroke();
+    } else {
+      const pulse =
+        spec.mode === "fireflies" ? 0.65 + 0.35 * Math.sin(now * 0.002 + p.phase) : 1;
+      const col = p.secondary ? spec.secondaryRgb : spec.primaryRgb;
+      ctx.fillStyle = `rgba(${col}, ${(baseAlpha * pulse).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(x, y, p.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
   ctx.restore();
 }
 
+function drawThemeVignette2D(
+  ctx: CanvasRenderingContext2D,
+  cssWidth: number,
+  cssHeight: number,
+  themeState: ThemeTransitionState
+): void {
+  const { fromTheme, toTheme, blend, isTransitioning } = themeState;
+  const maxDim = Math.max(cssWidth, cssHeight);
+  const minDim = Math.min(cssWidth, cssHeight);
+  const innerR =
+    fromTheme.vignette.innerRadiusRatio +
+    (toTheme.vignette.innerRadiusRatio - fromTheme.vignette.innerRadiusRatio) * blend;
+  const midRgba = isTransitioning
+    ? lerpColorStrRgba(fromTheme.vignette.midRgba, toTheme.vignette.midRgba, blend)
+    : toTheme.vignette.midRgba;
+  const edgeRgba = isTransitioning
+    ? lerpColorStrRgba(fromTheme.vignette.edgeRgba, toTheme.vignette.edgeRgba, blend)
+    : toTheme.vignette.edgeRgba;
+
+  const vg = ctx.createRadialGradient(
+    cssWidth * 0.5,
+    cssHeight * 0.48,
+    minDim * innerR,
+    cssWidth * 0.5,
+    cssHeight * 0.5,
+    maxDim * 0.78
+  );
+  vg.addColorStop(0, "rgba(0, 0, 0, 0)");
+  vg.addColorStop(0.62, midRgba);
+  vg.addColorStop(1, edgeRgba);
+  ctx.fillStyle = vg;
+  ctx.fillRect(0, 0, cssWidth, cssHeight);
+}
+
 function drawDreamyInstrumentGlow2D(
   ctx: CanvasRenderingContext2D,
-  world: WorldState
+  world: WorldState,
+  spillScale = 1
 ): void {
   ctx.save();
   ctx.globalCompositeOperation = "screen";
 
   const paintSpill = (x: number, y: number, radius: number, rgb: string, alpha: number) => {
+    const scaled = alpha * spillScale;
     const g = ctx.createRadialGradient(x, y, 0, x, y, radius);
-    g.addColorStop(0, `rgba(${rgb}, ${(alpha * 0.24).toFixed(3)})`);
-    g.addColorStop(0.45, `rgba(${rgb}, ${(alpha * 0.1).toFixed(3)})`);
+    g.addColorStop(0, `rgba(${rgb}, ${(scaled * 0.24).toFixed(3)})`);
+    g.addColorStop(0.45, `rgba(${rgb}, ${(scaled * 0.1).toFixed(3)})`);
     g.addColorStop(1, `rgba(${rgb}, 0)`);
     ctx.fillStyle = g;
     ctx.beginPath();
@@ -477,20 +495,34 @@ export function renderWorld(
 ): void {
   const { cssWidth, cssHeight, scale, offsetX, offsetY } = vp;
 
-  // 1. Cached 5-layer Dreamy Midnight background & independent floating dust motes (Layers 1–5)
-  const bgCanvas = getCachedDreamscape2D(ctx.canvas.width, ctx.canvas.height);
+  // 1. Multi-theme 5-layer atmospheric backdrop with smooth crossfade
+  const themeState = backgroundThemeManager.getFrameState();
+  const fromCanvas = backgroundThemeManager.getBackdropCanvas2D(themeState.fromTheme.id);
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.drawImage(bgCanvas, 0, 0);
+  ctx.drawImage(fromCanvas, 0, 0, ctx.canvas.width, ctx.canvas.height);
+  if (themeState.isTransitioning) {
+    const toCanvas = backgroundThemeManager.getBackdropCanvas2D(themeState.toTheme.id);
+    ctx.globalAlpha = themeState.blend;
+    ctx.drawImage(toCanvas, 0, 0, ctx.canvas.width, ctx.canvas.height);
+    ctx.globalAlpha = 1;
+  }
   ctx.restore();
-  drawFloatingDust2D(ctx, cssWidth, cssHeight);
+
+  drawThemeVignette2D(ctx, cssWidth, cssHeight, themeState);
+  drawThemeParticles2D(ctx, cssWidth, cssHeight, themeState);
 
   ctx.save();
   ctx.translate(offsetX, offsetY);
   ctx.scale(scale, scale);
 
-  // 2. Subtle ambient instrument & rail illumination on the nocturnal canvas
-  drawDreamyInstrumentGlow2D(ctx, world);
+  // 2. Subtle ambient instrument & rail illumination
+  const spillScale =
+    themeState.fromTheme.lighting.wallSpillOpacityScale +
+    (themeState.toTheme.lighting.wallSpillOpacityScale -
+      themeState.fromTheme.lighting.wallSpillOpacityScale) *
+      themeState.blend;
+  drawDreamyInstrumentGlow2D(ctx, world, spillScale);
 
   // 3. Optional dashed Hint overlay in Puzzle mode
   if (opts.hintOverlay) {

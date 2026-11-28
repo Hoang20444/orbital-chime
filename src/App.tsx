@@ -6,8 +6,11 @@ import { BarInspectorPill } from "./components/BarInspectorPill.tsx";
 import { DockBar } from "./components/DockBar.tsx";
 import { RailInspectorPill } from "./components/RailInspectorPill.tsx";
 import { SongStudioModal } from "./components/SongStudioModal.tsx";
+import { BackgroundGalleryModal } from "./components/BackgroundGalleryModal.tsx";
 import { TopBar } from "./components/TopBar.tsx";
 import { WinBanner } from "./components/WinBanner.tsx";
+import { backgroundThemeManager } from "./theme/BackgroundThemeManager.ts";
+import { isValidBackgroundThemeId } from "./theme/backgroundThemes.ts";
 import {
   deleteCustomSong,
   loadCustomSongs,
@@ -166,6 +169,17 @@ export const App: React.FC = () => {
     window.location.hash.startsWith("#studio=")
   );
   const [studioDraft, setStudioDraft] = useState<CustomSongDraft | null>(null);
+  const [galleryOpen, setGalleryOpen] = useState(() => {
+    if (window.location.hash.length > 1 && !window.location.hash.startsWith("#s=")) {
+      return new URLSearchParams(window.location.hash.slice(1)).get("gallery") === "1";
+    }
+    return false;
+  });
+  const galleryOpenRef = useRef(galleryOpen);
+  galleryOpenRef.current = galleryOpen;
+  const [activeBgAccentHex, setActiveBgAccentHex] = useState(
+    () => backgroundThemeManager.getEffectiveTheme().accentHex
+  );
   const [isPlaying, setIsPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
   const [activeTool, setActiveTool] = useState<ToolType>("marimba");
@@ -248,6 +262,12 @@ export const App: React.FC = () => {
     return () => {
       u1();
     };
+  }, []);
+
+  useEffect(() => {
+    return backgroundThemeManager.subscribe(() => {
+      setActiveBgAccentHex(backgroundThemeManager.getEffectiveTheme().accentHex);
+    });
   }, []);
 
   // Load Sandbox or Marble Song hash if present on initial mount
@@ -372,6 +392,21 @@ export const App: React.FC = () => {
         setScaleId(base.scaleId);
         setShowTip(false);
         syncUi();
+      }
+    }
+
+    if (window.location.hash.length > 1 && !window.location.hash.startsWith("#s=")) {
+      const params = new URLSearchParams(window.location.hash.slice(1));
+      const bgParam = params.get("bg");
+      if (bgParam && isValidBackgroundThemeId(bgParam)) {
+        backgroundThemeManager.applyTheme(bgParam, true);
+      }
+      const previewBgParam = params.get("previewBg");
+      if (previewBgParam && isValidBackgroundThemeId(previewBgParam)) {
+        backgroundThemeManager.previewTheme(previewBgParam, true);
+      }
+      if (params.get("gallery") === "1") {
+        setGalleryOpen(true);
       }
     }
   }, [syncUi]);
@@ -617,7 +652,7 @@ export const App: React.FC = () => {
   // Keyboard shortcuts: Space, 1-4, Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z, Delete, R, H
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (studioOpenRef.current) return;
+      if (studioOpenRef.current || galleryOpenRef.current) return;
       if (
         e.target instanceof HTMLSelectElement ||
         e.target instanceof HTMLInputElement ||
@@ -1463,6 +1498,18 @@ export const App: React.FC = () => {
         onDeleteCustomSong={(id) => {
           setCustomSongs(deleteCustomSong(id));
         }}
+        galleryOpen={galleryOpen}
+        onOpenGallery={() => {
+          setGalleryOpen((v) => !v);
+        }}
+        activeBgAccentHex={activeBgAccentHex}
+      />
+
+      <BackgroundGalleryModal
+        open={galleryOpen}
+        onClose={() => setGalleryOpen(false)}
+        t={t}
+        locale={locale}
       />
 
       {studioOpen && (

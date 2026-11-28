@@ -63,6 +63,16 @@ export type Strings = {
     a_minor9: string;
     g_dorian: string;
   };
+  themesBtn: string;
+  galleryTitle: string;
+  gallerySubtitle: string;
+  galleryPreviewBadge: string;
+  galleryActiveBadge: string;
+  galleryApply: string;
+  galleryApplied: string;
+  galleryClose: string;
+  galleryLiveHint: string;
+  galleryRestoreHint: string;
 };
 
 export const I18N: Record<Locale, Strings> = {
@@ -130,6 +140,16 @@ export const I18N: Record<Locale, Strings> = {
       a_minor9: "A Min 9",
       g_dorian: "G Dorian",
     },
+    themesBtn: "Background",
+    galleryTitle: "Background Gallery",
+    gallerySubtitle: "Select a dreamscape environment. Changes crossfade live without interrupting play.",
+    galleryPreviewBadge: "Preview",
+    galleryActiveBadge: "Applied",
+    galleryApply: "Apply Background",
+    galleryApplied: "Applied",
+    galleryClose: "Close",
+    galleryLiveHint: "Live preview active on canvas",
+    galleryRestoreHint: "Close without applying to restore your saved environment",
   },
   vi: {
     appName: "Orbital Chime",
@@ -195,5 +215,15 @@ export const I18N: Record<Locale, Strings> = {
       a_minor9: "La Thứ 9",
       g_dorian: "Sol Dorian",
     },
+    themesBtn: "Phông nền",
+    galleryTitle: "Thư viện Phông nền",
+    gallerySubtitle: "Chọn không gian ánh sáng. Nền sẽ chuyển mượt trực tiếp mà không làm gián đoạn nhạc.",
+    galleryPreviewBadge: "Xem trước",
+    galleryActiveBadge: "Đang dùng",
+    galleryApply: "Áp dụng nền này",
+    galleryApplied: "Đã áp dụng",
+    galleryClose: "Đóng",
+    galleryLiveHint: "Đang xem trước trực tiếp trên màn chơi",
+    galleryRestoreHint: "Đóng mà không áp dụng để giữ nguyên nền đã lưu",
   },
 };

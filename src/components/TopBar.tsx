@@ -32,6 +32,9 @@ interface TopBarProps {
   onLoadSongWorld: (world: WorldState, songId: string) => void;
   onOpenStudio: (draft?: CustomSongDraft | null) => void;
   onDeleteCustomSong: (id: string) => void;
+  galleryOpen: boolean;
+  onOpenGallery: () => void;
+  activeBgAccentHex: string;
 }
 
 const SCALE_OPTIONS: ScaleId[] = [
@@ -65,6 +68,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   onLoadSongWorld,
   onOpenStudio,
   onDeleteCustomSong,
+  galleryOpen,
+  onOpenGallery,
+  activeBgAccentHex,
 }) => {
   const [albumOpen, setAlbumOpen] = useState(false);
   const [benchOpen, setBenchOpen] = useState(false);
@@ -587,6 +593,38 @@ export const TopBar: React.FC<TopBarProps> = ({
             }}
           />
           <span>{locale === "vi" ? "Nhịp" : "Beat"}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setBenchOpen(false);
+            setRhythmOpen(false);
+            setSongOpen(false);
+            onOpenGallery();
+          }}
+          className={`hw-btn ${galleryOpen ? "is-selected" : ""}`}
+          style={{
+            padding: "5px 10px",
+            fontSize: 12,
+            fontWeight: 600,
+            display: "flex",
+            alignItems: "center",
+            gap: 6,
+          }}
+          title={t.galleryTitle}
+        >
+          <span
+            style={{
+              width: 8,
+              height: 8,
+              borderRadius: 999,
+              backgroundColor: activeBgAccentHex,
+              border: "1px solid rgba(255,255,255,0.3)",
+              display: "inline-block",
+            }}
+          />
+          <span>{t.themesBtn}</span>
         </button>
 
         <button
