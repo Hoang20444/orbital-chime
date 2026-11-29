@@ -7,6 +7,7 @@ import { DockBar } from "./components/DockBar.tsx";
 import { RailInspectorPill } from "./components/RailInspectorPill.tsx";
 import { SongStudioModal } from "./components/SongStudioModal.tsx";
 import { BackgroundGalleryModal } from "./components/BackgroundGalleryModal.tsx";
+import { InstrumentStyleModal } from "./components/InstrumentStyleModal.tsx";
 import { TopBar } from "./components/TopBar.tsx";
 import { WinBanner } from "./components/WinBanner.tsx";
 import { backgroundThemeManager } from "./theme/BackgroundThemeManager.ts";
@@ -39,6 +40,11 @@ import {
   stepFixed,
 } from "./engine/physics.ts";
 import {
+  getStyledBarTone,
+  instrumentStyleManager,
+  parseStyleSelectionFromHash,
+} from "./theme/instrumentStyles.ts";
+import {
   computeViewport,
   renderWorld,
   screenToWorld,
@@ -68,7 +74,7 @@ import {
   createWorldFromPreset,
 } from "./engine/worldFactory.ts";
 import { I18N, type Locale } from "./i18n.ts";
-import { MATERIALS, STAGE_H, STAGE_W, TOKENS } from "./theme/tokens.ts";
+import { STAGE_H, STAGE_W, TOKENS } from "./theme/tokens.ts";
 
 const COMPLETED_STORAGE_KEY = "orbital_chime_completed_v1";
 
@@ -186,6 +192,20 @@ export const App: React.FC = () => {
   });
   const galleryOpenRef = useRef(galleryOpen);
   galleryOpenRef.current = galleryOpen;
+  const [styleModalOpen, setStyleModalOpen] = useState(() => {
+    if (window.location.hash.length > 1 && !window.location.hash.startsWith("#s=")) {
+      return new URLSearchParams(window.location.hash.slice(1)).get("styleModal") === "1";
+    }
+    return false;
+  });
+  const styleModalOpenRef = useRef(styleModalOpen);
+  styleModalOpenRef.current = styleModalOpen;
+  const [activeStyleAccentHex, setActiveStyleAccentHex] = useState(() =>
+    instrumentStyleManager.getActiveAccentHex()
+  );
+  const [activeBarStyle, setActiveBarStyle] = useState(
+    () => instrumentStyleManager.getActiveSelection().barStyle
+  );
   const [activeBgAccentHex, setActiveBgAccentHex] = useState(
     () => backgroundThemeManager.getEffectiveTheme().accentHex
   );
@@ -302,6 +322,13 @@ export const App: React.FC = () => {
     });
   }, []);
 
+  useEffect(() => {
+    return instrumentStyleManager.subscribe(() => {
+      setActiveStyleAccentHex(instrumentStyleManager.getActiveAccentHex());
+      setActiveBarStyle(instrumentStyleManager.getActiveSelection().barStyle);
+    });
+  }, []);
+
   // Load Sandbox or Marble Song hash if present on initial mount
   useEffect(() => {
     if (window.location.hash.startsWith("#studio=")) {
@@ -338,9 +365,12 @@ export const App: React.FC = () => {
           setIs3d(true);
           setCameraViewMode("perspective");
         }
-        const zParam = Number(params.get("zoom"));
-        const fxParam = Number(params.get("fx"));
-        const fyParam = Number(params.get("fy"));
+        const zRaw = params.get("zoom");
+        const fxRaw = params.get("fx");
+        const fyRaw = params.get("fy");
+        const zParam = zRaw !== null && zRaw !== "" ? Number(zRaw) : NaN;
+        const fxParam = fxRaw !== null && fxRaw !== "" ? Number(fxRaw) : NaN;
+        const fyParam = fyRaw !== null && fyRaw !== "" ? Number(fyRaw) : NaN;
         if (Number.isFinite(zParam) && zParam > 0.3 && zParam <= 3.0) {
           cameraRef.current.zoom = zParam;
           setZoomPct(Math.round(zParam * 100));
@@ -360,7 +390,8 @@ export const App: React.FC = () => {
         setWorldPhysicsEnabled(useWorldFx);
         worldPhysicsEnabledRef.current = useWorldFx;
 
-        const warmupSec = Number(params.get("warmup"));
+        const warmupRaw = params.get("warmup");
+        const warmupSec = warmupRaw !== null && warmupRaw !== "" ? Number(warmupRaw) : NaN;
         if (Number.isFinite(warmupSec) && warmupSec > 0 && warmupSec <= 15) {
           const steps = Math.round(warmupSec / FIXED_DT);
           for (let i = 0; i < steps; i++) {
@@ -412,9 +443,12 @@ export const App: React.FC = () => {
           setIs3d(true);
           setCameraViewMode("perspective");
         }
-        const zParam = Number(params.get("zoom"));
-        const fxParam = Number(params.get("fx"));
-        const fyParam = Number(params.get("fy"));
+        const zRaw = params.get("zoom");
+        const fxRaw = params.get("fx");
+        const fyRaw = params.get("fy");
+        const zParam = zRaw !== null && zRaw !== "" ? Number(zRaw) : NaN;
+        const fxParam = fxRaw !== null && fxRaw !== "" ? Number(fxRaw) : NaN;
+        const fyParam = fyRaw !== null && fyRaw !== "" ? Number(fyRaw) : NaN;
         const hasManualView =
           Boolean(viewParam) || Number.isFinite(zParam) || Number.isFinite(fxParam);
         cameraRef.current = {
@@ -423,7 +457,8 @@ export const App: React.FC = () => {
           focusY: Number.isFinite(fyParam) ? fyParam : 220,
         };
         setZoomPct(Math.round(cameraRef.current.zoom * 100));
-        const warmupSec = Number(params.get("warmup"));
+        const warmupRaw = params.get("warmup");
+        const warmupSec = warmupRaw !== null && warmupRaw !== "" ? Number(warmupRaw) : NaN;
         if (Number.isFinite(warmupSec) && warmupSec > 0 && warmupSec <= 20) {
           const steps = Math.round(warmupSec / FIXED_DT);
           for (let i = 0; i < steps; i++) stepFixed(w, true);
@@ -470,6 +505,23 @@ export const App: React.FC = () => {
       }
       if (params.get("gallery") === "1") {
         setGalleryOpen(true);
+      }
+      if (params.get("styleModal") === "1") {
+        setStyleModalOpen(true);
+      }
+      if (
+        params.has("style") ||
+        params.has("barStyle") ||
+        params.has("ballStyle") ||
+        params.has("trailStyle") ||
+        params.has("impactStyle") ||
+        params.has("hardwareStyle")
+      ) {
+        const parsedStyle = parseStyleSelectionFromHash(
+          window.location.hash,
+          instrumentStyleManager.getApplied()
+        );
+        instrumentStyleManager.applySelection(parsedStyle);
       }
     }
   }, [syncUi]);
@@ -716,7 +768,7 @@ export const App: React.FC = () => {
   // Keyboard shortcuts: Space, 1-4, Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z, Delete, R, H
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (studioOpenRef.current || galleryOpenRef.current) return;
+      if (studioOpenRef.current || galleryOpenRef.current || styleModalOpenRef.current) return;
       if (
         e.target instanceof HTMLSelectElement ||
         e.target instanceof HTMLInputElement ||
@@ -813,10 +865,16 @@ export const App: React.FC = () => {
 
         for (const ev of events) {
           if (ev.type === "bar_hit") {
+            const barTone = getStyledBarTone(
+              ev.barId,
+              ev.material,
+              instrumentStyleManager.getActiveSelection().barStyle
+            );
             const color = ev.silentCue
               ? "rgba(181, 176, 189, 0.45)"
-              : MATERIALS[ev.material].color;
+              : barTone.css;
             if (!ev.silentCue) {
+              renderer3dRef.current?.onBarCollision(ev.barId, ev.x, ev.y, ev.speed);
               const noteName = synthEngine.playBarHit(
                 ev.material,
                 ev.length,
@@ -1587,6 +1645,7 @@ export const App: React.FC = () => {
   return (
     <div
       data-active-world={activeWorldId}
+      data-bar-style={activeBarStyle}
       data-world-fx={worldPhysicsEnabled ? "on" : "off"}
       style={{ position: "relative", width: "100%", height: "100dvh" }}
     >
@@ -1637,14 +1696,28 @@ export const App: React.FC = () => {
         }}
         galleryOpen={galleryOpen}
         onOpenGallery={() => {
+          setStyleModalOpen(false);
           setGalleryOpen((v) => !v);
         }}
         activeBgAccentHex={activeBgAccentHex}
+        styleModalOpen={styleModalOpen}
+        onOpenStyleModal={() => {
+          setGalleryOpen(false);
+          setStyleModalOpen((v) => !v);
+        }}
+        activeStyleAccentHex={activeStyleAccentHex}
       />
 
       <BackgroundGalleryModal
         open={galleryOpen}
         onClose={() => setGalleryOpen(false)}
+        t={t}
+        locale={locale}
+      />
+
+      <InstrumentStyleModal
+        open={styleModalOpen}
+        onClose={() => setStyleModalOpen(false)}
         t={t}
         locale={locale}
       />

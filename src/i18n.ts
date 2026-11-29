@@ -90,6 +90,21 @@ export type Strings = {
     abstract: string;
     celestial: string;
   };
+  styleBtn: string;
+  styleStudioTitle: string;
+  styleStudioSubtitle: string;
+  styleApply: string;
+  styleApplied: string;
+  styleReset: string;
+  styleRestoreHint: string;
+  styleTabs: {
+    collections: string;
+    bars: string;
+    balls: string;
+    trails: string;
+    impacts: string;
+    hardware: string;
+  };
 };
 
 export const I18N: Record<Locale, Strings> = {
@@ -185,6 +200,22 @@ export const I18N: Record<Locale, Strings> = {
       abstract: "Abstract",
       celestial: "Celestial",
     },
+    styleBtn: "Style",
+    styleStudioTitle: "Craft & Instrument Studio",
+    styleStudioSubtitle:
+      "Customize smooth physical craft for bars, bouncing balls, motion trails, collision ripples & stage hardware.",
+    styleApply: "Apply Style",
+    styleApplied: "Applied",
+    styleReset: "Default",
+    styleRestoreHint: "Close without applying to restore your saved style",
+    styleTabs: {
+      collections: "Collections",
+      bars: "Bars",
+      balls: "Balls",
+      trails: "Trails",
+      impacts: "Impacts",
+      hardware: "Hardware",
+    },
   },
   vi: {
     appName: "Orbital Chime",
@@ -277,6 +308,22 @@ export const I18N: Record<Locale, Strings> = {
       architecture: "Kiến trúc",
       abstract: "Trừu tượng",
       celestial: "Thiên văn",
+    },
+    styleBtn: "Kiểu dáng",
+    styleStudioTitle: "Xưởng Kiểu Dáng Nhạc Cụ",
+    styleStudioSubtitle:
+      "Tùy biến chất liệu mượt mà cho thanh nhạc, bóng nảy, vệt chuyển động, hiệu ứng va chạm & phụ kiện sân khấu.",
+    styleApply: "Áp dụng kiểu dáng",
+    styleApplied: "Đã áp dụng",
+    styleReset: "Mặc định",
+    styleRestoreHint: "Đóng mà không áp dụng để giữ nguyên kiểu dáng đã lưu",
+    styleTabs: {
+      collections: "Bộ sưu tập",
+      bars: "Thanh nhạc",
+      balls: "Bóng",
+      trails: "Vệt bay",
+      impacts: "Va chạm",
+      hardware: "Phụ kiện",
     },
   },
 };

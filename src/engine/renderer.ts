@@ -10,6 +10,11 @@ import {
   drawPremiumMarble,
 } from "./materialsRenderer.ts";
 import { barLength, type GhostBranch } from "./physics.ts";
+import {
+  HARDWARE_STYLE_SPECS,
+  getStyledBarTone,
+  instrumentStyleManager,
+} from "../theme/instrumentStyles.ts";
 import { buildRailGeometry, sampleRailPose } from "./railGeometry.ts";
 import type {
   BarPiece,
@@ -99,13 +104,6 @@ export interface RenderOptions {
   followedMarbleId?: number | null;
 }
 
-const WALL_SPILL_RGB: Record<BarPiece["material"], string> = {
-  marimba: "197, 167, 124",
-  brass: "216, 190, 152",
-  ceramic: "137, 129, 159",
-  bass: "113, 132, 154",
-};
-
 function lerpColorStrRgba(a: string, b: string, t: number): string {
   const parse = (str: string): [number, number, number, number] => {
     const m = str.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/i);
@@ -184,7 +182,9 @@ function drawDreamyInstrumentGlow2D(
     const mx = (bar.ax + bar.bx) * 0.5;
     const my = (bar.ay + bar.by) * 0.5;
     const len = Math.hypot(bar.bx - bar.ax, bar.by - bar.ay);
-    paintSpill(mx, my, Math.max(95, len * 1.45), WALL_SPILL_RGB[bar.material], bulb);
+    const activeBarStyle = instrumentStyleManager.getActiveSelection().barStyle;
+    const tone = getStyledBarTone(bar.id, bar.material, activeBarStyle);
+    paintSpill(mx, my, Math.max(95, len * 1.45), tone.rgb, bulb);
   }
 
   for (const bmp of world.bumpers) {
@@ -281,8 +281,12 @@ function drawTransferRail2D(
   ctx.stroke();
   ctx.restore();
 
-  // 2. Refined champagne-bronze bridge ticks beneath rolling path
-  ctx.strokeStyle = "#9C8567";
+  const hw = HARDWARE_STYLE_SPECS[instrumentStyleManager.getActiveSelection().hardwareStyle];
+  const primaryCss = `#${hw.railPrimaryHex.toString(16).padStart(6, "0")}`;
+  const trimCss = `#${hw.railTrimHex.toString(16).padStart(6, "0")}`;
+
+  // 2. Refined bridge ticks beneath rolling path
+  ctx.strokeStyle = trimCss;
   ctx.lineWidth = 3.0;
   for (const br of geom.bridges) {
     ctx.beginPath();
@@ -291,29 +295,29 @@ function drawTransferRail2D(
     ctx.stroke();
   }
 
-  // 3. Sculptural soft graphite-pewter metallic rail body
-  ctx.strokeStyle = isSelected || isHovered ? "#494D68" : "#383C52";
+  // 3. Sculptural smooth metallic/ceramic rail body
+  ctx.strokeStyle = isSelected || isHovered ? trimCss : primaryCss;
   ctx.lineWidth = geom.rodRadius * 2;
   ctx.beginPath();
   ctx.moveTo(pts[0].x, pts[0].y);
   for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
   ctx.stroke();
 
-  // 4. Muted silver brushed metallic sheen along the upper half
-  ctx.strokeStyle = "rgba(212, 206, 209, 0.38)";
+  // 4. Brushed sheen along the upper half
+  ctx.strokeStyle = "rgba(235, 240, 248, 0.36)";
   ctx.lineWidth = 2.0;
   ctx.beginPath();
   ctx.moveTo(pts[0].x, pts[0].y);
   for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
   ctx.stroke();
 
-  // 5. Delicate warm champagne filament on upper crest
+  // 5. Delicate warm crest accent filament
   ctx.strokeStyle =
     glow > 0.04
-      ? `rgba(232, 220, 204, ${(0.55 + glow * 0.35).toFixed(3)})`
+      ? `rgba(244, 232, 212, ${(0.58 + glow * 0.35).toFixed(3)})`
       : isSelected
-        ? "rgba(197, 167, 124, 0.85)"
-        : "rgba(197, 167, 124, 0.42)";
+        ? trimCss
+        : hw.accentCss;
   ctx.lineWidth = 1.1;
   ctx.beginPath();
   ctx.moveTo(
@@ -379,6 +383,7 @@ function drawTransferRail2D(
 function drawPhysicalBar(
   ctx: CanvasRenderingContext2D,
   bar: Pick<BarPiece, "ax" | "ay" | "bx" | "by" | "material" | "locked" | "silent"> & {
+    id?: string;
     flexOffset?: number;
     flexVel?: number;
     hitNx?: number;

@@ -35,6 +35,9 @@ interface TopBarProps {
   galleryOpen: boolean;
   onOpenGallery: () => void;
   activeBgAccentHex: string;
+  styleModalOpen: boolean;
+  onOpenStyleModal: () => void;
+  activeStyleAccentHex: string;
 }
 
 const SCALE_OPTIONS: ScaleId[] = [
@@ -71,6 +74,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   galleryOpen,
   onOpenGallery,
   activeBgAccentHex,
+  styleModalOpen,
+  onOpenStyleModal,
+  activeStyleAccentHex,
 }) => {
   const [albumOpen, setAlbumOpen] = useState(false);
   const [benchOpen, setBenchOpen] = useState(false);
@@ -625,6 +631,38 @@ export const TopBar: React.FC<TopBarProps> = ({
             }}
           />
           <span>{t.themesBtn}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setBenchOpen(false);
+            setRhythmOpen(false);
+            setSongOpen(false);
+            onOpenStyleModal();
+          }}
+          className={`hw-btn ${styleModalOpen ? "is-selected" : ""}`}
+          style={{
+            padding: "5px 10px",
+            fontSize: 12,
+            fontWeight: 600,
+            display: "flex",
+            alignItems: "center",
+            gap: 6,
+          }}
+          title={t.styleStudioTitle}
+        >
+          <span
+            style={{
+              width: 8,
+              height: 8,
+              borderRadius: 999,
+              backgroundColor: activeStyleAccentHex,
+              border: "1px solid rgba(255,255,255,0.34)",
+              display: "inline-block",
+            }}
+          />
+          <span>{t.styleBtn}</span>
         </button>
 
         <button

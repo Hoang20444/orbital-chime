@@ -1,0 +1,843 @@
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { Locale, Strings } from "../i18n.ts";
+import { synthEngine } from "../audio/synthEngine.ts";
+import {
+  drawIridescentPrism,
+  drawOrganicBumper,
+  drawOrganicInstrumentBar,
+  drawPremiumMarble,
+} from "../engine/materialsRenderer.ts";
+import {
+  BALL_STYLE_OPTIONS,
+  BAR_STYLE_OPTIONS,
+  HARDWARE_STYLE_OPTIONS,
+  IMPACT_STYLE_OPTIONS,
+  STYLE_COLLECTIONS,
+  TRAIL_STYLE_OPTIONS,
+  findMatchingCollectionId,
+  instrumentStyleManager,
+  type InstrumentStyleSelection,
+  type StyleOptionMeta,
+} from "../theme/instrumentStyles.ts";
+
+interface InstrumentStyleModalProps {
+  open: boolean;
+  onClose: () => void;
+  t: Strings;
+  locale: Locale;
+}
+
+type StudioTabId = "collections" | "bars" | "balls" | "trails" | "impacts" | "hardware";
+
+const TAB_ORDER: StudioTabId[] = [
+  "collections",
+  "bars",
+  "balls",
+  "trails",
+  "impacts",
+  "hardware",
+];
+
+function selectionsEqual(a: InstrumentStyleSelection, b: InstrumentStyleSelection): boolean {
+  return (
+    a.barStyle === b.barStyle &&
+    a.ballStyle === b.ballStyle &&
+    a.trailStyle === b.trailStyle &&
+    a.impactStyle === b.impactStyle &&
+    a.hardwareStyle === b.hardwareStyle
+  );
+}
+
+export const InstrumentStyleModal: React.FC<InstrumentStyleModalProps> = ({
+  open,
+  onClose,
+  t,
+  locale,
+}) => {
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const [tab, setTab] = useState<StudioTabId>("collections");
+  const [applied, setApplied] = useState<InstrumentStyleSelection>(() =>
+    instrumentStyleManager.getApplied()
+  );
+  const [preview, setPreview] = useState<InstrumentStyleSelection | null>(() =>
+    instrumentStyleManager.getPreview()
+  );
+
+  const activeSelection = preview ?? applied;
+  const activeAccentHex = useMemo(() => {
+    const opt = BAR_STYLE_OPTIONS.find((o) => o.id === activeSelection.barStyle);
+    return opt?.accentHex ?? "#9F7EF2";
+  }, [activeSelection.barStyle]);
+
+  const matchedCollectionId = useMemo(
+    () => findMatchingCollectionId(activeSelection),
+    [activeSelection]
+  );
+
+  const hasUnappliedChanges = useMemo(
+    () => preview !== null && !selectionsEqual(preview, applied),
+    [preview, applied]
+  );
+
+  useEffect(() => {
+    return instrumentStyleManager.subscribe(() => {
+      setApplied(instrumentStyleManager.getApplied());
+      setPreview(instrumentStyleManager.getPreview());
+    });
+  }, []);
+
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (open) {
+      setApplied(instrumentStyleManager.getApplied());
+      setPreview(instrumentStyleManager.getPreview());
+      if (!dialog.open) {
+        dialog.showModal();
+      }
+    } else if (dialog.open) {
+      dialog.close("sync");
+    }
+  }, [open]);
+
+  // Animated miniature instrument workbench preview inside the modal
+  useEffect(() => {
+    if (!open) return;
+    const canvas = previewCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    let rafId = 0;
+    const startMs = performance.now();
+
+    const drawFrame = (now: number) => {
+      const w = canvas.width;
+      const h = canvas.height;
+      const elapsed = (now - startMs) * 0.001;
+      const cycle = elapsed % 2.1;
+      const u = cycle / 2.1; // 0..1 bounce arc
+
+      // Dark studio architectural backdrop
+      const bg = ctx.createLinearGradient(0, 0, 0, h);
+      bg.addColorStop(0, "#0F1424");
+      bg.addColorStop(0.55, "#141A2E");
+      bg.addColorStop(1, "#0C101D");
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+
+      // Subtle architectural softbox reflection band
+      const soft = ctx.createRadialGradient(w * 0.5, 16, 12, w * 0.5, 58, w * 0.45);
+      soft.addColorStop(0, "rgba(220, 232, 255, 0.11)");
+      soft.addColorStop(1, "rgba(18, 22, 38, 0)");
+      ctx.fillStyle = soft;
+      ctx.fillRect(0, 0, w, h);
+
+      // Impact happens at u = 0.5 on center bar
+      const impactAge = u >= 0.5 ? (u - 0.5) * 2.1 : 99;
+      const hitGlow = impactAge < 0.72 ? Math.max(0, 1 - impactAge / 0.72) : 0;
+      const flexAmt =
+        impactAge < 0.55
+          ? Math.sin(impactAge * 26) * Math.exp(-impactAge * 6.5) * 4.5
+          : 0;
+
+      // Companion stage hardware on left & right (bumper + optical prism)
+      drawOrganicBumper(
+        ctx,
+        {
+          id: "prev_bmp",
+          x: 78,
+          y: 78,
+          radius: 17,
+          pulse: hitGlow * 0.45,
+        },
+        false,
+        false,
+        activeSelection
+      );
+      drawIridescentPrism(
+        ctx,
+        {
+          id: "prev_spl",
+          x: w - 82,
+          y: 76,
+          radius: 16,
+          pulse: hitGlow * 0.45,
+        },
+        false,
+        false,
+        activeSelection
+      );
+
+      // Two flanking secondary music bars showing multi-tone diversity
+      drawOrganicInstrumentBar(
+        ctx,
+        {
+          id: "prev_bar_2",
+          ax: 118,
+          ay: 102,
+          bx: 186,
+          by: 112,
+          material: "brass",
+          glow: 0,
+        },
+        6.2,
+        false,
+        false,
+        activeSelection
+      );
+      drawOrganicInstrumentBar(
+        ctx,
+        {
+          id: "prev_bar_3",
+          ax: w - 186,
+          ay: 112,
+          bx: w - 118,
+          by: 102,
+          material: "ceramic",
+          glow: 0,
+        },
+        6.2,
+        false,
+        false,
+        activeSelection
+      );
+
+      // Hero center curved music bar struck by the bouncing ball
+      drawOrganicInstrumentBar(
+        ctx,
+        {
+          id: "prev_bar_1",
+          ax: w * 0.5 - 88,
+          ay: 94,
+          bx: w * 0.5 + 88,
+          by: 94,
+          material: "marimba",
+          glow: hitGlow,
+          flexOffset: flexAmt,
+          hitNx: 0,
+          hitNy: 1,
+        },
+        7.4,
+        false,
+        false,
+        activeSelection
+      );
+
+      // Parabolic bounce trajectory & trailing points
+      const sampleBallPos = (s: number) => {
+        const clamped = ((s % 1) + 1) % 1;
+        const x = w * 0.27 + clamped * (w * 0.46);
+        const leg = clamped < 0.5 ? clamped * 2 : (clamped - 0.5) * 2;
+        const y =
+          clamped < 0.5
+            ? 24 + leg * leg * 56
+            : 80 - (1 - Math.pow(1 - leg, 2)) * 54;
+        return { x, y };
+      };
+
+      const curPos = sampleBallPos(u);
+      const trail: Array<{ x: number; y: number }> = [];
+      for (let i = 14; i >= 1; i--) {
+        const sampleU = u - i * 0.015;
+        if (sampleU >= 0.02) {
+          trail.push(sampleBallPos(sampleU));
+        }
+      }
+
+      drawPremiumMarble(
+        ctx,
+        {
+          id: 1,
+          x: curPos.x,
+          y: curPos.y,
+          prevX: curPos.x,
+          prevY: curPos.y,
+          vx: 100,
+          vy: 0,
+          radius: 10.5,
+          age: elapsed,
+          trail,
+          cooldowns: {},
+          splitHistory: {},
+          squash: hitGlow * 0.75,
+          squashAngle: 0,
+        },
+        curPos.x,
+        curPos.y,
+        false,
+        1,
+        "pearl",
+        false,
+        activeSelection
+      );
+
+      rafId = requestAnimationFrame(drawFrame);
+    };
+
+    rafId = requestAnimationFrame(drawFrame);
+    return () => cancelAnimationFrame(rafId);
+  }, [open, activeSelection]);
+
+  const handlePreviewPatch = (patch: Partial<InstrumentStyleSelection>) => {
+    synthEngine.unlock();
+    synthEngine.playUiTick();
+    instrumentStyleManager.previewSelection(patch);
+  };
+
+  const handleSelectCollection = (sel: InstrumentStyleSelection) => {
+    synthEngine.unlock();
+    synthEngine.playUiTick();
+    instrumentStyleManager.previewSelection(sel);
+  };
+
+  const handleReset = () => {
+    synthEngine.unlock();
+    synthEngine.playUiTick();
+    instrumentStyleManager.resetToDefault();
+  };
+
+  const handleApply = () => {
+    synthEngine.unlock();
+    synthEngine.playUiTick();
+    instrumentStyleManager.applySelection(activeSelection);
+    if (dialogRef.current?.open) {
+      dialogRef.current.close("apply");
+    } else {
+      onClose();
+    }
+  };
+
+  const handleDismiss = () => {
+    synthEngine.unlock();
+    synthEngine.playUiTick();
+    instrumentStyleManager.cancelPreview();
+    if (dialogRef.current?.open) {
+      dialogRef.current.close("cancel");
+    } else {
+      onClose();
+    }
+  };
+
+  const handleDialogClose = () => {
+    const dialog = dialogRef.current;
+    const reason = dialog?.returnValue ?? "";
+    if (dialog) dialog.returnValue = "";
+    if (reason !== "apply" && reason !== "sync") {
+      instrumentStyleManager.cancelPreview();
+    }
+    if (reason !== "sync") {
+      onClose();
+    }
+  };
+
+  const handleBackdropClick = (event: React.MouseEvent<HTMLDialogElement>) => {
+    if ("closedBy" in HTMLDialogElement.prototype) return;
+    const dialog = dialogRef.current;
+    if (!dialog || event.target !== dialog) return;
+    const rect = dialog.getBoundingClientRect();
+    const isInDialog =
+      rect.top <= event.clientY &&
+      event.clientY <= rect.top + rect.height &&
+      rect.left <= event.clientX &&
+      event.clientX <= rect.left + rect.width;
+    if (!isInDialog) {
+      dialog.close("dismiss");
+    }
+  };
+
+  const renderOptionCards = <TId extends string>(
+    options: readonly StyleOptionMeta<TId>[],
+    selectedId: TId,
+    appliedId: TId,
+    onSelect: (id: TId) => void
+  ) => (
+    <div
+      style={{
+        display: "grid",
+        gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+        gap: 10,
+      }}
+    >
+      {options.map((opt) => {
+        const isSelected = opt.id === selectedId;
+        const isApplied = opt.id === appliedId;
+        const title = locale === "vi" ? opt.nameVi : opt.nameEn;
+        const desc = locale === "vi" ? opt.descVi : opt.descEn;
+        return (
+          <button
+            key={opt.id}
+            type="button"
+            aria-pressed={isSelected}
+            onClick={() => onSelect(opt.id)}
+            style={{
+              textAlign: "left",
+              padding: "11px 12px",
+              borderRadius: 11,
+              cursor: "pointer",
+              background: isSelected
+                ? "rgba(42, 49, 74, 0.94)"
+                : "rgba(23, 28, 46, 0.72)",
+              border: isSelected
+                ? `1.5px solid ${opt.accentHex}`
+                : "1px solid rgba(181, 176, 189, 0.14)",
+              boxShadow: isSelected
+                ? `0 0 0 1px ${opt.accentHex}38, 0 8px 18px rgba(8, 10, 18, 0.44)`
+                : "none",
+              display: "flex",
+              flexDirection: "column",
+              gap: 6,
+              transition: "border-color 0.16s ease, background 0.16s ease",
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 8,
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                {opt.swatches.map((hex, i) => (
+                  <span
+                    key={`${opt.id}-sw-${i}`}
+                    style={{
+                      width: 13,
+                      height: 13,
+                      borderRadius: 999,
+                      background: `radial-gradient(circle at 32% 30%, #ffffff88, ${hex} 62%)`,
+                      border: "1px solid rgba(255,255,255,0.26)",
+                      display: "inline-block",
+                    }}
+                  />
+                ))}
+              </div>
+              <span
+                style={{
+                  fontSize: 10.5,
+                  fontWeight: 600,
+                  color: isSelected ? opt.accentHex : isApplied ? "#B8C4D8" : "transparent",
+                }}
+              >
+                {isSelected
+                  ? isApplied
+                    ? `✓ ${t.galleryActiveBadge}`
+                    : `● ${t.galleryPreviewBadge}`
+                  : isApplied
+                    ? `✓ ${t.galleryActiveBadge}`
+                    : "·"}
+              </span>
+            </div>
+
+            <div style={{ fontSize: 13, fontWeight: 600, color: "#F2EEF6" }}>
+              {title}
+            </div>
+            <div style={{ fontSize: 11, lineHeight: 1.4, color: "#A49EB8" }}>
+              {desc}
+            </div>
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  const activeSummaryLabel = useMemo(() => {
+    const barMeta = BAR_STYLE_OPTIONS.find((o) => o.id === activeSelection.barStyle);
+    const ballMeta = BALL_STYLE_OPTIONS.find((o) => o.id === activeSelection.ballStyle);
+    const trailMeta = TRAIL_STYLE_OPTIONS.find((o) => o.id === activeSelection.trailStyle);
+    const barName = barMeta ? (locale === "vi" ? barMeta.nameVi : barMeta.nameEn) : "";
+    const ballName = ballMeta ? (locale === "vi" ? ballMeta.nameVi : ballMeta.nameEn) : "";
+    const trailName = trailMeta ? (locale === "vi" ? trailMeta.nameVi : trailMeta.nameEn) : "";
+    return `${barName} · ${ballName} · ${trailName}`;
+  }, [activeSelection, locale]);
+
+  return (
+    <dialog
+      ref={dialogRef}
+      closedby="any"
+      className="bg-gallery-dialog"
+      aria-labelledby="style-studio-title"
+      onClose={handleDialogClose}
+      onClick={handleBackdropClick}
+    >
+      <div className="bg-gallery-shell">
+        {/* Header */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "flex-start",
+            justifyContent: "space-between",
+            gap: 12,
+            padding: "14px 18px 10px",
+            borderBottom: "1px solid rgba(181, 176, 189, 0.12)",
+          }}
+        >
+          <div style={{ minWidth: 0 }}>
+            <h1
+              id="style-studio-title"
+              style={{
+                margin: 0,
+                fontSize: 16,
+                fontWeight: 600,
+                letterSpacing: "0.01em",
+                color: "#EAE6EE",
+              }}
+            >
+              {t.styleStudioTitle}
+            </h1>
+            <p
+              style={{
+                margin: "3px 0 0",
+                fontSize: 11.5,
+                lineHeight: 1.4,
+                color: "#9A93B0",
+              }}
+            >
+              {t.styleStudioSubtitle}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleDismiss}
+            aria-label={t.galleryClose}
+            className="hw-btn"
+            style={{
+              width: 30,
+              height: 30,
+              padding: 0,
+              display: "grid",
+              placeItems: "center",
+              fontSize: 14,
+              flexShrink: 0,
+            }}
+          >
+            ✕
+          </button>
+        </div>
+
+        {/* Category Tabs */}
+        <div
+          role="tablist"
+          aria-label={t.styleStudioTitle}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 6,
+            padding: "9px 18px",
+            borderBottom: "1px solid rgba(181, 176, 189, 0.1)",
+            overflowX: "auto",
+            flexShrink: 0,
+          }}
+        >
+          {TAB_ORDER.map((tabId) => {
+            const active = tab === tabId;
+            return (
+              <button
+                key={tabId}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => {
+                  synthEngine.unlock();
+                  synthEngine.playUiTick();
+                  setTab(tabId);
+                }}
+                style={{
+                  borderRadius: 8,
+                  padding: "5px 10px",
+                  fontSize: 11.5,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                  background: active
+                    ? "rgba(212, 206, 209, 0.15)"
+                    : "rgba(22, 27, 44, 0.55)",
+                  border: active
+                    ? `1px solid ${activeAccentHex}AA`
+                    : "1px solid rgba(181, 176, 189, 0.14)",
+                  color: active ? "#F4F0F8" : "#9A93B0",
+                }}
+              >
+                {t.styleTabs[tabId]}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Body */}
+        <div
+          style={{
+            flex: 1,
+            minHeight: 0,
+            overflowY: "auto",
+            padding: "12px 18px",
+            display: "flex",
+            flexDirection: "column",
+            gap: 12,
+          }}
+        >
+          {/* Live Animated Workbench Hero Banner */}
+          <div
+            style={{
+              borderRadius: 12,
+              overflow: "hidden",
+              border: "1px solid rgba(181, 176, 189, 0.2)",
+              background: "#0F1424",
+              flexShrink: 0,
+            }}
+          >
+            <div style={{ position: "relative", height: 138 }}>
+              <canvas
+                ref={previewCanvasRef}
+                width={520}
+                height={138}
+                style={{
+                  width: "100%",
+                  height: "100%",
+                  display: "block",
+                }}
+              />
+              <div
+                style={{
+                  position: "absolute",
+                  left: 12,
+                  right: 12,
+                  bottom: 8,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 8,
+                  pointerEvents: "none",
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: 11,
+                    fontWeight: 600,
+                    color: "#DCE4F4",
+                    textShadow: "0 1px 4px rgba(0,0,0,0.8)",
+                  }}
+                >
+                  {activeSummaryLabel}
+                </span>
+                <span
+                  style={{
+                    fontSize: 10.5,
+                    fontWeight: 600,
+                    color: activeAccentHex,
+                    textShadow: "0 1px 4px rgba(0,0,0,0.8)",
+                  }}
+                >
+                  {hasUnappliedChanges ? t.galleryPreviewBadge : t.galleryActiveBadge}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Active Tab Options */}
+          {tab === "collections" && (
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                gap: 10,
+              }}
+            >
+              {STYLE_COLLECTIONS.map((col) => {
+                const isSelected = matchedCollectionId === col.id;
+                const isApplied = findMatchingCollectionId(applied) === col.id;
+                const accent = col.accentHex;
+                const title = locale === "vi" ? col.nameVi : col.nameEn;
+                const desc = locale === "vi" ? col.descVi : col.descEn;
+                return (
+                  <button
+                    key={col.id}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => handleSelectCollection(col.selection)}
+                    style={{
+                      textAlign: "left",
+                      padding: "12px 13px",
+                      borderRadius: 11,
+                      cursor: "pointer",
+                      background: isSelected
+                        ? "rgba(42, 49, 74, 0.94)"
+                        : "rgba(23, 28, 46, 0.72)",
+                      border: isSelected
+                        ? `1.5px solid ${accent}`
+                        : "1px solid rgba(181, 176, 189, 0.14)",
+                      boxShadow: isSelected
+                        ? `0 0 0 1px ${accent}38, 0 8px 18px rgba(8, 10, 18, 0.44)`
+                        : "none",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 7,
+                      transition: "border-color 0.16s ease, background 0.16s ease",
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 8,
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                        {col.swatches.map((hex, i) => (
+                          <span
+                            key={`${col.id}-sw-${i}`}
+                            style={{
+                              width: 14,
+                              height: 14,
+                              borderRadius: 999,
+                              background: `radial-gradient(circle at 32% 30%, #ffffff88, ${hex} 62%)`,
+                              border: "1px solid rgba(255,255,255,0.28)",
+                              display: "inline-block",
+                            }}
+                          />
+                        ))}
+                      </div>
+                      <span
+                        style={{
+                          fontSize: 10.5,
+                          fontWeight: 600,
+                          color: isSelected
+                            ? accent
+                            : isApplied
+                              ? "#B8C4D8"
+                              : "transparent",
+                        }}
+                      >
+                        {isSelected
+                          ? isApplied
+                            ? `✓ ${t.galleryActiveBadge}`
+                            : `● ${t.galleryPreviewBadge}`
+                          : isApplied
+                            ? `✓ ${t.galleryActiveBadge}`
+                            : "·"}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 13.5, fontWeight: 600, color: "#F2EEF6" }}>
+                      {title}
+                    </div>
+                    <div style={{ fontSize: 11, lineHeight: 1.4, color: "#A49EB8" }}>
+                      {desc}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {tab === "bars" &&
+            renderOptionCards(
+              BAR_STYLE_OPTIONS,
+              activeSelection.barStyle,
+              applied.barStyle,
+              (id) => handlePreviewPatch({ barStyle: id })
+            )}
+
+          {tab === "balls" &&
+            renderOptionCards(
+              BALL_STYLE_OPTIONS,
+              activeSelection.ballStyle,
+              applied.ballStyle,
+              (id) => handlePreviewPatch({ ballStyle: id })
+            )}
+
+          {tab === "trails" &&
+            renderOptionCards(
+              TRAIL_STYLE_OPTIONS,
+              activeSelection.trailStyle,
+              applied.trailStyle,
+              (id) => handlePreviewPatch({ trailStyle: id })
+            )}
+
+          {tab === "impacts" &&
+            renderOptionCards(
+              IMPACT_STYLE_OPTIONS,
+              activeSelection.impactStyle,
+              applied.impactStyle,
+              (id) => handlePreviewPatch({ impactStyle: id })
+            )}
+
+          {tab === "hardware" &&
+            renderOptionCards(
+              HARDWARE_STYLE_OPTIONS,
+              activeSelection.hardwareStyle,
+              applied.hardwareStyle,
+              (id) => handlePreviewPatch({ hardwareStyle: id })
+            )}
+        </div>
+
+        {/* Footer */}
+        <div
+          style={{
+            padding: "11px 18px 13px",
+            borderTop: "1px solid rgba(181, 176, 189, 0.12)",
+            background: "rgba(16, 19, 32, 0.78)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 11,
+              color: hasUnappliedChanges ? "#E4C08A" : "#8899AE",
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+            }}
+          >
+            <span
+              style={{
+                width: 6,
+                height: 6,
+                borderRadius: 999,
+                backgroundColor: hasUnappliedChanges ? "#E4C08A" : "#71849A",
+                flexShrink: 0,
+              }}
+            />
+            <span>
+              {hasUnappliedChanges ? t.styleRestoreHint : t.galleryLiveHint}
+            </span>
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+            <button
+              type="button"
+              onClick={handleReset}
+              className="hw-btn"
+              style={{ padding: "7px 11px", fontSize: 12, fontWeight: 500 }}
+            >
+              {t.styleReset}
+            </button>
+            <button
+              type="button"
+              onClick={handleDismiss}
+              className="hw-btn"
+              style={{ padding: "7px 14px", fontSize: 12.5, fontWeight: 500 }}
+            >
+              {t.galleryClose}
+            </button>
+            <button
+              type="button"
+              onClick={handleApply}
+              className={`hw-btn ${hasUnappliedChanges ? "is-accent" : ""}`}
+              style={{ padding: "7px 16px", fontSize: 12.5, fontWeight: 600 }}
+            >
+              {hasUnappliedChanges ? t.styleApply : t.styleApplied}
+            </button>
+          </div>
+        </div>
+      </div>
+    </dialog>
+  );
+};
