@@ -76,8 +76,13 @@ export type Strings = {
   galleryQualityLabel: string;
   galleryQualityHigh: string;
   galleryQualityLite: string;
+  galleryInteractiveBadge: string;
+  galleryMechanicEnv: string;
+  galleryMechanicMusic: string;
+  galleryMechanicPhysics: string;
   galleryCategories: {
     all: string;
+    signature: string;
     nature: string;
     fantasy: string;
     retro: string;
@@ -154,7 +159,8 @@ export const I18N: Record<Locale, Strings> = {
     },
     themesBtn: "Worlds",
     galleryTitle: "World Exhibition",
-    gallerySubtitle: "Enter 16 distinct miniature musical universes with live crossfade preview.",
+    gallerySubtitle:
+      "Explore 22 musical universes — including 6 signature interactive worlds with unique physics & sound.",
     galleryPreviewBadge: "Preview",
     galleryActiveBadge: "Applied",
     galleryApply: "Apply World",
@@ -165,8 +171,13 @@ export const I18N: Record<Locale, Strings> = {
     galleryQualityLabel: "Quality",
     galleryQualityHigh: "High",
     galleryQualityLite: "Lite (Weak PC)",
+    galleryInteractiveBadge: "Interactive",
+    galleryMechanicEnv: "Environment",
+    galleryMechanicMusic: "Musical Voice",
+    galleryMechanicPhysics: "Physics FX",
     galleryCategories: {
-      all: "All (16)",
+      all: "All (22)",
+      signature: "Signature (6)",
       nature: "Nature",
       fantasy: "Fantasy",
       retro: "Retro",
@@ -240,8 +251,9 @@ export const I18N: Record<Locale, Strings> = {
       g_dorian: "Sol Dorian",
     },
     themesBtn: "Thế giới",
-    galleryTitle: "Triển lãm 16 Thế giới",
-    gallerySubtitle: "Khám phá 16 thế giới âm nhạc riêng biệt và xem trước mượt mà trực tiếp.",
+    galleryTitle: "Triển lãm 22 Thế giới",
+    gallerySubtitle:
+      "Khám phá 22 thế giới âm nhạc — gồm 6 thế giới tương tác độc bản với vật lý & âm sắc riêng.",
     galleryPreviewBadge: "Xem trước",
     galleryActiveBadge: "Đang dùng",
     galleryApply: "Áp dụng thế giới",
@@ -252,8 +264,13 @@ export const I18N: Record<Locale, Strings> = {
     galleryQualityLabel: "Đồ họa",
     galleryQualityHigh: "Cao",
     galleryQualityLite: "Nhẹ (Máy yếu)",
+    galleryInteractiveBadge: "Tương tác",
+    galleryMechanicEnv: "Môi trường",
+    galleryMechanicMusic: "Âm sắc riêng",
+    galleryMechanicPhysics: "Vật lý FX",
     galleryCategories: {
-      all: "Tất cả (16)",
+      all: "Tất cả (22)",
+      signature: "Độc bản (6)",
       nature: "Thiên nhiên",
       fantasy: "Kỳ ảo",
       retro: "Hoài cổ",

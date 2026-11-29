@@ -9,6 +9,7 @@ import type {
   WorldCategory,
 } from "../theme/backgroundThemes.ts";
 import { drawWorldAnimated2D } from "../theme/worlds/worldPainters2d.ts";
+import { getWorldMechanic } from "../theme/worldMechanics.ts";
 
 interface BackgroundGalleryModalProps {
   open: boolean;
@@ -17,10 +18,11 @@ interface BackgroundGalleryModalProps {
   locale: Locale;
 }
 
-type CategoryFilter = "all" | WorldCategory;
+type CategoryFilter = "all" | "signature" | WorldCategory;
 
 const CATEGORY_ORDER: CategoryFilter[] = [
   "all",
+  "signature",
   "nature",
   "fantasy",
   "retro",
@@ -60,8 +62,14 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
     () =>
       category === "all"
         ? themes
-        : themes.filter((item) => item.category === category),
+        : category === "signature"
+          ? themes.filter((item) => item.isSignature)
+          : themes.filter((item) => item.category === category),
     [themes, category]
+  );
+  const selectedMechanic = useMemo(
+    () => getWorldMechanic(selectedTheme.id),
+    [selectedTheme.id]
   );
 
   useEffect(() => {
@@ -361,7 +369,7 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                   position: "absolute",
                   inset: 0,
                   background:
-                    "linear-gradient(180deg, rgba(14,17,28,0.12) 0%, rgba(14,17,28,0.06) 44%, rgba(14,17,28,0.88) 100%)",
+                    "linear-gradient(180deg, rgba(14,17,28,0.12) 0%, rgba(14,17,28,0.16) 40%, rgba(14,17,28,0.94) 100%)",
                   pointerEvents: "none",
                 }}
               />
@@ -478,6 +486,73 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                 </p>
               </div>
             </div>
+
+            {/* Unique World Mechanics Summary Row */}
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+                gap: 8,
+                padding: "8px 12px",
+                borderTop: "1px solid rgba(181, 176, 189, 0.12)",
+                background: "rgba(18, 22, 38, 0.92)",
+              }}
+            >
+              <div>
+                <div
+                  style={{
+                    fontSize: 9.5,
+                    textTransform: "uppercase",
+                    letterSpacing: "0.06em",
+                    color: selectedTheme.accentHex,
+                    fontWeight: 700,
+                  }}
+                >
+                  {t.galleryMechanicEnv}
+                </div>
+                <div style={{ fontSize: 10.5, color: "#D7D2E0", marginTop: 2, lineHeight: 1.3 }}>
+                  {locale === "vi"
+                    ? selectedMechanic.envInteractionVi
+                    : selectedMechanic.envInteractionEn}
+                </div>
+              </div>
+              <div>
+                <div
+                  style={{
+                    fontSize: 9.5,
+                    textTransform: "uppercase",
+                    letterSpacing: "0.06em",
+                    color: selectedTheme.accentHex,
+                    fontWeight: 700,
+                  }}
+                >
+                  {t.galleryMechanicMusic}
+                </div>
+                <div style={{ fontSize: 10.5, color: "#D7D2E0", marginTop: 2, lineHeight: 1.3 }}>
+                  {locale === "vi"
+                    ? selectedMechanic.musicalIdentityVi
+                    : selectedMechanic.musicalIdentityEn}
+                </div>
+              </div>
+              <div>
+                <div
+                  style={{
+                    fontSize: 9.5,
+                    textTransform: "uppercase",
+                    letterSpacing: "0.06em",
+                    color: selectedTheme.accentHex,
+                    fontWeight: 700,
+                  }}
+                >
+                  {t.galleryMechanicPhysics}
+                </div>
+                <div style={{ fontSize: 10.5, color: "#D7D2E0", marginTop: 2, lineHeight: 1.3 }}>
+                  {locale === "vi"
+                    ? selectedMechanic.physicsSummaryVi
+                    : selectedMechanic.physicsSummaryEn}
+                </div>
+              </div>
+            </div>
           </div>
 
           {/* Curated World Cards Grid */}
@@ -544,7 +619,7 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                     >
                       {theme.number} · {catLabel}
                     </span>
-                    {isApplied && (
+                    {isApplied ? (
                       <span
                         style={{
                           position: "absolute",
@@ -561,7 +636,24 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                       >
                         ✓ {t.galleryActiveBadge}
                       </span>
-                    )}
+                    ) : theme.isSignature ? (
+                      <span
+                        style={{
+                          position: "absolute",
+                          top: 6,
+                          right: 6,
+                          padding: "2px 6px",
+                          borderRadius: 6,
+                          background: "rgba(15, 18, 30, 0.82)",
+                          border: `1px solid ${theme.accentHex}88`,
+                          fontSize: 9,
+                          fontWeight: 700,
+                          color: theme.accentHex,
+                        }}
+                      >
+                        ✦ {t.galleryInteractiveBadge}
+                      </span>
+                    ) : null}
                   </div>
                   <div style={{ padding: "8px 10px 9px" }}>
                     <div

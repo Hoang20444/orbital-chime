@@ -1,4 +1,6 @@
 import type { MaterialType, ScaleId } from "../engine/types.ts";
+import type { BackgroundThemeId } from "../theme/backgroundThemes.ts";
+import { planWorldMusicalAccents } from "../theme/worldMechanics.ts";
 import { InstrumentManager, type AudioStats } from "./InstrumentManager.ts";
 import type { DrumId, MelodicInstrumentId } from "./instruments/types.ts";
 import { lengthToNote, midiToFreq, midiToName } from "./scales.ts";
@@ -90,6 +92,46 @@ class SynthEngineFacade {
       pan,
     });
     return note.noteName;
+  }
+
+  public playWorldAccents(
+    worldId: BackgroundThemeId,
+    material: MaterialType,
+    length: number,
+    scaleId: ScaleId,
+    worldX: number,
+    speed: number,
+    hitSerial: number,
+    when?: number,
+    fixedMidi?: number
+  ): number {
+    const baseFreq =
+      fixedMidi !== undefined
+        ? midiToFreq(fixedMidi)
+        : lengthToNote(length, scaleId, material).freq;
+    const velocity = Math.max(0.24, Math.min(1, speed / 480));
+    const accents = planWorldMusicalAccents(
+      worldId,
+      material,
+      baseFreq,
+      velocity,
+      scaleId,
+      hitSerial
+    );
+    if (accents.length === 0) return baseFreq;
+
+    const basePan = this.manager.worldXToPan(worldX);
+    const baseWhen = when ?? this.manager.getCurrentTime();
+    for (const acc of accents) {
+      this.manager.playWorldVoice(acc.voice, {
+        freq: acc.freq,
+        velocity: acc.velocity,
+        duration: acc.duration,
+        when: baseWhen + acc.delaySec,
+        pan: Math.max(-0.85, Math.min(0.85, basePan + acc.panOffset)),
+      });
+    }
+    return baseFreq;
   }
 
   public playBumperHit(worldX: number, speed: number, when?: number): void {

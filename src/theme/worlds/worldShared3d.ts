@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { getBackgroundTheme, type BackgroundThemeId, type GraphicsQuality } from "../backgroundThemes.ts";
+import type { WorldReactiveState } from "../worldMechanics.ts";
 import { createBackdropQuadShader } from "./worldShaders3d.ts";
 
 export interface WorldDiorama3D {
@@ -7,7 +8,14 @@ export interface WorldDiorama3D {
   group: THREE.Group;
   backdropMaterial: THREE.ShaderMaterial;
   setOpacity: (alpha: number) => void;
-  update: (dt: number, clock: number, fx: number, fyThree: number, audioEnergy: number) => void;
+  update: (
+    dt: number,
+    clock: number,
+    fx: number,
+    fyThree: number,
+    audioEnergy: number,
+    reactive?: WorldReactiveState
+  ) => void;
   dispose: () => void;
 }
 

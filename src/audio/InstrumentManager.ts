@@ -8,12 +8,21 @@ import { triggerAcousticBar } from "./instruments/acousticBars.ts";
 import { triggerDrumHit } from "./instruments/drums.ts";
 import { triggerAcousticPiano, triggerMusicBox } from "./instruments/piano.ts";
 import { triggerSubBass, triggerSynthLead } from "./instruments/synthVoices.ts";
+import {
+  triggerClockworkBell,
+  triggerKaleidoFM,
+  triggerKotoPluck,
+  triggerOrbitalPad,
+  triggerToyMallet,
+  triggerWindChime,
+} from "./instruments/worldVoices.ts";
 import type {
   DrumId,
   DrumTriggerOptions,
   MelodicInstrumentId,
   NoteTriggerOptions,
 } from "./instruments/types.ts";
+import type { WorldVoiceId } from "../theme/worldMechanics.ts";
 import { SampleManager } from "./SampleManager.ts";
 import { midiToFreq, SCALES } from "./scales.ts";
 import { TrackMixer, type TrackId } from "./TrackMixer.ts";
@@ -215,6 +224,66 @@ export class InstrumentManager {
       triggerSynthLead(ctx, dest, this.voiceManager, opts);
     } else if (instrument === "subBass") {
       triggerSubBass(ctx, dest, this.voiceManager, opts);
+    }
+  }
+
+  public playWorldVoice(voice: WorldVoiceId, opts: NoteTriggerOptions): void {
+    const ctx = this.contextManager.getContext();
+    if (!ctx || !this.mixer || !this.noiseBuffer || this.muted) return;
+
+    switch (voice) {
+      case "kotoPluck":
+        triggerKotoPluck(
+          ctx,
+          this.mixer.getTrackInput("marimba"),
+          this.voiceManager,
+          this.noiseBuffer,
+          opts
+        );
+        return;
+      case "windChime":
+        triggerWindChime(
+          ctx,
+          this.mixer.getTrackInput("ceramic"),
+          this.voiceManager,
+          opts
+        );
+        return;
+      case "clockworkBell":
+        triggerClockworkBell(
+          ctx,
+          this.mixer.getTrackInput("brass"),
+          this.voiceManager,
+          this.noiseBuffer,
+          opts
+        );
+        return;
+      case "kaleidoFM":
+        triggerKaleidoFM(
+          ctx,
+          this.mixer.getTrackInput("synthLead"),
+          this.voiceManager,
+          opts
+        );
+        return;
+      case "orbitalPad":
+        triggerOrbitalPad(
+          ctx,
+          this.mixer.getTrackInput("synthLead"),
+          this.voiceManager,
+          opts
+        );
+        return;
+      case "toyMallet":
+        triggerToyMallet(
+          ctx,
+          this.mixer.getTrackInput("musicBox"),
+          this.voiceManager,
+          opts
+        );
+        return;
+      default:
+        this.playNote(voice, opts);
     }
   }
 

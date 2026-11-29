@@ -9,6 +9,7 @@ import {
   type WorldDiorama3D,
 } from "./worldShared3d.ts";
 import { buildExtraDioramaForWorld } from "./worldDioramas3dExtra.ts";
+import { buildDiverseDioramaForWorld } from "./worldDioramasDiverse3d.ts";
 
 export type { WorldDiorama3D } from "./worldShared3d.ts";
 
@@ -657,5 +658,7 @@ export function buildDioramaForWorld(
   if (id === "sakura_sanctuary") return createSakuraSanctuary(quality);
   if (id === "vinyl_memories") return createVinylMemories(quality);
   if (id === "abyssal_bloom") return createAbyssalBloom(quality);
+  const diverse = buildDiverseDioramaForWorld(id, quality);
+  if (diverse) return diverse;
   return buildExtraDioramaForWorld(id, quality);
 }

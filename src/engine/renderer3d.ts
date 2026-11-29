@@ -13,6 +13,7 @@ import {
   buildDioramaForWorld,
   type WorldDiorama3D,
 } from "../theme/worlds/worldDioramas3d.ts";
+import type { WorldReactiveState } from "../theme/worldMechanics.ts";
 import { FONTS, MATERIALS, STAGE_H } from "../theme/tokens.ts";
 import {
   buildRailGeometry,
@@ -251,7 +252,25 @@ function hashPhase(id: string): number {
 /*  Renderer                                                           */
 /* ------------------------------------------------------------------ */
 
+function detectSoftwareWebGL(): boolean {
+  try {
+    const probe = document.createElement("canvas");
+    probe.width = 1;
+    probe.height = 1;
+    const gl = probe.getContext("webgl2") || probe.getContext("webgl");
+    if (!gl) return false;
+    const dbg = gl.getExtension("WEBGL_debug_renderer_info");
+    const rendererStr = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : "";
+    const isSw = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(rendererStr);
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return isSw;
+  } catch {
+    return false;
+  }
+}
+
 export class OrbitalRenderer3D {
+  public readonly isSoftwareGl: boolean;
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
@@ -319,17 +338,20 @@ export class OrbitalRenderer3D {
   private tmpColorB = new THREE.Color();
 
   constructor(canvas: HTMLCanvasElement) {
+    this.isSoftwareGl = detectSoftwareWebGL();
     this.activeQuality = this.currentThemeState.quality;
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: true,
+      antialias: !this.isSoftwareGl,
       alpha: false,
       powerPreference: "high-performance",
     });
     this.renderer.setPixelRatio(
-      this.activeQuality === "low" ? 1 : Math.min(window.devicePixelRatio || 1, 2)
+      this.isSoftwareGl || this.activeQuality === "low"
+        ? 1
+        : Math.min(window.devicePixelRatio || 1, 2)
     );
-    this.renderer.shadowMap.enabled = this.activeQuality === "high";
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.activeQuality === "high";
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.98;
@@ -536,6 +558,56 @@ export class OrbitalRenderer3D {
 
   public getActiveWorldId() {
     return this.activeDiorama.id;
+  }
+
+  /**
+   * Paces the animation loop cleanly on software WebGL (SwiftShader/llvmpipe)
+   * using a WebGL2 fenceSync so the compositor never starves under heavy scenes.
+   */
+  public afterDraw(cb: () => void): () => void {
+    let cancelled = false;
+    let timerId: number | null = null;
+    let rafId = 0;
+
+    if (!this.isSoftwareGl) {
+      rafId = requestAnimationFrame(() => {
+        if (!cancelled) cb();
+      });
+      return () => {
+        cancelled = true;
+        cancelAnimationFrame(rafId);
+      };
+    }
+
+    const gl = this.renderer.getContext();
+    if (typeof WebGL2RenderingContext !== "undefined" && gl instanceof WebGL2RenderingContext) {
+      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      gl.flush();
+      const poll = () => {
+        if (cancelled) {
+          if (sync) gl.deleteSync(sync);
+          return;
+        }
+        if (!sync || gl.clientWaitSync(sync, 0, 0) !== gl.TIMEOUT_EXPIRED) {
+          if (sync) gl.deleteSync(sync);
+          timerId = window.setTimeout(() => {
+            if (!cancelled) cb();
+          }, 80);
+        } else {
+          timerId = window.setTimeout(poll, 16);
+        }
+      };
+      poll();
+    } else {
+      timerId = window.setTimeout(() => {
+        if (!cancelled) cb();
+      }, 80);
+    }
+
+    return () => {
+      cancelled = true;
+      if (timerId !== null) window.clearTimeout(timerId);
+    };
   }
 
   private makeWallWashMesh(colorHex: number): THREE.Mesh {
@@ -1279,7 +1351,8 @@ export class OrbitalRenderer3D {
     state: ThemeTransitionState,
     dt: number,
     fx: number,
-    fyThree: number
+    fyThree: number,
+    reactive?: WorldReactiveState
   ): void {
     const { fromTheme, toTheme, blend, isTransitioning, quality } = state;
 
@@ -1299,9 +1372,11 @@ export class OrbitalRenderer3D {
       }
       this.activeQuality = quality;
       this.renderer.setPixelRatio(
-        quality === "low" ? 1 : Math.min(window.devicePixelRatio || 1, 2)
+        this.isSoftwareGl || quality === "low"
+          ? 1
+          : Math.min(window.devicePixelRatio || 1, 2)
       );
-      this.renderer.shadowMap.enabled = quality === "high";
+      this.renderer.shadowMap.enabled = !this.isSoftwareGl && quality === "high";
       this.activeDiorama = buildDioramaForWorld(toTheme.id, quality);
       this.worldContainer.add(this.activeDiorama.group);
     }
@@ -1315,7 +1390,7 @@ export class OrbitalRenderer3D {
       this.skyPlaneTo.visible = true;
       this.outgoingDiorama.setOpacity(1 - blend);
       this.activeDiorama.setOpacity(blend);
-      this.outgoingDiorama.update(dt, this.clock, fx, fyThree, this.audioEnergy);
+      this.outgoingDiorama.update(dt, this.clock, fx, fyThree, this.audioEnergy, reactive);
     } else {
       if (this.outgoingDiorama) {
         this.worldContainer.remove(this.outgoingDiorama.group);
@@ -1327,7 +1402,7 @@ export class OrbitalRenderer3D {
       this.skyPlaneTo.visible = false;
       this.activeDiorama.setOpacity(1);
     }
-    this.activeDiorama.update(dt, this.clock, fx, fyThree, this.audioEnergy);
+    this.activeDiorama.update(dt, this.clock, fx, fyThree, this.audioEnergy, reactive);
 
     // 3. Smoothly interpolate 3D lighting rig, exposure, and marble readability
     const fl = fromTheme.lighting;
@@ -1623,7 +1698,8 @@ export class OrbitalRenderer3D {
     world: WorldState,
     cameraState: CameraState,
     alpha: number,
-    selectedId: string | null
+    selectedId: string | null,
+    reactive?: WorldReactiveState
   ): void {
     const now = performance.now();
     const dt = Math.min(0.05, Math.max(0, (now - this.lastTime) / 1000));
@@ -1642,7 +1718,8 @@ export class OrbitalRenderer3D {
       this.currentThemeState,
       dt,
       cameraState.focusX,
-      -cameraState.focusY
+      -cameraState.focusY,
+      reactive
     );
     this.syncRails(world.rails ?? [], selectedId);
     this.syncBars(world.bars, selectedId);

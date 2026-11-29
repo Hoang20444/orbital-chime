@@ -1,4 +1,6 @@
+import type { BackgroundThemeId } from "../theme/backgroundThemes.ts";
 import { MATERIALS, STAGE_H, STAGE_W } from "../theme/tokens.ts";
+import { computeWorldFieldForce, getWorldMechanic } from "../theme/worldMechanics.ts";
 import {
   buildRailGeometry,
   computeDualRailSupportHeight,
@@ -13,6 +15,12 @@ import type {
   Vec2,
   WorldState,
 } from "./types.ts";
+
+export interface StepFixedOptions {
+  worldId?: BackgroundThemeId;
+  worldPhysicsEnabled?: boolean;
+  worldPulseEnergy?: number;
+}
 
 export const FIXED_DT = 1 / 120;
 export const GRAVITY = 460;
@@ -181,7 +189,11 @@ export function resolveMarbleOnDualRail(
   return { onRail, t: finalProj.t, hitPoint };
 }
 
-export function stepFixed(world: WorldState, isPlaying: boolean): PhysicsEvent[] {
+export function stepFixed(
+  world: WorldState,
+  isPlaying: boolean,
+  options?: StepFixedOptions
+): PhysicsEvent[] {
   const events: PhysicsEvent[] = [];
 
   // Visual spring oscillation & bulb illumination decay update smoothly every fixed tick
@@ -301,11 +313,38 @@ export function stepFixed(world: WorldState, isPlaying: boolean): PhysicsEvent[]
     }
   }
 
-  const g = world.gravity ?? GRAVITY;
+  const worldFxActive = Boolean(options?.worldPhysicsEnabled && options?.worldId);
+  const worldMechanic =
+    worldFxActive && options?.worldId ? getWorldMechanic(options.worldId) : null;
+  const g = (world.gravity ?? GRAVITY) * (worldMechanic?.gravityScale ?? 1);
+  const restScale = worldMechanic?.restitutionScale ?? 1;
+  const dragScale = worldMechanic?.dragScale ?? 1;
+  const pulseEnergy = options?.worldPulseEnergy ?? 0;
+
   for (let step = 0; step < SUB_STEPS; step++) {
     for (let mi = world.marbles.length - 1; mi >= 0; mi--) {
       const m = world.marbles[mi];
       m.vy += g * subDt;
+      let bounceBoost = 0;
+      if (worldFxActive && options?.worldId) {
+        const ff = computeWorldFieldForce(
+          options.worldId,
+          m.x,
+          m.y,
+          m.vx,
+          m.vy,
+          world.beatClock,
+          pulseEnergy,
+          true
+        );
+        m.vx += ff.ax * subDt;
+        m.vy += ff.ay * subDt;
+        bounceBoost = ff.bounceBoost;
+      }
+      if (dragScale !== 1) {
+        m.vx *= dragScale;
+        m.vy *= dragScale;
+      }
       clampSpeed(m);
       m.x += m.vx * subDt;
       m.y += m.vy * subDt;
@@ -317,7 +356,11 @@ export function stepFixed(world: WorldState, isPlaying: boolean): PhysicsEvent[]
           continue;
         }
         const spec = MATERIALS[bar.material];
-        const restitution = bar.customRestitution ?? spec.restitution;
+        const baseRest = bar.customRestitution ?? spec.restitution;
+        const restitution =
+          bar.customRestitution !== undefined
+            ? baseRest
+            : Math.min(1.18, baseRest * restScale);
         const minDist = m.radius + spec.thickness * 0.5;
         const { cx, cy } = closestPointOnSegment(m.x, m.y, bar.ax, bar.ay, bar.bx, bar.by);
         const dx = m.x - cx;
@@ -350,6 +393,10 @@ export function stepFixed(world: WorldState, isPlaying: boolean): PhysicsEvent[]
             const impactSpeed = -vn;
             m.vx -= (1 + restitution) * vn * nx;
             m.vy -= (1 + restitution) * vn * ny;
+            if (bounceBoost > 0 && impactSpeed > 32) {
+              m.vx += nx * bounceBoost;
+              m.vy += ny * bounceBoost;
+            }
             // Subtle tangental damping for natural feel
             m.vx *= 0.996;
             m.vy *= 0.996;
@@ -626,9 +673,15 @@ export interface GhostBranch {
 
 export function simulateGhostPath(
   world: WorldState,
-  steps = 185
+  steps = 185,
+  options?: StepFixedOptions
 ): GhostBranch[] {
   const branches: GhostBranch[] = [];
+  const worldFxActive = Boolean(options?.worldPhysicsEnabled && options?.worldId);
+  const worldMechanic =
+    worldFxActive && options?.worldId ? getWorldMechanic(options.worldId) : null;
+  const gGhost = (world.gravity ?? GRAVITY) * (worldMechanic?.gravityScale ?? 1);
+  const restScale = worldMechanic?.restitutionScale ?? 1;
 
   for (const em of world.emitters) {
     type SimOrb = {
@@ -663,7 +716,23 @@ export function simulateGhostPath(
       iterations++;
       const orb = queue.shift()!;
       for (let t = 0; t < steps; t++) {
-        orb.vy += (world.gravity ?? GRAVITY) * FIXED_DT;
+        orb.vy += gGhost * FIXED_DT;
+        let bounceBoost = 0;
+        if (worldFxActive && options?.worldId) {
+          const ff = computeWorldFieldForce(
+            options.worldId,
+            orb.x,
+            orb.y,
+            orb.vx,
+            orb.vy,
+            t * FIXED_DT * (world.bpm / 60),
+            0,
+            true
+          );
+          orb.vx += ff.ax * FIXED_DT;
+          orb.vy += ff.ay * FIXED_DT;
+          bounceBoost = ff.bounceBoost;
+        }
         const sp = Math.hypot(orb.vx, orb.vy);
         if (sp > MAX_SPEED) {
           orb.vx *= MAX_SPEED / sp;
@@ -674,6 +743,10 @@ export function simulateGhostPath(
 
         for (const bar of world.bars) {
           const spec = MATERIALS[bar.material];
+          const rest =
+            bar.customRestitution !== undefined
+              ? bar.customRestitution
+              : Math.min(1.18, spec.restitution * restScale);
           const minDist = MARBLE_RADIUS + spec.thickness * 0.5;
           const { cx, cy } = closestPointOnSegment(
             orb.x,
@@ -694,8 +767,12 @@ export function simulateGhostPath(
             orb.y += ny * (minDist - d);
             const vn = orb.vx * nx + orb.vy * ny;
             if (vn < 0) {
-              orb.vx -= (1 + spec.restitution) * vn * nx;
-              orb.vy -= (1 + spec.restitution) * vn * ny;
+              orb.vx -= (1 + rest) * vn * nx;
+              orb.vy -= (1 + rest) * vn * ny;
+              if (bounceBoost > 0 && -vn > 32) {
+                orb.vx += nx * bounceBoost;
+                orb.vy += ny * bounceBoost;
+              }
               orb.bounces++;
               orb.points.push({ x: orb.x, y: orb.y });
             }

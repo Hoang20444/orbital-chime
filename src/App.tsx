@@ -10,7 +10,16 @@ import { BackgroundGalleryModal } from "./components/BackgroundGalleryModal.tsx"
 import { TopBar } from "./components/TopBar.tsx";
 import { WinBanner } from "./components/WinBanner.tsx";
 import { backgroundThemeManager } from "./theme/BackgroundThemeManager.ts";
-import { isValidBackgroundThemeId } from "./theme/backgroundThemes.ts";
+import {
+  isValidBackgroundThemeId,
+  type BackgroundThemeId,
+} from "./theme/backgroundThemes.ts";
+import {
+  createWorldReactiveState,
+  decayWorldReactiveState,
+  getWorldMechanic,
+  recordWorldReactiveHit,
+} from "./theme/worldMechanics.ts";
 import {
   deleteCustomSong,
   loadCustomSongs,
@@ -180,6 +189,27 @@ export const App: React.FC = () => {
   const [activeBgAccentHex, setActiveBgAccentHex] = useState(
     () => backgroundThemeManager.getEffectiveTheme().accentHex
   );
+  const [activeWorldId, setActiveWorldId] = useState<BackgroundThemeId>(
+    () => backgroundThemeManager.getEffectiveTheme().id
+  );
+  const activeWorldIdRef = useRef<BackgroundThemeId>(activeWorldId);
+  activeWorldIdRef.current = activeWorldId;
+  const [worldPhysicsEnabled, setWorldPhysicsEnabled] = useState<boolean>(() => {
+    if (window.location.hash.length > 1 && !window.location.hash.startsWith("#s=")) {
+      const wf = new URLSearchParams(window.location.hash.slice(1)).get("worldfx");
+      if (wf === "1") return true;
+      if (wf === "0") return false;
+    }
+    return (
+      window.location.hash.startsWith("#s=") ||
+      window.location.hash.startsWith("#song=") ||
+      window.location.hash.startsWith("#preset=") ||
+      window.location.hash.startsWith("#studio=")
+    );
+  });
+  const worldPhysicsEnabledRef = useRef(worldPhysicsEnabled);
+  worldPhysicsEnabledRef.current = worldPhysicsEnabled;
+  const worldReactiveRef = useRef(createWorldReactiveState());
   const [isPlaying, setIsPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
   const [activeTool, setActiveTool] = useState<ToolType>("marimba");
@@ -266,7 +296,9 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     return backgroundThemeManager.subscribe(() => {
-      setActiveBgAccentHex(backgroundThemeManager.getEffectiveTheme().accentHex);
+      const eff = backgroundThemeManager.getEffectiveTheme();
+      setActiveBgAccentHex(eff.accentHex);
+      setActiveWorldId(eff.id);
     });
   }, []);
 
@@ -315,10 +347,41 @@ export const App: React.FC = () => {
         }
         if (Number.isFinite(fxParam)) cameraRef.current.focusX = fxParam;
         if (Number.isFinite(fyParam)) cameraRef.current.focusY = fyParam;
+        const bgParamEarly = params.get("bg");
+        const resolvedBgId: BackgroundThemeId =
+          bgParamEarly && isValidBackgroundThemeId(bgParamEarly)
+            ? bgParamEarly
+            : activeWorldIdRef.current;
+        if (bgParamEarly && isValidBackgroundThemeId(bgParamEarly)) {
+          backgroundThemeManager.applyTheme(bgParamEarly, true);
+        }
+        const wfParam = params.get("worldfx");
+        const useWorldFx = wfParam === "0" ? false : true;
+        setWorldPhysicsEnabled(useWorldFx);
+        worldPhysicsEnabledRef.current = useWorldFx;
+
         const warmupSec = Number(params.get("warmup"));
         if (Number.isFinite(warmupSec) && warmupSec > 0 && warmupSec <= 15) {
           const steps = Math.round(warmupSec / FIXED_DT);
-          for (let i = 0; i < steps; i++) stepFixed(w, true);
+          for (let i = 0; i < steps; i++) {
+            const evs = stepFixed(w, true, {
+              worldId: resolvedBgId,
+              worldPhysicsEnabled: useWorldFx,
+              worldPulseEnergy: worldReactiveRef.current.energy,
+            });
+            decayWorldReactiveState(worldReactiveRef.current, FIXED_DT);
+            for (const ev of evs) {
+              if (ev.type === "bar_hit" && !ev.silentCue) {
+                recordWorldReactiveHit(
+                  worldReactiveRef.current,
+                  ev.x,
+                  ev.y,
+                  Math.max(0, Math.min(1, 1 - (ev.length - 48) / 260)),
+                  Math.min(1, ev.speed / 440)
+                );
+              }
+            }
+          }
         }
         setIsPlaying(true);
         setFollowBall(false);
@@ -521,6 +584,7 @@ export const App: React.FC = () => {
       synthEngine.unlock();
       synthEngine.playUiTick();
       setMode(nextMode);
+      setWorldPhysicsEnabled(nextMode === "sandbox");
       if (nextMode === "puzzle") {
         loadPuzzleLevel(levelIndexRef.current);
       } else {
@@ -716,21 +780,32 @@ export const App: React.FC = () => {
 
   // Main 120Hz Physics + HiDPI Render Loop
   useEffect(() => {
-    let rafId = 0;
+    let cancelNextFrame: (() => void) | null = null;
+    let disposed = false;
     let lastTime = performance.now();
     let accumulator = 0;
 
     const frameLoop = (now: number) => {
+      if (disposed) return;
       const rawDt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
       lastTime = now;
       accumulator += rawDt * simSpeedRef.current;
 
       const world = worldRef.current;
+      const reactive = worldReactiveRef.current;
+      const currentWorldId = activeWorldIdRef.current;
+      const useWorldFx = worldPhysicsEnabledRef.current;
+      decayWorldReactiveState(reactive, rawDt);
+
       const baseAudioTime = synthEngine.getCurrentTime();
       let tickStep = 0;
 
       while (accumulator >= FIXED_DT) {
-        const events = stepFixed(world, isPlayingRef.current);
+        const events = stepFixed(world, isPlayingRef.current, {
+          worldId: currentWorldId,
+          worldPhysicsEnabled: useWorldFx,
+          worldPulseEnergy: reactive.energy,
+        });
         const eventWhen =
           baseAudioTime > 0 ? baseAudioTime + tickStep * FIXED_DT : undefined;
         tickStep++;
@@ -756,6 +831,27 @@ export const App: React.FC = () => {
                   noteLabel: ev.noteLabel,
                 }
               );
+              const pitch01 = Math.max(0, Math.min(1, 1 - (ev.length - 48) / 260));
+              recordWorldReactiveHit(
+                reactive,
+                ev.x,
+                ev.y,
+                pitch01,
+                Math.min(1, ev.speed / 440)
+              );
+              if (!ev.drumOverride) {
+                synthEngine.playWorldAccents(
+                  currentWorldId,
+                  ev.material,
+                  ev.length,
+                  world.scaleId,
+                  ev.x,
+                  ev.speed,
+                  reactive.hitSerial,
+                  eventWhen,
+                  ev.fixedMidi
+                );
+              }
               world.popups.push({
                 x: ev.x,
                 y: ev.y - 12,
@@ -777,6 +873,13 @@ export const App: React.FC = () => {
           } else if (ev.type === "bumper_hit") {
             if (!ev.silentCue) {
               synthEngine.playBumperHit(ev.x, ev.speed, eventWhen);
+              recordWorldReactiveHit(
+                reactive,
+                ev.x,
+                ev.y,
+                0.72,
+                Math.min(1, ev.speed / 420)
+              );
             }
             world.ripples.push({
               x: ev.x,
@@ -789,6 +892,7 @@ export const App: React.FC = () => {
             });
           } else if (ev.type === "splitter_hit") {
             synthEngine.playSplitterChime(ev.x, eventWhen);
+            recordWorldReactiveHit(reactive, ev.x, ev.y, 0.85, 0.68);
             world.ripples.push({
               x: ev.x,
               y: ev.y,
@@ -815,6 +919,7 @@ export const App: React.FC = () => {
               world.scaleId,
               eventWhen
             );
+            recordWorldReactiveHit(reactive, ev.x, ev.y, 0.9, 0.82);
             world.ripples.push({
               x: ev.x,
               y: ev.y,
@@ -917,14 +1022,25 @@ export const App: React.FC = () => {
         const showGhost =
           !isPlayingRef.current || drag.kind !== "none" || selectedIdRef.current !== null;
         let ghostBranches: ReturnType<typeof simulateGhostPath> = [];
+        const ghostOpts = {
+          worldId: currentWorldId,
+          worldPhysicsEnabled: useWorldFx,
+        };
         if (showGhost) {
           if (draftBar && barLength(draftBar) >= 48) {
             world.bars.push({ id: "__draft__", ...draftBar });
-            ghostBranches = simulateGhostPath(world, 175);
+            ghostBranches = simulateGhostPath(world, 175, ghostOpts);
             world.bars.pop();
           } else {
-            ghostBranches = simulateGhostPath(world, 175);
+            ghostBranches = simulateGhostPath(world, 175, ghostOpts);
           }
+        }
+
+        // Update lead marble position for reactive dioramas
+        reactive.marbleCount = world.marbles.length;
+        if (world.marbles.length > 0) {
+          reactive.leadMarbleX = world.marbles[0].x;
+          reactive.leadMarbleY = world.marbles[0].y;
         }
 
         const hintOverlay =
@@ -959,7 +1075,7 @@ export const App: React.FC = () => {
           if (r3d) {
             r3d.setCameraViewMode(cameraViewModeRef.current);
             r3d.resize(rect.width, rect.height);
-            r3d.render(world, cam, interpAlpha, selectedIdRef.current);
+            r3d.render(world, cam, interpAlpha, selectedIdRef.current, reactive);
             const ctx = canvas.getContext("2d");
             if (ctx) {
               ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -975,11 +1091,25 @@ export const App: React.FC = () => {
         }
       }
 
-      rafId = requestAnimationFrame(frameLoop);
+      const activeR3d = is3dRef.current ? renderer3dRef.current : null;
+      if (activeR3d && activeR3d.isSoftwareGl) {
+        cancelNextFrame = activeR3d.afterDraw(() => frameLoop(performance.now()));
+      } else {
+        const rafId = requestAnimationFrame(frameLoop);
+        cancelNextFrame = () => cancelAnimationFrame(rafId);
+      }
     };
 
-    rafId = requestAnimationFrame(frameLoop);
-    return () => cancelAnimationFrame(rafId);
+    const initialRaf = requestAnimationFrame(frameLoop);
+    cancelNextFrame = () => cancelAnimationFrame(initialRaf);
+    return () => {
+      disposed = true;
+      cancelNextFrame?.();
+      if (renderer3dRef.current) {
+        renderer3dRef.current.dispose();
+        renderer3dRef.current = null;
+      }
+    };
   }, []);
 
   // Hit-testing in logical stage coordinates
@@ -1451,8 +1581,15 @@ export const App: React.FC = () => {
     setZoomPct(Math.round(nextZoom * 100));
   };
 
+  const activeMechanic = getWorldMechanic(activeWorldId);
+  const activeWorldTheme = backgroundThemeManager.getEffectiveTheme();
+
   return (
-    <div style={{ position: "relative", width: "100%", height: "100dvh" }}>
+    <div
+      data-active-world={activeWorldId}
+      data-world-fx={worldPhysicsEnabled ? "on" : "off"}
+      style={{ position: "relative", width: "100%", height: "100dvh" }}
+    >
       <TopBar
         t={t}
         locale={locale}
@@ -1619,6 +1756,84 @@ export const App: React.FC = () => {
           cursor: "crosshair",
         }}
       />
+
+      {/* Signature World Mechanic HUD Pill (bottom-left above DockBar, zero TopBar overlap) */}
+      {activeMechanic.isSignature && (
+        <div
+          style={{
+            position: "fixed",
+            bottom: 84,
+            left: 16,
+            zIndex: 18,
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            padding: "5px 10px",
+            backgroundColor: "rgba(18, 22, 38, 0.9)",
+            border: `1px solid ${activeMechanic.pulseColorHex}77`,
+            borderRadius: 12,
+            boxShadow: "0 8px 24px rgba(10, 12, 22, 0.45)",
+          }}
+        >
+          <span
+            style={{
+              width: 8,
+              height: 8,
+              borderRadius: 999,
+              backgroundColor: activeMechanic.pulseColorHex,
+              boxShadow: `0 0 8px ${activeMechanic.pulseColorHex}`,
+              flexShrink: 0,
+            }}
+          />
+          <div style={{ display: "flex", flexDirection: "column", lineHeight: 1.15 }}>
+            <span
+              style={{
+                fontSize: 11,
+                fontWeight: 700,
+                color: "#F0ECF6",
+                letterSpacing: "0.01em",
+              }}
+            >
+              {locale === "vi" ? activeWorldTheme.nameVi : activeWorldTheme.nameEn}
+            </span>
+            <span
+              style={{
+                fontSize: 9.5,
+                fontWeight: 600,
+                color: activeMechanic.pulseColorHex,
+              }}
+            >
+              {locale === "vi" ? activeMechanic.badgeVi : activeMechanic.badgeEn}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              synthEngine.unlock();
+              synthEngine.playUiTick();
+              setWorldPhysicsEnabled((v) => !v);
+            }}
+            className={`hw-btn ${worldPhysicsEnabled ? "is-selected" : ""}`}
+            style={{
+              padding: "3px 8px",
+              fontSize: 10.5,
+              fontFamily: "var(--font-mono), monospace",
+              fontWeight: 700,
+              color: worldPhysicsEnabled ? activeMechanic.pulseColorHex : "#9A93B0",
+              borderColor: worldPhysicsEnabled
+                ? `${activeMechanic.pulseColorHex}88`
+                : undefined,
+            }}
+            title={
+              locale === "vi"
+                ? activeMechanic.physicsSummaryVi
+                : activeMechanic.physicsSummaryEn
+            }
+          >
+            {locale === "vi" ? "Vật lý" : "FX"}: {worldPhysicsEnabled ? "ON" : "OFF"}
+          </button>
+        </div>
+      )}
 
       {/* Camera HUD: Follow Ball & Mouse-Wheel Zoom */}
       <div

@@ -597,6 +597,273 @@ export function paintWorldBackdrop2D(
       g.fillRect(w * 0.88, isThumb ? h * 0.14 : h * 0.19, sealSize, sealSize);
       break;
     }
+
+    case "neon_afterglow": {
+      // Striped retro synthwave sun + perspective neon horizon grid + cyberpunk skyline silhouettes
+      const horizonY = h * 0.67;
+      const sunX = w * 0.5;
+      const sunY = horizonY - h * 0.13;
+      const sunR = Math.min(w, h) * 0.19;
+      const sunGrad = g.createLinearGradient(sunX, sunY - sunR, sunX, sunY + sunR);
+      sunGrad.addColorStop(0, "#FFD45A");
+      sunGrad.addColorStop(0.55, "#FF4A98");
+      sunGrad.addColorStop(1, "#A81E78");
+      g.fillStyle = sunGrad;
+      g.beginPath();
+      g.arc(sunX, sunY, sunR, 0, Math.PI * 2);
+      g.fill();
+
+      // Outrun sun cut lines
+      g.fillStyle = "#2A0F49";
+      for (let i = 0; i < 5; i++) {
+        const sy = sunY + sunR * (0.1 + i * 0.17);
+        g.fillRect(sunX - sunR, sy, sunR * 2, Math.max(1.5, sunR * 0.045 * (1 + i * 0.35)));
+      }
+
+      // Perspective cyber grid floor
+      g.fillStyle = "#0F0820";
+      g.fillRect(0, horizonY, w, h - horizonY);
+      g.strokeStyle = "rgba(46, 240, 255, 0.38)";
+      g.lineWidth = isThumb ? 1 : 1.4;
+      for (let i = -8; i <= 8; i++) {
+        g.beginPath();
+        g.moveTo(w * 0.5 + i * w * 0.04, horizonY);
+        g.lineTo(w * 0.5 + i * w * 0.22, h);
+        g.stroke();
+      }
+      g.strokeStyle = "rgba(255, 62, 174, 0.38)";
+      for (let k = 1; k <= 6; k++) {
+        const py = horizonY + Math.pow(k / 6, 1.8) * (h - horizonY);
+        g.beginPath();
+        g.moveTo(0, py);
+        g.lineTo(w, py);
+        g.stroke();
+      }
+
+      // Left & right cyberpunk skyline towers
+      const towers: Array<[number, number, number, string]> = [
+        [0.02, 0.09, 0.44, "#2EF0FF"],
+        [0.11, 0.07, 0.52, "#FF3CAC"],
+        [0.18, 0.06, 0.34, "#2EF0FF"],
+        [0.76, 0.06, 0.35, "#FF3CAC"],
+        [0.82, 0.08, 0.54, "#2EF0FF"],
+        [0.9, 0.09, 0.45, "#FF3CAC"],
+      ];
+      for (const [nx, nw, nh, trim] of towers) {
+        const bx = w * nx;
+        const bw = w * nw;
+        const bh = h * nh;
+        const by = horizonY - bh;
+        g.fillStyle = "#120A24";
+        g.fillRect(bx, by, bw, bh);
+        g.fillStyle = trim;
+        g.fillRect(bx, by, bw, isThumb ? 2 : 3);
+      }
+      break;
+    }
+
+    case "clockwork_garden": {
+      // Antique astrolabe dial centered + interlocking brass gears along sides
+      const drawGear2D = (cx: number, cy: number, r: number, teeth: number, fill: string) => {
+        g.save();
+        g.translate(cx, cy);
+        g.fillStyle = fill;
+        g.beginPath();
+        for (let i = 0; i < teeth * 2; i++) {
+          const a = (i / (teeth * 2)) * Math.PI * 2;
+          const rad = i % 2 === 0 ? r : r * 0.84;
+          const x = Math.cos(a) * rad;
+          const y = Math.sin(a) * rad;
+          if (i === 0) g.moveTo(x, y);
+          else g.lineTo(x, y);
+        }
+        g.closePath();
+        g.fill();
+        g.fillStyle = "#221811";
+        g.beginPath();
+        g.arc(0, 0, r * 0.34, 0, Math.PI * 2);
+        g.fill();
+        g.restore();
+      };
+
+      // Central astrolabe clock ring
+      const cr = Math.min(w, h) * 0.31;
+      g.strokeStyle = "rgba(227, 168, 87, 0.48)";
+      g.lineWidth = isThumb ? 2 : 4;
+      g.beginPath();
+      g.arc(w * 0.5, h * 0.48, cr, 0, Math.PI * 2);
+      g.stroke();
+      g.beginPath();
+      g.arc(w * 0.5, h * 0.48, cr * 0.72, 0, Math.PI * 2);
+      g.stroke();
+
+      drawGear2D(w * 0.14, h * 0.32, Math.min(w, h) * 0.19, 14, "#A77A3B");
+      drawGear2D(w * 0.24, h * 0.62, Math.min(w, h) * 0.14, 10, "#8B5232");
+      drawGear2D(w * 0.86, h * 0.34, Math.min(w, h) * 0.2, 14, "#B58542");
+      drawGear2D(w * 0.76, h * 0.65, Math.min(w, h) * 0.14, 12, "#6E4B2E");
+      break;
+    }
+
+    case "floating_kyoto": {
+      // Mirror pond lower horizon + floating pagoda silhouettes + warm lanterns
+      const waterY = h * 0.74;
+      const wg = g.createLinearGradient(0, waterY, 0, h);
+      wg.addColorStop(0, "rgba(42, 54, 78, 0.85)");
+      wg.addColorStop(1, "rgba(18, 28, 46, 0.95)");
+      g.fillStyle = wg;
+      g.fillRect(0, waterY, w, h - waterY);
+
+      // Floating island left & right with vermilion pagodas
+      const drawPagodaIsland = (ix: number, iy: number, sc: number) => {
+        g.save();
+        g.translate(ix, iy);
+        g.scale(sc, sc);
+        g.fillStyle = "#343245";
+        g.beginPath();
+        g.moveTo(-48, 0);
+        g.lineTo(48, 0);
+        g.lineTo(8, 66);
+        g.closePath();
+        g.fill();
+        g.fillStyle = "#486E62";
+        g.fillRect(-50, -8, 100, 10);
+        // 2-tier pagoda
+        g.fillStyle = "#C6453C";
+        g.fillRect(-20, -34, 40, 26);
+        g.fillStyle = "#222536";
+        g.beginPath();
+        g.moveTo(-36, -32);
+        g.lineTo(36, -32);
+        g.lineTo(20, -45);
+        g.lineTo(-20, -45);
+        g.closePath();
+        g.fill();
+        g.fillStyle = "#C6453C";
+        g.fillRect(-13, -62, 26, 18);
+        g.fillStyle = "#222536";
+        g.beginPath();
+        g.moveTo(-26, -60);
+        g.lineTo(26, -60);
+        g.lineTo(0, -76);
+        g.closePath();
+        g.fill();
+        g.restore();
+      };
+      const baseSc = isThumb ? 0.52 : 1.05;
+      drawPagodaIsland(w * 0.16, h * 0.44, baseSc);
+      drawPagodaIsland(w * 0.84, h * 0.38, baseSc * 0.85);
+
+      // Glowing hanging lanterns
+      for (const [lx, ly] of [[w * 0.08, h * 0.24], [w * 0.92, h * 0.24]]) {
+        const lg = g.createRadialGradient(lx, ly, 2, lx, ly, isThumb ? 16 : 32);
+        lg.addColorStop(0, "rgba(255, 224, 154, 0.92)");
+        lg.addColorStop(1, "rgba(255, 186, 110, 0)");
+        g.fillStyle = lg;
+        g.beginPath();
+        g.arc(lx, ly, isThumb ? 16 : 32, 0, Math.PI * 2);
+        g.fill();
+      }
+      break;
+    }
+
+    case "kaleidoscope": {
+      // Symmetrical 8-fold stained-glass mandala rings
+      const cx = w * 0.5;
+      const cy = h * 0.5;
+      const maxR = Math.max(w, h) * 0.52;
+      const cols = ["#48F0E8", "#F060FF", "#FFD85E", "#6F7CFF"];
+      g.save();
+      g.translate(cx, cy);
+      for (let ring = 3; ring >= 1; ring--) {
+        const r = (ring / 3) * maxR;
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2;
+          g.save();
+          g.rotate(a);
+          g.strokeStyle = cols[(i + ring) % cols.length];
+          g.globalAlpha = 0.38;
+          g.lineWidth = isThumb ? 1.5 : 2.5;
+          g.beginPath();
+          g.moveTo(0, -r * 0.35);
+          g.lineTo(r * 0.24, -r * 0.68);
+          g.lineTo(0, -r);
+          g.lineTo(-r * 0.24, -r * 0.68);
+          g.closePath();
+          g.stroke();
+          g.restore();
+        }
+      }
+      g.restore();
+      break;
+    }
+
+    case "last_orbit": {
+      // Distant ringed cyan-banded planet + derelict station silhouette + stars
+      const px = w * 0.72;
+      const py = h * 0.34;
+      const pr = Math.min(w, h) * 0.21;
+      const pg = g.createRadialGradient(px - pr * 0.35, py - pr * 0.3, pr * 0.1, px, py, pr);
+      pg.addColorStop(0, "#6EB8DC");
+      pg.addColorStop(0.55, "#23496D");
+      pg.addColorStop(1, "#0B1626");
+      g.fillStyle = pg;
+      g.beginPath();
+      g.arc(px, py, pr, 0, Math.PI * 2);
+      g.fill();
+
+      // Tilted ring
+      g.save();
+      g.translate(px, py);
+      g.rotate(-0.34);
+      g.strokeStyle = "rgba(148, 206, 238, 0.45)";
+      g.lineWidth = isThumb ? 3 : 6;
+      g.beginPath();
+      g.ellipse(0, 0, pr * 1.65, pr * 0.36, 0, 0, Math.PI * 2);
+      g.stroke();
+      g.restore();
+
+      // Left derelict habitat cylinder + solar wing
+      g.fillStyle = "#39485C";
+      g.fillRect(w * 0.08, h * 0.32, w * 0.06, h * 0.38);
+      g.fillStyle = "#16335A";
+      g.fillRect(w * 0.14, h * 0.36, w * 0.14, h * 0.1);
+      g.fillStyle = "#FFA63D";
+      g.beginPath();
+      g.arc(w * 0.11, h * 0.31, isThumb ? 2.5 : 4.5, 0, Math.PI * 2);
+      g.fill();
+      break;
+    }
+
+    case "candy_dimension": {
+      // Pastel frosting hills + candy-cane arches + giant lollipops
+      g.fillStyle = "#FFA3C8";
+      g.beginPath();
+      g.ellipse(w * 0.22, h * 1.02, w * 0.42, h * 0.26, 0, Math.PI, 0);
+      g.fill();
+      g.fillStyle = "#8CE6D8";
+      g.beginPath();
+      g.ellipse(w * 0.8, h * 1.02, w * 0.42, h * 0.25, 0, Math.PI, 0);
+      g.fill();
+
+      // Left & right pastel lollipops
+      const drawPop = (lx: number, ly: number, lr: number, c1: string, c2: string) => {
+        g.fillStyle = "#FFF7FA";
+        g.fillRect(lx - 3, ly, 6, h - ly);
+        g.fillStyle = c1;
+        g.beginPath();
+        g.arc(lx, ly, lr, 0, Math.PI * 2);
+        g.fill();
+        g.strokeStyle = c2;
+        g.lineWidth = isThumb ? 2.5 : 4.5;
+        g.beginPath();
+        g.arc(lx, ly, lr * 0.62, 0, Math.PI * 1.6);
+        g.stroke();
+      };
+      const pr = Math.min(w, h) * 0.11;
+      drawPop(w * 0.14, h * 0.56, pr, "#FF6EA4", "#FFF8FB");
+      drawPop(w * 0.86, h * 0.54, pr * 0.92, "#9B80FF", "#FFE182");
+      break;
+    }
   }
 
   if (isThumb) {
@@ -730,6 +997,78 @@ export function drawWorldAnimated2D(
       ctx.fillStyle = `rgba(86, 240, 200, ${(pulse * 0.55).toFixed(2)})`;
       ctx.beginPath();
       ctx.arc(sx, sy, 2.0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (id === "neon_afterglow") {
+    const count = Math.round(14 * qScale);
+    for (let i = 0; i < count; i++) {
+      const laneY = i % 2 === 0 ? h * 0.36 : h * 0.62;
+      const dir = i % 2 === 0 ? 1 : -1;
+      const px = (((i * 117 + t * 140 * dir) % w) + w) % w;
+      ctx.fillStyle = i % 2 === 0 ? "rgba(46, 240, 255, 0.72)" : "rgba(255, 62, 174, 0.72)";
+      ctx.fillRect(px, laneY, 26, 2.5);
+    }
+  } else if (id === "clockwork_garden") {
+    // Rotating mechanical gear ring overlay
+    const cx = w * 0.14;
+    const cy = h * 0.32;
+    const r = Math.min(w, h) * 0.16;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(t * 0.55);
+    ctx.strokeStyle = "rgba(232, 178, 96, 0.55)";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([7, 5]);
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  } else if (id === "floating_kyoto") {
+    const count = Math.round(24 * qScale);
+    for (let i = 0; i < count; i++) {
+      const px = (((i * 83 + t * 24) % (w + 20)) + w + 20) % (w + 20) - 10;
+      const py = (((i * 47 + t * 18) % (h + 20)) + h + 20) % (h + 20) - 10;
+      ctx.fillStyle = "rgba(255, 184, 212, 0.8)";
+      ctx.beginPath();
+      ctx.ellipse(px, py, 4.5, 2.8, t + i, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (id === "kaleidoscope") {
+    ctx.save();
+    ctx.translate(w * 0.5, h * 0.5);
+    ctx.rotate(t * 0.35);
+    const r = Math.min(w, h) * 0.36;
+    ctx.strokeStyle = "rgba(72, 240, 232, 0.42)";
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const x = Math.cos(a) * r;
+      const y = Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.stroke();
+    ctx.restore();
+  } else if (id === "last_orbit") {
+    const count = Math.round(28 * qScale);
+    for (let i = 0; i < count; i++) {
+      const tw = 0.3 + 0.7 * Math.abs(Math.sin(t * 1.4 + i));
+      ctx.fillStyle = `rgba(180, 228, 255, ${(tw * 0.7).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc((i * 127) % w, (i * 71) % h, 1.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (id === "candy_dimension") {
+    const count = Math.round(22 * qScale);
+    const colors = ["rgba(255,120,176,0.72)", "rgba(123,228,214,0.72)", "rgba(255,214,110,0.75)"];
+    for (let i = 0; i < count; i++) {
+      const cx = (i * 97 + Math.sin(t * 1.2 + i) * 14) % w;
+      const cy = ((h - ((t * 22 + i * 53) % h)) + h) % h;
+      ctx.fillStyle = colors[i % colors.length];
+      ctx.beginPath();
+      ctx.arc(cx, cy, 3.2, 0, Math.PI * 2);
       ctx.fill();
     }
   } else {
