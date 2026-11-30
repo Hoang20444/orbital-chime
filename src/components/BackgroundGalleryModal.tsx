@@ -3,12 +3,14 @@ import type { Locale, Strings } from "../i18n.ts";
 import { synthEngine } from "../audio/synthEngine.ts";
 import { backgroundThemeManager } from "../theme/BackgroundThemeManager.ts";
 import type {
+  BackdropDensityMode,
   BackgroundThemeConfig,
   BackgroundThemeId,
   GraphicsQuality,
   WorldCategory,
 } from "../theme/backgroundThemes.ts";
 import { drawWorldAnimated2D } from "../theme/worlds/worldPainters2d.ts";
+import { drawWorldFocusWash2D } from "../theme/worlds/worldComposition.ts";
 import { getWorldMechanic } from "../theme/worldMechanics.ts";
 
 interface BackgroundGalleryModalProps {
@@ -50,6 +52,9 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
   const [quality, setQuality] = useState<GraphicsQuality>(() =>
     backgroundThemeManager.getQuality()
   );
+  const [backdropMode, setBackdropMode] = useState<BackdropDensityMode>(() =>
+    backgroundThemeManager.getBackdropMode()
+  );
   const [category, setCategory] = useState<CategoryFilter>("all");
 
   const selectedId = previewId ?? appliedId;
@@ -77,6 +82,7 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
       setAppliedId(backgroundThemeManager.getAppliedId());
       setPreviewId(backgroundThemeManager.getPreviewId());
       setQuality(backgroundThemeManager.getQuality());
+      setBackdropMode(backgroundThemeManager.getBackdropMode());
     });
   }, []);
 
@@ -87,6 +93,7 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
       setAppliedId(backgroundThemeManager.getAppliedId());
       setPreviewId(backgroundThemeManager.getPreviewId());
       setQuality(backgroundThemeManager.getQuality());
+      setBackdropMode(backgroundThemeManager.getBackdropMode());
       if (!dialog.open) {
         dialog.showModal();
       }
@@ -110,12 +117,13 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
       ctx.clearRect(0, 0, w, h);
       ctx.drawImage(backdrop, 0, 0, w, h);
       drawWorldAnimated2D(ctx, w, h, selectedTheme.id, now, quality === "low");
+      drawWorldFocusWash2D(ctx, w, h, selectedTheme.id, selectedTheme.id, 1, backdropMode);
       rafId = requestAnimationFrame(drawPreview);
     };
 
     rafId = requestAnimationFrame(drawPreview);
     return () => cancelAnimationFrame(rafId);
-  }, [open, selectedTheme, quality]);
+  }, [open, selectedTheme, quality, backdropMode]);
 
   const handleSelectCard = (id: BackgroundThemeId) => {
     synthEngine.unlock();
@@ -127,6 +135,12 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
     synthEngine.unlock();
     synthEngine.playUiTick();
     backgroundThemeManager.setQuality(next);
+  };
+
+  const handleToggleBackdropMode = (next: BackdropDensityMode) => {
+    synthEngine.unlock();
+    synthEngine.playUiTick();
+    backgroundThemeManager.setBackdropMode(next);
   };
 
   const handleApply = () => {
@@ -230,7 +244,46 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
             </p>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0, flexWrap: "wrap", justifyContent: "flex-end" }}>
+            {/* Quick Focus (default) vs Scenic stage detail switch */}
+            <div
+              role="group"
+              aria-label={t.galleryBackdropLabel}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 2,
+                padding: 2,
+                borderRadius: 8,
+                background: "rgba(15, 18, 30, 0.72)",
+                border: "1px solid rgba(181, 176, 189, 0.16)",
+              }}
+            >
+              {(["focus", "scenic"] as BackdropDensityMode[]).map((mode) => {
+                const active = backdropMode === mode;
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => handleToggleBackdropMode(mode)}
+                    style={{
+                      border: "none",
+                      borderRadius: 6,
+                      padding: "4px 8px",
+                      fontSize: 10.5,
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      background: active ? "rgba(197, 167, 124, 0.24)" : "transparent",
+                      color: active ? "#F3E4CA" : "#89819F",
+                    }}
+                  >
+                    {mode === "focus" ? t.galleryBackdropFocus : t.galleryBackdropScenic}
+                  </button>
+                );
+              })}
+            </div>
+
             {/* Quality tier switch for weaker computers */}
             <div
               role="group"

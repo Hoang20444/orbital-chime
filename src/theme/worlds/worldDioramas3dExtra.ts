@@ -274,6 +274,7 @@ function createGlassCathedral(quality: GraphicsQuality): WorldDiorama3D {
   // Giant Gothic Stained-Glass Rose Window centered high in upper vault
   const roseWindow = new THREE.Mesh(new THREE.CircleGeometry(210, 48), roseMat);
   roseWindow.position.set(45, 70, -255);
+  roseWindow.userData.__focusOpacityScale = 0.34;
   group.add(roseWindow);
 
   // Carved Stone Gothic Pillars & Pointed Vault Arches framing stage
@@ -307,6 +308,7 @@ function createGlassCathedral(quality: GraphicsQuality): WorldDiorama3D {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(150, 980), mat);
     m.position.set(-150 + idx * 140, -140, -195 - idx * 8);
     m.rotation.z = -0.35 + idx * 0.14;
+    m.userData.__focusOpacityScale = 0.22;
     group.add(m);
     beams.push({ mesh: m, baseOp: 0.11, phase: idx * 1.4 });
   });
@@ -344,7 +346,12 @@ function createGlassCathedral(quality: GraphicsQuality): WorldDiorama3D {
 
       for (const b of beams) {
         const mat = b.mesh.material as THREE.MeshBasicMaterial;
-        mat.opacity = b.baseOp + Math.sin(clock * 0.8 + b.phase) * 0.03 + audioEnergy * 0.08;
+        const fMult =
+          typeof mat.userData.__focusOpacityMult === "number"
+            ? mat.userData.__focusOpacityMult
+            : 1;
+        mat.opacity =
+          (b.baseOp + Math.sin(clock * 0.8 + b.phase) * 0.03 + audioEnergy * 0.08) * fMult;
       }
 
       for (let i = 0; i < moteCount; i++) {
@@ -567,14 +574,14 @@ function createAmberForest(quality: GraphicsQuality): WorldDiorama3D {
 
   // Silhouette woodland trunks flanking left & right edges (crepuscular sky rays shine between them!)
   const trunkMat = new THREE.MeshStandardMaterial({ color: 0x2b170c, roughness: 0.92 });
-  for (const tx of [-680, -545, -430, 460, 580, 710]) {
+  for (const tx of [-720, -585, -495, 510, 625, 745]) {
     const t = new THREE.Mesh(new THREE.CylinderGeometry(18, 28, 1200, 10), trunkMat);
     t.position.set(tx, -80, -180 - Math.abs(tx) * 0.08);
     group.add(t);
   }
 
   // True world-space cupped 3D maple leaves (3d-falling-leaves: front/back shading + soft wrap fade)
-  const leafCount = quality === "low" ? 44 : 104;
+  const leafCount = quality === "low" ? 28 : 58;
   const leafSystem = createWorldSpaceLeafSystem({
     kind: "maple",
     count: leafCount,
@@ -849,9 +856,10 @@ function createGoldenReverie(quality: GraphicsQuality): WorldDiorama3D {
   const goldMat = new THREE.MeshStandardMaterial({ color: 0xdfbe74, roughness: 0.28, metalness: 0.88 });
   const emMat = new THREE.MeshStandardMaterial({ color: 0x0f352b, roughness: 0.48, metalness: 0.18 });
 
-  // Central Art Deco Radial Sunburst Group
+  // Central Art Deco Radial Sunburst Group — softened gently in Focus mode so bars stand out crisply
   const sunburst = new THREE.Group();
-  sunburst.position.set(60, -70, -240);
+  sunburst.position.set(60, -70, -280);
+  sunburst.userData.__focusOpacityScale = 0.28;
   const rayCount = 24;
   const rayGeo = new THREE.BoxGeometry(4, 520, 4);
   const rayInst = new THREE.InstancedMesh(rayGeo, goldMat, rayCount);

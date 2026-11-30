@@ -9,9 +9,12 @@ import { sculptMarbleSong } from "../music/MarbleSongSculptor.ts";
 import {
   analyzeAudioClipToDraft,
   extractWaveformPeaks,
+  findAudioClimaxRegions,
   mixToMono,
   type AudioAnalysisResult,
+  type ClimaxRegion,
   type ExtractionDensity,
+  type ExtractionGridMode,
 } from "../music/audio/AudioAnalyzer.ts";
 import {
   createBlankDraft,
@@ -100,6 +103,7 @@ interface DecodedAudioState {
   peaks: number[];
   durationSec: number;
   title: string;
+  climaxRegions: ClimaxRegion[];
 }
 
 function formatTimeSec(sec: number): string {
@@ -121,7 +125,7 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
   const [draft, setDraft] = useState<CustomSongDraft>(
     () => initialDraft ?? createBlankDraft()
   );
-  const [lane, setLane] = useState<"melody" | "bass" | "drums">("melody");
+  const [lane, setLane] = useState<"melody" | "harmony" | "bass" | "drums">("melody");
   const [cursorStep, setCursorStep] = useState(0);
   const [keybdActive, setKeybdActive] = useState(true);
   const [previewPlaying, setPreviewPlaying] = useState(false);
@@ -131,15 +135,22 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
   const [decodedAudio, setDecodedAudio] = useState<DecodedAudioState | null>(null);
   const [audioLoading, setAudioLoading] = useState(false);
   const [audioStartSec, setAudioStartSec] = useState(0);
-  const [audioLoopBeats, setAudioLoopBeats] = useState(16);
+  const [audioLoopBeats, setAudioLoopBeats] = useState(32);
   const [audioBpmOverride, setAudioBpmOverride] = useState<number | null>(null);
+  const [audioGridMode, setAudioGridMode] = useState<ExtractionGridMode>("auto");
   const [audioDensity, setAudioDensity] = useState<ExtractionDensity>("balanced");
   const [audioSnapKey, setAudioSnapKey] = useState(true);
   const [incMelody, setIncMelody] = useState(true);
+  const [incHarmony, setIncHarmony] = useState(true);
   const [incBass, setIncBass] = useState(true);
-  const [incDrums, setIncDrums] = useState(true);
+  const [incDrumsMode, setIncDrumsMode] = useState<"auto" | boolean>("auto");
+  const [bassVoiceTouched, setBassVoiceTouched] = useState(false);
+  const [climaxIdx, setClimaxIdx] = useState(0);
   const [clipPlaying, setClipPlaying] = useState(false);
+  const [extractedPlaying, setExtractedPlaying] = useState(false);
+  const [importPlayBeat, setImportPlayBeat] = useState<number | null>(null);
   const clipSourceRef = useRef<AudioBufferSourceNode | null>(null);
+  const clipRafRef = useRef<number | null>(null);
 
   // Quiet fallback MIDI state if user drops a .mid file
   const [parsedMidi, setParsedMidi] = useState<ParsedMidiFile | null>(null);
@@ -149,11 +160,15 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
   const [bassTrackIdx, setBassTrackIdx] = useState<number | null>(null);
   const [drumTrackIdx, setDrumTrackIdx] = useState<number | null>(null);
   const [midiStartBeat, setMidiStartBeat] = useState(0);
-  const [midiLoopBeats, setMidiLoopBeats] = useState(16);
-  const [midiQuantize, setMidiQuantize] = useState<0.5 | 0.25>(0.5);
+  const [midiLoopBeats, setMidiLoopBeats] = useState(32);
+  const [midiQuantize, setMidiQuantize] = useState<0.5 | 0.25>(0.25);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const stopClipPlayback = () => {
+    if (clipRafRef.current !== null) {
+      window.cancelAnimationFrame(clipRafRef.current);
+      clipRafRef.current = null;
+    }
     if (clipSourceRef.current) {
       try {
         clipSourceRef.current.stop();
@@ -164,6 +179,12 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
       clipSourceRef.current = null;
     }
     setClipPlaying(false);
+  };
+
+  const stopAllImportPlayback = () => {
+    stopClipPlayback();
+    setExtractedPlaying(false);
+    setImportPlayBeat(null);
   };
 
   useEffect(() => {
@@ -179,29 +200,98 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
       startSec: audioStartSec,
       loopBeats: audioLoopBeats,
       bpmOverride: audioBpmOverride ?? undefined,
+      gridMode: audioGridMode,
       leadVoice: draft.leadVoice,
-      bassVoice: draft.bassVoice,
+      bassVoice: bassVoiceTouched ? draft.bassVoice : undefined,
       density: audioDensity,
       snapToKey: audioSnapKey,
       includeMelody: incMelody,
+      includeHarmony: incHarmony,
       includeBass: incBass,
-      includeDrums: incDrums,
+      includeDrums: incDrumsMode,
     });
   }, [
     decodedAudio,
     audioStartSec,
     audioLoopBeats,
     audioBpmOverride,
+    audioGridMode,
     audioDensity,
     audioSnapKey,
     incMelody,
+    incHarmony,
     incBass,
-    incDrums,
+    incDrumsMode,
     draft.leadVoice,
     draft.bassVoice,
+    bassVoiceTouched,
   ]);
 
-  const stepGrid = 0.5;
+  // Extracted Synth Playback (A/B Comparison in Import tab)
+  useEffect(() => {
+    if (!extractedPlaying || !audioAnalysis) {
+      return;
+    }
+    synthEngine.unlock();
+    const { draft: exDraft, usedGridStep } = audioAnalysis;
+    const totalImportSteps = Math.max(1, Math.round(exDraft.loopBeats / usedGridStep));
+    const intervalMs = Math.max(45, Math.round(((60 / exDraft.bpm) * usedGridStep) * 1000));
+    const harmVoice: MelodicInstrumentId =
+      exDraft.leadVoice === "piano" ? "feltPiano" : exDraft.leadVoice;
+    let stepIdx = 0;
+
+    const playImportStep = (step: number) => {
+      const beat = Number((step * usedGridStep).toFixed(2));
+      setImportPlayBeat(beat);
+      for (const n of exDraft.melodyNotes) {
+        if (Math.abs(n.beat - beat) < 0.05) {
+          synthEngine.manager.playNote(exDraft.leadVoice, {
+            freq: midiToFreq(n.midi),
+            velocity: 0.74,
+            duration: usedGridStep === 0.25 ? 0.3 : 0.42,
+          });
+        }
+      }
+      for (const n of exDraft.harmonyNotes ?? []) {
+        if (Math.abs(n.beat - beat) < 0.05) {
+          synthEngine.manager.playNote(harmVoice, {
+            freq: midiToFreq(n.midi),
+            velocity: 0.56,
+            duration: usedGridStep === 0.25 ? 0.34 : 0.46,
+          });
+        }
+      }
+      for (const n of exDraft.bassNotes) {
+        if (Math.abs(n.beat - beat) < 0.05) {
+          synthEngine.manager.playNote(exDraft.bassVoice, {
+            freq: midiToFreq(n.midi),
+            velocity: 0.72,
+            duration: 0.55,
+          });
+        }
+      }
+      for (const d of exDraft.drumNotes) {
+        if (Math.abs(d.beat - beat) < 0.05) {
+          synthEngine.manager.playDrum(d.drum, { velocity: 0.74 });
+        }
+      }
+    };
+
+    playImportStep(0);
+    const id = window.setInterval(() => {
+      stepIdx += 1;
+      if (stepIdx >= totalImportSteps) {
+        stepIdx = 0;
+      }
+      playImportStep(stepIdx);
+    }, intervalMs);
+
+    return () => {
+      window.clearInterval(id);
+    };
+  }, [extractedPlaying, audioAnalysis]);
+
+  const stepGrid: 0.25 | 0.5 = draft.gridStep ?? 0.5;
   const totalCols = Math.max(8, Math.round(draft.loopBeats / stepGrid));
 
   // Stop preview on unmount
@@ -212,30 +302,41 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
     }
     synthEngine.unlock();
     let stepIdx = 0;
-    const intervalMs = Math.max(80, Math.round(((60 / draft.bpm) * stepGrid) * 1000));
+    const intervalMs = Math.max(45, Math.round(((60 / draft.bpm) * stepGrid) * 1000));
+    const harmVoice: MelodicInstrumentId =
+      draft.leadVoice === "piano" ? "feltPiano" : draft.leadVoice;
 
     const playCol = (col: number) => {
       const beat = col * stepGrid;
       for (const n of draft.melodyNotes) {
-        if (Math.abs(n.beat - beat) < 0.08) {
+        if (Math.abs(n.beat - beat) < 0.06) {
           synthEngine.manager.playNote(draft.leadVoice, {
             freq: midiToFreq(n.midi),
-            velocity: 0.72,
-            duration: 0.36,
+            velocity: 0.74,
+            duration: stepGrid === 0.25 ? 0.28 : 0.36,
+          });
+        }
+      }
+      for (const n of draft.harmonyNotes ?? []) {
+        if (Math.abs(n.beat - beat) < 0.06) {
+          synthEngine.manager.playNote(harmVoice, {
+            freq: midiToFreq(n.midi),
+            velocity: 0.56,
+            duration: stepGrid === 0.25 ? 0.34 : 0.42,
           });
         }
       }
       for (const n of draft.bassNotes) {
-        if (Math.abs(n.beat - beat) < 0.08) {
+        if (Math.abs(n.beat - beat) < 0.06) {
           synthEngine.manager.playNote(draft.bassVoice, {
             freq: midiToFreq(n.midi),
             velocity: 0.76,
-            duration: 0.45,
+            duration: 0.48,
           });
         }
       }
       for (const d of draft.drumNotes) {
-        if (Math.abs(d.beat - beat) < 0.08) {
+        if (Math.abs(d.beat - beat) < 0.06) {
           synthEngine.manager.playDrum(d.drum, { velocity: 0.78 });
         }
       }
@@ -256,14 +357,16 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
     draft.leadVoice,
     draft.bassVoice,
     draft.melodyNotes,
+    draft.harmonyNotes,
     draft.bassNotes,
     draft.drumNotes,
+    stepGrid,
     totalCols,
   ]);
 
   // Computer keyboard piano entry when Compose tab is active & Keybd enabled
   useEffect(() => {
-    if (tab !== "compose" || !keybdActive) return;
+    if (tab !== "compose" || !keybdActive || lane === "drums") return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (
         e.target instanceof HTMLInputElement ||
@@ -278,22 +381,35 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
       e.preventDefault();
       synthEngine.unlock();
       const targetMidi = lane === "bass" ? midi - 24 : midi;
-      synthEngine.manager.playNote(lane === "bass" ? draft.bassVoice : draft.leadVoice, {
+      const voice =
+        lane === "bass"
+          ? draft.bassVoice
+          : lane === "harmony" && draft.leadVoice === "piano"
+            ? "feltPiano"
+            : draft.leadVoice;
+      synthEngine.manager.playNote(voice, {
         freq: midiToFreq(targetMidi),
         velocity: 0.76,
         duration: 0.35,
       });
 
-      const beat = (cursorStep % totalCols) * stepGrid;
+      const beat = Number(((cursorStep % totalCols) * stepGrid).toFixed(2));
       setDraft((prev) => {
         if (lane === "bass") {
-          const rest = prev.bassNotes.filter((n) => Math.abs(n.beat - beat) > 0.05);
+          const rest = prev.bassNotes.filter((n) => Math.abs(n.beat - beat) > 0.04);
           return {
             ...prev,
             bassNotes: [...rest, { beat, midi: targetMidi }].sort((a, b) => a.beat - b.beat),
           };
         }
-        const rest = prev.melodyNotes.filter((n) => Math.abs(n.beat - beat) > 0.05);
+        if (lane === "harmony") {
+          const rest = (prev.harmonyNotes ?? []).filter((n) => Math.abs(n.beat - beat) > 0.04);
+          return {
+            ...prev,
+            harmonyNotes: [...rest, { beat, midi: targetMidi }].sort((a, b) => a.beat - b.beat),
+          };
+        }
+        const rest = prev.melodyNotes.filter((n) => Math.abs(n.beat - beat) > 0.04);
         return {
           ...prev,
           melodyNotes: [...rest, { beat, midi: targetMidi }].sort((a, b) => a.beat - b.beat),
@@ -303,44 +419,59 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [tab, keybdActive, lane, cursorStep, totalCols, draft.leadVoice, draft.bassVoice]);
+  }, [tab, keybdActive, lane, cursorStep, totalCols, stepGrid, draft.leadVoice, draft.bassVoice]);
 
-  const toggleMelodicCell = (midi: number, col: number, targetLane: "melody" | "bass") => {
-    const beat = col * stepGrid;
+  const toggleMelodicCell = (
+    midi: number,
+    col: number,
+    targetLane: "melody" | "harmony" | "bass"
+  ) => {
+    const beat = Number((col * stepGrid).toFixed(2));
     synthEngine.unlock();
     setCursorStep(col);
     setDraft((prev) => {
-      const list = targetLane === "melody" ? prev.melodyNotes : prev.bassNotes;
+      const list =
+        targetLane === "melody"
+          ? prev.melodyNotes
+          : targetLane === "harmony"
+            ? (prev.harmonyNotes ?? [])
+            : prev.bassNotes;
       const hitIdx = list.findIndex(
-        (n) => Math.abs(n.beat - beat) < 0.05 && n.midi === midi
+        (n) => Math.abs(n.beat - beat) < 0.04 && n.midi === midi
       );
       let nextList: typeof list;
       if (hitIdx >= 0) {
         nextList = list.filter((_, i) => i !== hitIdx);
       } else {
-        synthEngine.manager.playNote(
-          targetLane === "melody" ? prev.leadVoice : prev.bassVoice,
-          { freq: midiToFreq(midi), velocity: 0.75, duration: 0.35 }
-        );
-        // Monophonic slot for crisp single-marble chain per beat
+        const voice =
+          targetLane === "bass"
+            ? prev.bassVoice
+            : targetLane === "harmony" && prev.leadVoice === "piano"
+              ? "feltPiano"
+              : prev.leadVoice;
+        synthEngine.manager.playNote(voice, {
+          freq: midiToFreq(midi),
+          velocity: 0.75,
+          duration: 0.35,
+        });
         nextList = [
-          ...list.filter((n) => Math.abs(n.beat - beat) > 0.05),
+          ...list.filter((n) => Math.abs(n.beat - beat) > 0.04),
           { beat, midi },
         ].sort((a, b) => a.beat - b.beat);
       }
-      return targetLane === "melody"
-        ? { ...prev, melodyNotes: nextList }
-        : { ...prev, bassNotes: nextList };
+      if (targetLane === "melody") return { ...prev, melodyNotes: nextList };
+      if (targetLane === "harmony") return { ...prev, harmonyNotes: nextList };
+      return { ...prev, bassNotes: nextList };
     });
   };
 
   const toggleDrumCell = (drum: DrumId, col: number) => {
-    const beat = col * stepGrid;
+    const beat = Number((col * stepGrid).toFixed(2));
     synthEngine.unlock();
     setCursorStep(col);
     setDraft((prev) => {
       const hitIdx = prev.drumNotes.findIndex(
-        (d) => Math.abs(d.beat - beat) < 0.05 && d.drum === drum
+        (d) => Math.abs(d.beat - beat) < 0.04 && d.drum === drum
       );
       let nextList: typeof prev.drumNotes;
       if (hitIdx >= 0) {
@@ -348,7 +479,7 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
       } else {
         synthEngine.manager.playDrum(drum, { velocity: 0.8 });
         nextList = [
-          ...prev.drumNotes.filter((d) => Math.abs(d.beat - beat) > 0.05),
+          ...prev.drumNotes.filter((d) => Math.abs(d.beat - beat) > 0.04),
           { beat, drum },
         ].sort((a, b) => a.beat - b.beat);
       }
@@ -362,6 +493,7 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
       setDraft({
         ...createBlankDraft(),
         melodyNotes: [],
+        harmonyNotes: [],
         bassNotes: [],
         drumNotes: [],
         title: locale === "vi" ? "Bài nhạc mới" : "New Song",
@@ -376,7 +508,7 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
 
   const handleImportFile = async (file: File) => {
     setImportError(null);
-    stopClipPlayback();
+    stopAllImportPlayback();
     const isMidi = /\.(mid|midi)$/i.test(file.name);
 
     if (isMidi) {
@@ -399,7 +531,7 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
         setBassTrackIdx(roles.bassTrackIndex);
         setDrumTrackIdx(roles.drumTrackIndex);
         setMidiStartBeat(0);
-        setMidiLoopBeats(Math.min(24, Math.max(8, parsed.totalBeats >= 16 ? 16 : 8)));
+        setMidiLoopBeats(Math.min(64, Math.max(8, parsed.totalBeats >= 32 ? 32 : 16)));
       } catch (err) {
         setImportError(err instanceof Error ? err.message : "Failed to parse MIDI file");
       }
@@ -421,21 +553,36 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
         channels.push(audioBuffer.getChannelData(c));
       }
       const mono = mixToMono(channels);
-      const peaks = extractWaveformPeaks(mono, 120);
+      const peaks = extractWaveformPeaks(mono, 140);
       const title = file.name.replace(/\.[^.]+$/, "");
-      // Start near 25% into the track if > 24s (often where main melody kicks in) or 0s on short clips
+      const defaultBeats = audioBuffer.duration > 22 ? 32 : 16;
+      const defaultWinSec = Math.min(audioBuffer.duration, (defaultBeats * 60) / 112);
+      const climaxRegions = findAudioClimaxRegions(
+        mono,
+        audioBuffer.sampleRate,
+        defaultWinSec,
+        3
+      );
       const initStart =
-        audioBuffer.duration > 24 ? Math.round(audioBuffer.duration * 0.2) : 0;
+        audioBuffer.duration > 20 && climaxRegions.length > 0
+          ? climaxRegions[0].startSec
+          : 0;
       setDecodedAudio({
         buffer: audioBuffer,
         mono,
         peaks,
         durationSec: audioBuffer.duration,
         title,
+        climaxRegions,
       });
+      setClimaxIdx(0);
       setAudioStartSec(initStart);
       setAudioBpmOverride(null);
-      setAudioLoopBeats(16);
+      setAudioLoopBeats(defaultBeats);
+      setAudioGridMode("auto");
+      setIncDrumsMode("auto");
+      setIncHarmony(true);
+      setBassVoiceTouched(false);
     } catch (err) {
       setImportError(
         locale === "vi"
@@ -448,32 +595,71 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
   };
 
   const toggleClipPlayback = () => {
-    if (!decodedAudio) return;
+    if (!decodedAudio || !audioAnalysis) return;
     if (clipPlaying) {
-      stopClipPlayback();
+      stopAllImportPlayback();
       return;
     }
+    stopAllImportPlayback();
     synthEngine.unlock();
     const ctx = synthEngine.manager.contextManager.unlock();
     if (!ctx) return;
-    stopClipPlayback();
-    const bpm = audioAnalysis?.detectedBpm ?? 108;
+
+    const bpm = audioAnalysis.detectedBpm;
+    const startOffset = Math.min(
+      Math.max(0, decodedAudio.durationSec - 0.5),
+      audioStartSec + audioAnalysis.alignedOffsetSec
+    );
     const playDur = Math.min(
       Math.max(2, (audioLoopBeats * 60) / bpm),
-      Math.max(0.5, decodedAudio.durationSec - audioStartSec)
+      Math.max(0.5, decodedAudio.durationSec - startOffset)
     );
     const src = ctx.createBufferSource();
     src.buffer = decodedAudio.buffer;
     src.connect(ctx.destination);
     src.onended = () => {
       if (clipSourceRef.current === src) {
-        clipSourceRef.current = null;
-        setClipPlaying(false);
+        stopClipPlayback();
+        setImportPlayBeat(null);
       }
     };
     clipSourceRef.current = src;
     setClipPlaying(true);
-    src.start(0, audioStartSec, playDur);
+    const startedAt = ctx.currentTime;
+    src.start(0, startOffset, playDur);
+
+    const tickPlayhead = () => {
+      if (!clipSourceRef.current) return;
+      const elapsed = ctx.currentTime - startedAt;
+      const curBeat = (elapsed * bpm) / 60;
+      if (curBeat <= audioLoopBeats + 0.05) {
+        setImportPlayBeat(Math.min(audioLoopBeats, Math.max(0, curBeat)));
+        clipRafRef.current = window.requestAnimationFrame(tickPlayhead);
+      } else {
+        setImportPlayBeat(null);
+      }
+    };
+    clipRafRef.current = window.requestAnimationFrame(tickPlayhead);
+  };
+
+  const toggleExtractedPlayback = () => {
+    if (!audioAnalysis) return;
+    if (extractedPlaying) {
+      stopAllImportPlayback();
+      return;
+    }
+    stopClipPlayback();
+    setExtractedPlaying(true);
+  };
+
+  const jumpToNextClimax = () => {
+    if (!decodedAudio) return;
+    const regions = audioAnalysis?.climaxRegions ?? decodedAudio.climaxRegions;
+    if (regions.length === 0) return;
+    stopAllImportPlayback();
+    const nextIdx = (climaxIdx + 1) % regions.length;
+    setClimaxIdx(nextIdx);
+    setAudioStartSec(regions[nextIdx].startSec);
   };
 
   const buildImportedDraft = (): CustomSongDraft | null => {
@@ -494,6 +680,7 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
 
   const handleBuildNow = (targetDraft: CustomSongDraft) => {
     setPreviewPlaying(false);
+    stopAllImportPlayback();
     synthEngine.unlock();
     onSaveDraft(targetDraft);
     const songDef = draftToMarbleSongDef(targetDraft);
@@ -502,10 +689,19 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
     onClose();
   };
 
-  const pitchRows =
-    lane === "melody"
-      ? Array.from({ length: 25 }, (_, i) => 84 - i) // C6 down to C4
-      : Array.from({ length: 20 }, (_, i) => 55 - i); // G3 down to C2
+  const pitchRows = useMemo(() => {
+    if (lane === "bass") {
+      const bassMin = Math.min(36, ...draft.bassNotes.map((n) => n.midi));
+      const bassMax = Math.max(55, ...draft.bassNotes.map((n) => n.midi));
+      const lo = Math.max(33, bassMin);
+      const hi = Math.min(60, bassMax);
+      return Array.from({ length: hi - lo + 1 }, (_, i) => hi - i);
+    }
+    const activeNotes = lane === "harmony" ? (draft.harmonyNotes ?? []) : draft.melodyNotes;
+    const hi = Math.min(96, Math.max(84, ...activeNotes.map((n) => n.midi)));
+    const lo = Math.max(48, Math.min(60, ...activeNotes.map((n) => n.midi)));
+    return Array.from({ length: hi - lo + 1 }, (_, i) => hi - i);
+  }, [lane, draft.melodyNotes, draft.harmonyNotes, draft.bassNotes]);
 
   return (
     <div
@@ -565,7 +761,7 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  stopClipPlayback();
+                  stopAllImportPlayback();
                   setTab("compose");
                 }}
                 style={{
@@ -607,7 +803,7 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
             type="button"
             onClick={() => {
               setPreviewPlaying(false);
-              stopClipPlayback();
+              stopAllImportPlayback();
               onClose();
             }}
             className="hw-btn"
@@ -661,12 +857,12 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                 <input
                   type="number"
                   min={60}
-                  max={160}
+                  max={168}
                   value={draft.bpm}
                   onChange={(e) =>
                     setDraft({
                       ...draft,
-                      bpm: Math.max(60, Math.min(160, Number(e.target.value) || 104)),
+                      bpm: Math.max(60, Math.min(168, Number(e.target.value) || 104)),
                     })
                   }
                   style={{
@@ -693,6 +889,22 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                 <option value={8}>8 {locale === "vi" ? "phách" : "beats"}</option>
                 <option value={16}>16 {locale === "vi" ? "phách" : "beats"}</option>
                 <option value={24}>24 {locale === "vi" ? "phách" : "beats"}</option>
+                <option value={32}>32 {locale === "vi" ? "phách" : "beats"}</option>
+                <option value={48}>48 {locale === "vi" ? "phách" : "beats"}</option>
+                <option value={64}>64 {locale === "vi" ? "phách" : "beats"}</option>
+              </select>
+
+              <select
+                value={stepGrid}
+                onChange={(e) =>
+                  setDraft({ ...draft, gridStep: Number(e.target.value) as 0.25 | 0.5 })
+                }
+                className="hw-select"
+                style={{ fontSize: 12, padding: "4px 8px" }}
+                title={locale === "vi" ? "Độ mịn lưới nhịp" : "Grid resolution"}
+              >
+                <option value={0.5}>1/8</option>
+                <option value={0.25}>1/16</option>
               </select>
 
               <select
@@ -755,12 +967,16 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                 flexWrap: "wrap",
               }}
             >
-              <div style={{ display: "flex", gap: 6 }}>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                 {(
                   [
                     {
                       id: "melody",
                       label: `${locale === "vi" ? "Giai điệu" : "Melody"} (${draft.melodyNotes.length})`,
+                    },
+                    {
+                      id: "harmony",
+                      label: `${locale === "vi" ? "Hòa âm" : "Harmony"} (${(draft.harmonyNotes ?? []).length})`,
                     },
                     {
                       id: "bass",
@@ -878,7 +1094,8 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                   {lane === "drums" ? "DRUM" : "NOTE"}
                 </div>
                 {Array.from({ length: totalCols }, (_, col) => {
-                  const isDownbeat = col % 2 === 0;
+                  const stepsPerBeat = Math.round(1 / stepGrid);
+                  const isDownbeat = col % stepsPerBeat === 0;
                   const isCursor = col === cursorStep;
                   const isPlay = col === playStep;
                   return (
@@ -908,72 +1125,88 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                         cursor: "pointer",
                       }}
                     >
-                      {isDownbeat ? col / 2 + 1 : "·"}
+                      {isDownbeat ? col / stepsPerBeat + 1 : "·"}
                     </button>
                   );
                 })}
 
                 {/* Grid rows */}
                 {lane === "drums"
-                  ? DRUM_ROWS.map((dr) => (
-                      <React.Fragment key={dr.id}>
-                        <div
-                          style={{
-                            position: "sticky",
-                            left: 0,
-                            zIndex: 2,
-                            backgroundColor: "#1B2033",
-                            borderBottom: "1px solid rgba(137, 129, 159, 0.14)",
-                            borderRight: "1px solid var(--border)",
-                            padding: "7px 8px",
-                            fontSize: 11,
-                            fontFamily: "var(--font-mono)",
-                            fontWeight: 700,
-                            color: "var(--ink)",
-                          }}
-                        >
-                          {dr.label}
-                        </div>
-                        {Array.from({ length: totalCols }, (_, col) => {
-                          const beat = col * stepGrid;
-                          const active = draft.drumNotes.some(
-                            (d) => Math.abs(d.beat - beat) < 0.05 && d.drum === dr.id
-                          );
-                          const isBarStart = col % 8 === 0;
-                          return (
-                            <button
-                              key={col}
-                              type="button"
-                              onClick={() => toggleDrumCell(dr.id, col)}
-                              style={{
-                                border: "none",
-                                borderBottom: "1px solid rgba(137, 129, 159, 0.12)",
-                                borderRight: `1px solid ${
-                                  isBarStart
-                                    ? "rgba(137, 129, 159, 0.34)"
-                                    : "rgba(137, 129, 159, 0.12)"
-                                }`,
-                                backgroundColor: active
-                                  ? "#89819F"
-                                  : col === playStep
-                                    ? "rgba(197, 167, 124, 0.16)"
-                                    : col % 2 === 0
-                                      ? "#1C2134"
-                                      : "#171C2D",
-                                cursor: "pointer",
-                                height: 30,
-                              }}
-                              aria-label={`${dr.label} step ${col}`}
-                            />
-                          );
-                        })}
-                      </React.Fragment>
-                    ))
+                  ? DRUM_ROWS.map((dr) => {
+                      const stepsPerBar = Math.round(4 / stepGrid);
+                      const stepsPerBeat = Math.round(1 / stepGrid);
+                      return (
+                        <React.Fragment key={dr.id}>
+                          <div
+                            style={{
+                              position: "sticky",
+                              left: 0,
+                              zIndex: 2,
+                              backgroundColor: "#1B2033",
+                              borderBottom: "1px solid rgba(137, 129, 159, 0.14)",
+                              borderRight: "1px solid var(--border)",
+                              padding: "7px 8px",
+                              fontSize: 11,
+                              fontFamily: "var(--font-mono)",
+                              fontWeight: 700,
+                              color: "var(--ink)",
+                            }}
+                          >
+                            {dr.label}
+                          </div>
+                          {Array.from({ length: totalCols }, (_, col) => {
+                            const beat = col * stepGrid;
+                            const active = draft.drumNotes.some(
+                              (d) => Math.abs(d.beat - beat) < 0.04 && d.drum === dr.id
+                            );
+                            const isBarStart = col % stepsPerBar === 0;
+                            return (
+                              <button
+                                key={col}
+                                type="button"
+                                onClick={() => toggleDrumCell(dr.id, col)}
+                                style={{
+                                  border: "none",
+                                  borderBottom: "1px solid rgba(137, 129, 159, 0.12)",
+                                  borderRight: `1px solid ${
+                                    isBarStart
+                                      ? "rgba(137, 129, 159, 0.34)"
+                                      : "rgba(137, 129, 159, 0.12)"
+                                  }`,
+                                  backgroundColor: active
+                                    ? "#E07A7A"
+                                    : col === playStep
+                                      ? "rgba(197, 167, 124, 0.16)"
+                                      : col % stepsPerBeat === 0
+                                        ? "#1C2134"
+                                        : "#171C2D",
+                                  cursor: "pointer",
+                                  height: 30,
+                                }}
+                                aria-label={`${dr.label} step ${col}`}
+                              />
+                            );
+                          })}
+                        </React.Fragment>
+                      );
+                    })
                   : pitchRows.map((midi) => {
                       const isBlack = BLACK_PITCH_CLASSES.has(midi % 12);
                       const label = midiToName(midi);
+                      const stepsPerBar = Math.round(4 / stepGrid);
+                      const stepsPerBeat = Math.round(1 / stepGrid);
                       const activeList =
-                        lane === "melody" ? draft.melodyNotes : draft.bassNotes;
+                        lane === "melody"
+                          ? draft.melodyNotes
+                          : lane === "harmony"
+                            ? (draft.harmonyNotes ?? [])
+                            : draft.bassNotes;
+                      const activeColor =
+                        lane === "melody"
+                          ? "#C5A77C"
+                          : lane === "harmony"
+                            ? "#A68FE8"
+                            : "#5DB8B0";
                       return (
                         <React.Fragment key={midi}>
                           <div
@@ -999,9 +1232,9 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                           {Array.from({ length: totalCols }, (_, col) => {
                             const beat = col * stepGrid;
                             const active = activeList.some(
-                              (n) => Math.abs(n.beat - beat) < 0.05 && n.midi === midi
+                              (n) => Math.abs(n.beat - beat) < 0.04 && n.midi === midi
                             );
-                            const isBarStart = col % 8 === 0;
+                            const isBarStart = col % stepsPerBar === 0;
                             return (
                               <button
                                 key={col}
@@ -1016,14 +1249,12 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                                       : "rgba(137, 129, 159, 0.12)"
                                   }`,
                                   backgroundColor: active
-                                    ? lane === "melody"
-                                      ? "#C5A77C"
-                                      : "#71849A"
+                                    ? activeColor
                                     : col === playStep
                                       ? "rgba(197, 167, 124, 0.14)"
                                       : isBlack
                                         ? "#15192A"
-                                        : col % 2 === 0
+                                        : col % stepsPerBeat === 0
                                           ? "#1D2236"
                                           : "#191E30",
                                   cursor: "pointer",
@@ -1115,326 +1346,689 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
               </div>
             )}
 
-            {decodedAudio && audioAnalysis && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 11 }}>
-                {/* Waveform Scrubber */}
-                <div
-                  style={{
-                    padding: "10px 12px",
-                    borderRadius: 12,
-                    backgroundColor: "#1F2438",
-                    border: "1px solid var(--border-strong)",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 8,
-                  }}
-                >
+            {decodedAudio && audioAnalysis && (() => {
+              const regions = audioAnalysis.climaxRegions.length > 0
+                ? audioAnalysis.climaxRegions
+                : decodedAudio.climaxRegions;
+              const winDurSec = (audioLoopBeats * 60) / audioAnalysis.detectedBpm;
+              const winEndSec = Math.min(decodedAudio.durationSec, audioStartSec + winDurSec);
+              const allMelodic = [
+                ...audioAnalysis.draft.melodyNotes,
+                ...(audioAnalysis.draft.harmonyNotes ?? []),
+                ...audioAnalysis.draft.bassNotes,
+              ];
+              const minMidi = allMelodic.length
+                ? Math.max(32, Math.min(...allMelodic.map((n) => n.midi)) - 2)
+                : 40;
+              const maxMidi = allMelodic.length
+                ? Math.min(98, Math.max(...allMelodic.map((n) => n.midi)) + 2)
+                : 84;
+              const midiSpan = Math.max(12, maxMidi - minMidi);
+              const effectiveDrumsOn =
+                incDrumsMode === "auto" ? audioAnalysis.hasPercussion : incDrumsMode;
+              const playheadWaveFrac =
+                importPlayBeat !== null && decodedAudio.durationSec > 0
+                  ? Math.min(
+                      1,
+                      Math.max(
+                        0,
+                        (audioStartSec +
+                          audioAnalysis.alignedOffsetSec +
+                          (importPlayBeat * 60) / audioAnalysis.detectedBpm) /
+                          decodedAudio.durationSec
+                      )
+                    )
+                  : null;
+
+              return (
+                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                  {/* Waveform Scrubber + Climax Markers + A/B Controls */}
+                  <div
+                    style={{
+                      padding: "10px 12px",
+                      borderRadius: 12,
+                      backgroundColor: "#1F2438",
+                      border: "1px solid var(--border-strong)",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 8,
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 8,
+                        flexWrap: "wrap",
+                        fontSize: 11.5,
+                        color: "var(--slate)",
+                      }}
+                    >
+                      <span style={{ fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums" }}>
+                        <strong style={{ color: "var(--ink)" }}>
+                          {formatTimeSec(audioStartSec)} → {formatTimeSec(winEndSec)}
+                        </strong>
+                        {" · "}
+                        {audioAnalysis.detectedBpm} BPM
+                        {" · "}
+                        {audioAnalysis.keyInfo.label}
+                        {" · "}
+                        {audioAnalysis.usedGridStep === 0.25 ? "1/16" : "1/8"}
+                      </span>
+
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                        {regions.length > 0 && (
+                          <button
+                            type="button"
+                            className="hw-btn"
+                            onClick={jumpToNextClimax}
+                            style={{
+                              padding: "3px 9px",
+                              fontSize: 11.5,
+                              fontWeight: 600,
+                              backgroundColor: "#292F47",
+                              color: "#E8CDA1",
+                              borderColor: "rgba(197, 167, 124, 0.45)",
+                            }}
+                          >
+                            {locale === "vi"
+                              ? `★ Đoạn cao trào (${(climaxIdx % regions.length) + 1}/${regions.length})`
+                              : `★ Next Climax (${(climaxIdx % regions.length) + 1}/${regions.length})`}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="hw-btn"
+                          onClick={toggleClipPlayback}
+                          style={{
+                            padding: "3px 10px",
+                            fontSize: 11.5,
+                            fontWeight: 600,
+                            backgroundColor: clipPlaying ? "#C5A77C" : "#292F47",
+                            color: clipPlaying ? "#171A28" : "var(--ink)",
+                            borderColor: clipPlaying ? "#D8BE98" : "var(--border)",
+                          }}
+                        >
+                          {clipPlaying
+                            ? locale === "vi"
+                              ? "■ Dừng bản gốc"
+                              : "■ Stop Original"
+                            : locale === "vi"
+                              ? "▶ Nghe đoạn gốc"
+                              : "▶ Play Original"}
+                        </button>
+                        <button
+                          type="button"
+                          className="hw-btn"
+                          onClick={toggleExtractedPlayback}
+                          style={{
+                            padding: "3px 10px",
+                            fontSize: 11.5,
+                            fontWeight: 600,
+                            backgroundColor: extractedPlaying ? "#A68FE8" : "#292F47",
+                            color: extractedPlaying ? "#141828" : "var(--ink)",
+                            borderColor: extractedPlaying ? "#C0AEF2" : "var(--border)",
+                          }}
+                        >
+                          {extractedPlaying
+                            ? locale === "vi"
+                              ? "■ Dừng Bi rơi"
+                              : "■ Stop Synth"
+                            : locale === "vi"
+                              ? "▶ Nghe bản Bi rơi"
+                              : "▶ Play Extracted Synth"}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Interactive Waveform with Climax Pins & Live Playhead */}
+                    <div
+                      onClick={(e) => {
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                        const maxStart = Math.max(
+                          0,
+                          decodedAudio.durationSec - Math.min(4, winDurSec * 0.45)
+                        );
+                        const nextStart = Math.max(
+                          0,
+                          Math.min(maxStart, frac * decodedAudio.durationSec - winDurSec * 0.15)
+                        );
+                        stopAllImportPlayback();
+                        setAudioStartSec(Number(nextStart.toFixed(2)));
+                      }}
+                      style={{
+                        position: "relative",
+                        height: 60,
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 2,
+                        cursor: "pointer",
+                        padding: "8px 2px 4px",
+                      }}
+                    >
+                      {decodedAudio.peaks.map((pk, idx) => {
+                        const barTime = (idx / decodedAudio.peaks.length) * decodedAudio.durationSec;
+                        const inWindow = barTime >= audioStartSec && barTime <= winEndSec;
+                        return (
+                          <div
+                            key={idx}
+                            style={{
+                              flex: 1,
+                              height: `${Math.max(10, Math.round(pk * 100))}%`,
+                              borderRadius: 2,
+                              backgroundColor: inWindow
+                                ? "#C5A77C"
+                                : "rgba(137, 129, 159, 0.32)",
+                            }}
+                          />
+                        );
+                      })}
+                      {/* Climax Markers */}
+                      {regions.map((reg, idx) => {
+                        const leftPct =
+                          decodedAudio.durationSec > 0
+                            ? Math.min(98, Math.max(1, (reg.startSec / decodedAudio.durationSec) * 100))
+                            : 0;
+                        return (
+                          <div
+                            key={`${reg.startSec}-${idx}`}
+                            title={`${locale === "vi" ? "Cao trào" : "Climax"} #${idx + 1} (${formatTimeSec(reg.startSec)})`}
+                            style={{
+                              position: "absolute",
+                              left: `${leftPct}%`,
+                              top: 0,
+                              bottom: 0,
+                              width: 1.5,
+                              backgroundColor: idx === 0 ? "#E8CDA1" : "rgba(232, 205, 161, 0.55)",
+                              pointerEvents: "none",
+                            }}
+                          >
+                            <span
+                              style={{
+                                position: "absolute",
+                                top: -2,
+                                left: 3,
+                                fontSize: 9,
+                                fontFamily: "var(--font-mono)",
+                                fontWeight: 700,
+                                color: "#E8CDA1",
+                                lineHeight: 1,
+                              }}
+                            >
+                              #{idx + 1}
+                            </span>
+                          </div>
+                        );
+                      })}
+                      {/* Live Playhead */}
+                      {playheadWaveFrac !== null && (
+                        <div
+                          style={{
+                            position: "absolute",
+                            left: `${playheadWaveFrac * 100}%`,
+                            top: 0,
+                            bottom: 0,
+                            width: 2,
+                            backgroundColor: "#EAE6EC",
+                            pointerEvents: "none",
+                          }}
+                        />
+                      )}
+                    </div>
+
+                    {/* Live Mini Piano-Roll Preview */}
+                    <div
+                      style={{
+                        borderRadius: 8,
+                        backgroundColor: "#141828",
+                        border: "1px solid var(--border)",
+                        padding: "6px 8px",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 4,
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          flexWrap: "wrap",
+                          gap: 8,
+                          fontSize: 10.5,
+                          color: "var(--slate)",
+                        }}
+                      >
+                        <span style={{ fontWeight: 600, color: "var(--ink-soft)" }}>
+                          {locale === "vi"
+                            ? "Xem trước nốt đa âm trích xuất"
+                            : "Extracted Polyphonic Note Map"}
+                        </span>
+                        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                            <span style={{ width: 8, height: 4, borderRadius: 2, backgroundColor: "#D8B478" }} />
+                            {locale === "vi" ? "Giai điệu" : "Melody"}
+                          </span>
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                            <span style={{ width: 8, height: 4, borderRadius: 2, backgroundColor: "#A68FE8" }} />
+                            {locale === "vi" ? "Hòa âm" : "Harmony"}
+                          </span>
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                            <span style={{ width: 8, height: 4, borderRadius: 2, backgroundColor: "#5DB8B0" }} />
+                            Bass
+                          </span>
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                            <span style={{ width: 8, height: 4, borderRadius: 2, backgroundColor: "#E07A7A" }} />
+                            {locale === "vi" ? "Trống" : "Drums"}
+                          </span>
+                        </div>
+                      </div>
+
+                      <svg
+                        viewBox="0 0 800 84"
+                        preserveAspectRatio="none"
+                        style={{ width: "100%", height: 84, display: "block" }}
+                      >
+                        {/* Beat / Measure gridlines */}
+                        {Array.from({ length: Math.ceil(audioLoopBeats / 4) + 1 }, (_, m) => {
+                          const x = ((m * 4) / audioLoopBeats) * 800;
+                          return (
+                            <line
+                              key={m}
+                              x1={x}
+                              y1={0}
+                              x2={x}
+                              y2={84}
+                              stroke="rgba(137, 129, 159, 0.18)"
+                              strokeWidth={1}
+                            />
+                          );
+                        })}
+                        {/* Bass notes */}
+                        {audioAnalysis.draft.bassNotes.map((n, i) => {
+                          const x = (n.beat / audioLoopBeats) * 800;
+                          const y = 72 - ((n.midi - minMidi) / midiSpan) * 66;
+                          const w = Math.max(4, (audioAnalysis.usedGridStep / audioLoopBeats) * 800 * 1.15);
+                          return (
+                            <rect
+                              key={`b-${i}`}
+                              x={x}
+                              y={y}
+                              width={w}
+                              height={4}
+                              rx={1.5}
+                              fill="#5DB8B0"
+                              opacity={0.9}
+                            />
+                          );
+                        })}
+                        {/* Harmony notes */}
+                        {(audioAnalysis.draft.harmonyNotes ?? []).map((n, i) => {
+                          const x = (n.beat / audioLoopBeats) * 800;
+                          const y = 72 - ((n.midi - minMidi) / midiSpan) * 66;
+                          const w = Math.max(4, (audioAnalysis.usedGridStep / audioLoopBeats) * 800 * 0.9);
+                          return (
+                            <rect
+                              key={`h-${i}`}
+                              x={x}
+                              y={y}
+                              width={w}
+                              height={3.6}
+                              rx={1.5}
+                              fill="#A68FE8"
+                              opacity={0.92}
+                            />
+                          );
+                        })}
+                        {/* Melody notes */}
+                        {audioAnalysis.draft.melodyNotes.map((n, i) => {
+                          const x = (n.beat / audioLoopBeats) * 800;
+                          const y = 72 - ((n.midi - minMidi) / midiSpan) * 66;
+                          const w = Math.max(4.5, (audioAnalysis.usedGridStep / audioLoopBeats) * 800 * 0.95);
+                          return (
+                            <rect
+                              key={`m-${i}`}
+                              x={x}
+                              y={y}
+                              width={w}
+                              height={4.2}
+                              rx={1.5}
+                              fill="#D8B478"
+                            />
+                          );
+                        })}
+                        {/* Drum hits along bottom rail */}
+                        {audioAnalysis.draft.drumNotes.map((d, i) => {
+                          const x = (d.beat / audioLoopBeats) * 800;
+                          return (
+                            <rect
+                              key={`d-${i}`}
+                              x={x}
+                              y={78}
+                              width={4}
+                              height={4.5}
+                              rx={1}
+                              fill="#E07A7A"
+                            />
+                          );
+                        })}
+                        {/* Moving Playhead */}
+                        {importPlayBeat !== null && (
+                          <line
+                            x1={(importPlayBeat / audioLoopBeats) * 800}
+                            y1={0}
+                            x2={(importPlayBeat / audioLoopBeats) * 800}
+                            y2={84}
+                            stroke="#EAE6EC"
+                            strokeWidth={2}
+                          />
+                        )}
+                      </svg>
+                    </div>
+                  </div>
+
+                  {/* Extraction Controls */}
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(auto-fit, minmax(156px, 1fr))",
+                      gap: 10,
+                      padding: 12,
+                      borderRadius: 12,
+                      backgroundColor: "#1F2438",
+                      border: "1px solid var(--border)",
+                    }}
+                  >
+                    <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5 }}>
+                      <span style={{ fontWeight: 600, color: "var(--slate)" }}>
+                        {locale === "vi" ? "Tên bài hát" : "Song Title"}
+                      </span>
+                      <input
+                        type="text"
+                        value={decodedAudio.title}
+                        onChange={(e) =>
+                          setDecodedAudio({ ...decodedAudio, title: e.target.value })
+                        }
+                        style={{
+                          padding: "5px 8px",
+                          borderRadius: 8,
+                          border: "1px solid var(--border-strong)",
+                          backgroundColor: "#141828",
+                          color: "var(--ink)",
+                          fontSize: 12.5,
+                        }}
+                      />
+                    </label>
+
+                    <div style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5 }}>
+                      <span style={{ fontWeight: 600, color: "var(--slate)" }}>
+                        BPM ({locale === "vi" ? "tự dò" : "auto"}: {audioAnalysis.detectedBpm})
+                      </span>
+                      <div style={{ display: "flex", gap: 4 }}>
+                        <input
+                          type="number"
+                          min={60}
+                          max={168}
+                          value={audioBpmOverride ?? audioAnalysis.detectedBpm}
+                          onChange={(e) => {
+                            const v = Number(e.target.value);
+                            setAudioBpmOverride(v >= 60 && v <= 168 ? v : null);
+                          }}
+                          style={{
+                            width: 60,
+                            padding: "4px 6px",
+                            borderRadius: 8,
+                            border: "1px solid var(--border-strong)",
+                            backgroundColor: "#141828",
+                            color: "var(--ink)",
+                            fontFamily: "var(--font-mono)",
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="hw-btn"
+                          style={{ padding: "3px 7px", fontSize: 11 }}
+                          onClick={() => {
+                            const cur = audioBpmOverride ?? audioAnalysis.detectedBpm;
+                            setAudioBpmOverride(Math.max(60, Math.round(cur / 2)));
+                          }}
+                        >
+                          ÷2
+                        </button>
+                        <button
+                          type="button"
+                          className="hw-btn"
+                          style={{ padding: "3px 7px", fontSize: 11 }}
+                          onClick={() => {
+                            const cur = audioBpmOverride ?? audioAnalysis.detectedBpm;
+                            setAudioBpmOverride(Math.min(168, Math.round(cur * 2)));
+                          }}
+                        >
+                          ×2
+                        </button>
+                      </div>
+                    </div>
+
+                    <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5 }}>
+                      <span style={{ fontWeight: 600, color: "var(--slate)" }}>
+                        {locale === "vi" ? "Độ dài đoạn trích" : "Extract Length"}
+                      </span>
+                      <select
+                        className="hw-select"
+                        value={audioLoopBeats}
+                        onChange={(e) => {
+                          stopAllImportPlayback();
+                          setAudioLoopBeats(Number(e.target.value));
+                        }}
+                      >
+                        <option value={8}>8 {locale === "vi" ? "phách" : "beats"}</option>
+                        <option value={16}>16 {locale === "vi" ? "phách" : "beats"}</option>
+                        <option value={24}>24 {locale === "vi" ? "phách" : "beats"}</option>
+                        <option value={32}>32 {locale === "vi" ? "phách (Điệp khúc)" : "beats (Chorus)"}</option>
+                        <option value={48}>48 {locale === "vi" ? "phách" : "beats"}</option>
+                        <option value={64}>64 {locale === "vi" ? "phách (Cao trào dài)" : "beats (Full Climax)"}</option>
+                      </select>
+                    </label>
+
+                    <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5 }}>
+                      <span style={{ fontWeight: 600, color: "var(--slate)" }}>
+                        {locale === "vi" ? "Độ mịn nhịp" : "Grid Precision"}
+                      </span>
+                      <select
+                        className="hw-select"
+                        value={String(audioGridMode)}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setAudioGridMode(v === "auto" ? "auto" : (Number(v) as 0.25 | 0.5));
+                        }}
+                      >
+                        <option value="auto">
+                          {locale === "vi"
+                            ? `Tự động (${audioAnalysis.detectedGridStep === 0.25 ? "1/16" : "1/8"})`
+                            : `Auto (${audioAnalysis.detectedGridStep === 0.25 ? "1/16" : "1/8"})`}
+                        </option>
+                        <option value="0.25">
+                          {locale === "vi" ? "1/16 (Rải nốt nhanh)" : "1/16 (Fast Arpeggios)"}
+                        </option>
+                        <option value="0.5">
+                          {locale === "vi" ? "1/8 (Mượt, thưa)" : "1/8 (Smooth)"}
+                        </option>
+                      </select>
+                    </label>
+
+                    <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5 }}>
+                      <span style={{ fontWeight: 600, color: "var(--slate)" }}>
+                        {locale === "vi" ? "Mật độ bắt nốt" : "Note Density"}
+                      </span>
+                      <select
+                        className="hw-select"
+                        value={audioDensity}
+                        onChange={(e) => setAudioDensity(e.target.value as ExtractionDensity)}
+                      >
+                        <option value="clean">{locale === "vi" ? "Gọn (Rõ nốt)" : "Clean"}</option>
+                        <option value="balanced">{locale === "vi" ? "Cân bằng" : "Balanced"}</option>
+                        <option value="rich">{locale === "vi" ? "Chi tiết (Đa âm)" : "Rich (Polyphonic)"}</option>
+                      </select>
+                    </label>
+
+                    <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5 }}>
+                      <span style={{ fontWeight: 600, color: "var(--slate)" }}>
+                        {locale === "vi" ? "Âm sắc giai điệu" : "Lead Voice"}
+                      </span>
+                      <select
+                        className="hw-select"
+                        value={draft.leadVoice}
+                        onChange={(e) =>
+                          setDraft({ ...draft, leadVoice: e.target.value as MelodicInstrumentId })
+                        }
+                      >
+                        {LEAD_VOICES.map((v) => (
+                          <option key={v.id} value={v.id}>
+                            {locale === "vi" ? v.labelVi : v.labelEn}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5 }}>
+                      <span style={{ fontWeight: 600, color: "var(--slate)" }}>
+                        {locale === "vi" ? "Âm sắc trầm (Bass)" : "Bass Voice"}
+                      </span>
+                      <select
+                        className="hw-select"
+                        value={bassVoiceTouched ? draft.bassVoice : audioAnalysis.draft.bassVoice}
+                        onChange={(e) => {
+                          setBassVoiceTouched(true);
+                          setDraft({ ...draft, bassVoice: e.target.value as MelodicInstrumentId });
+                        }}
+                      >
+                        {BASS_VOICES.map((v) => (
+                          <option key={v.id} value={v.id}>
+                            {locale === "vi" ? v.labelVi : v.labelEn}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5 }}>
+                      <span style={{ fontWeight: 600, color: "var(--slate)" }}>
+                        {locale === "vi" ? "Tông nhạc phát hiện" : "Detected Key"}
+                      </span>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, height: 28 }}>
+                        <span
+                          style={{
+                            fontFamily: "var(--font-mono)",
+                            fontWeight: 700,
+                            fontSize: 12,
+                            color: "var(--ink)",
+                          }}
+                        >
+                          {audioAnalysis.keyInfo.label}
+                        </span>
+                        <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11 }}>
+                          <input
+                            type="checkbox"
+                            checked={audioSnapKey}
+                            onChange={(e) => setAudioSnapKey(e.target.checked)}
+                          />
+                          <span>{locale === "vi" ? "Nắn tông" : "Snap Key"}</span>
+                        </label>
+                      </div>
+                    </label>
+                  </div>
+
+                  {/* Extracted 4-Voice Polyphonic Lanes Summary */}
                   <div
                     style={{
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "space-between",
-                      fontSize: 11,
-                      color: "var(--slate)",
-                      fontFamily: "var(--font-mono)",
+                      flexWrap: "wrap",
+                      gap: 10,
+                      padding: "8px 12px",
+                      borderRadius: 10,
+                      backgroundColor: "#1F2438",
+                      border: "1px solid var(--border)",
+                      fontSize: 12,
                     }}
                   >
-                    <span>
-                      {locale === "vi"
-                        ? "Bấm lên sóng âm để chọn đoạn điệp khúc trích xuất:"
-                        : "Click waveform to choose extract window:"}{" "}
-                      <strong style={{ color: "var(--ink)" }}>
-                        {formatTimeSec(audioStartSec)} →{" "}
-                        {formatTimeSec(
-                          Math.min(
-                            decodedAudio.durationSec,
-                            audioStartSec + (audioLoopBeats * 60) / audioAnalysis.detectedBpm
-                          )
-                        )}
-                      </strong>
-                    </span>
-                    <button
-                      type="button"
-                      className="hw-btn"
-                      onClick={toggleClipPlayback}
+                    <div
                       style={{
-                        padding: "3px 10px",
-                        fontSize: 11.5,
-                        fontWeight: 600,
-                        backgroundColor: clipPlaying ? "#C5A77C" : "#292F47",
-                        color: clipPlaying ? "#171A28" : "var(--ink)",
-                        borderColor: clipPlaying ? "#D8BE98" : "var(--border)",
+                        display: "flex",
+                        gap: 14,
+                        flexWrap: "wrap",
+                        fontVariantNumeric: "tabular-nums",
                       }}
                     >
-                      {clipPlaying
-                        ? locale === "vi"
-                          ? "■ Dừng đoạn gốc"
-                          : "■ Stop Original"
-                        : locale === "vi"
-                          ? "▶ Nghe đoạn gốc"
-                          : "▶ Play Original Clip"}
-                    </button>
-                  </div>
-
-                  <div
-                    onClick={(e) => {
-                      const rect = e.currentTarget.getBoundingClientRect();
-                      const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-                      const winDur = (audioLoopBeats * 60) / audioAnalysis.detectedBpm;
-                      const maxStart = Math.max(0, decodedAudio.durationSec - Math.min(4, winDur * 0.5));
-                      const nextStart = Math.max(
-                        0,
-                        Math.min(maxStart, frac * decodedAudio.durationSec - winDur * 0.2)
-                      );
-                      stopClipPlayback();
-                      setAudioStartSec(Number(nextStart.toFixed(2)));
-                    }}
-                    style={{
-                      height: 64,
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 2,
-                      cursor: "pointer",
-                      padding: "4px 2px",
-                    }}
-                  >
-                    {decodedAudio.peaks.map((pk, idx) => {
-                      const barTime = (idx / decodedAudio.peaks.length) * decodedAudio.durationSec;
-                      const winEnd =
-                        audioStartSec + (audioLoopBeats * 60) / audioAnalysis.detectedBpm;
-                      const inWindow = barTime >= audioStartSec && barTime <= winEnd;
-                      return (
-                        <div
-                          key={idx}
-                          style={{
-                            flex: 1,
-                            height: `${Math.max(10, Math.round(pk * 100))}%`,
-                            borderRadius: 2,
-                            backgroundColor: inWindow
-                              ? "#C5A77C"
-                              : "rgba(137, 129, 159, 0.34)",
-                          }}
-                        />
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Extraction Controls */}
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))",
-                    gap: 10,
-                    padding: 12,
-                    borderRadius: 12,
-                    backgroundColor: "#1F2438",
-                    border: "1px solid var(--border)",
-                  }}
-                >
-                  <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5 }}>
-                    <span style={{ fontWeight: 600, color: "var(--slate)" }}>
-                      {locale === "vi" ? "Tên bài hát" : "Song Title"}
-                    </span>
-                    <input
-                      type="text"
-                      value={decodedAudio.title}
-                      onChange={(e) =>
-                        setDecodedAudio({ ...decodedAudio, title: e.target.value })
-                      }
-                      style={{
-                        padding: "5px 8px",
-                        borderRadius: 8,
-                        border: "1px solid var(--border-strong)",
-                        backgroundColor: "#141828",
-                        color: "var(--ink)",
-                        fontSize: 12.5,
-                      }}
-                    />
-                  </label>
-
-                  <div style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5 }}>
-                    <span style={{ fontWeight: 600, color: "var(--slate)" }}>
-                      BPM ({locale === "vi" ? "tự dò" : "auto"}: {audioAnalysis.detectedBpm})
-                    </span>
-                    <div style={{ display: "flex", gap: 4 }}>
-                      <input
-                        type="number"
-                        min={60}
-                        max={160}
-                        value={audioBpmOverride ?? audioAnalysis.detectedBpm}
-                        onChange={(e) => {
-                          const v = Number(e.target.value);
-                          setAudioBpmOverride(v >= 60 && v <= 160 ? v : null);
-                        }}
-                        style={{
-                          width: 62,
-                          padding: "4px 6px",
-                          borderRadius: 8,
-                          border: "1px solid var(--border-strong)",
-                          backgroundColor: "#141828",
-                          color: "var(--ink)",
-                          fontFamily: "var(--font-mono)",
-                        }}
-                      />
-                      <button
-                        type="button"
-                        className="hw-btn"
-                        style={{ padding: "3px 7px", fontSize: 11 }}
-                        onClick={() => {
-                          const cur = audioBpmOverride ?? audioAnalysis.detectedBpm;
-                          setAudioBpmOverride(Math.max(60, Math.round(cur / 2)));
-                        }}
-                      >
-                        ÷2
-                      </button>
-                      <button
-                        type="button"
-                        className="hw-btn"
-                        style={{ padding: "3px 7px", fontSize: 11 }}
-                        onClick={() => {
-                          const cur = audioBpmOverride ?? audioAnalysis.detectedBpm;
-                          setAudioBpmOverride(Math.min(160, Math.round(cur * 2)));
-                        }}
-                      >
-                        ×2
-                      </button>
-                    </div>
-                  </div>
-
-                  <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5 }}>
-                    <span style={{ fontWeight: 600, color: "var(--slate)" }}>
-                      {locale === "vi" ? "Độ dài vòng lặp" : "Loop Length"}
-                    </span>
-                    <select
-                      className="hw-select"
-                      value={audioLoopBeats}
-                      onChange={(e) => setAudioLoopBeats(Number(e.target.value))}
-                    >
-                      <option value={8}>8 beats</option>
-                      <option value={16}>16 beats</option>
-                      <option value={24}>24 beats</option>
-                    </select>
-                  </label>
-
-                  <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5 }}>
-                    <span style={{ fontWeight: 600, color: "var(--slate)" }}>
-                      {locale === "vi" ? "Mật độ bắt nốt" : "Note Density"}
-                    </span>
-                    <select
-                      className="hw-select"
-                      value={audioDensity}
-                      onChange={(e) => setAudioDensity(e.target.value as ExtractionDensity)}
-                    >
-                      <option value="clean">{locale === "vi" ? "Gọn (Rõ nốt)" : "Clean"}</option>
-                      <option value="balanced">{locale === "vi" ? "Cân bằng" : "Balanced"}</option>
-                      <option value="rich">{locale === "vi" ? "Dày (Chi tiết)" : "Rich"}</option>
-                    </select>
-                  </label>
-
-                  <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5 }}>
-                    <span style={{ fontWeight: 600, color: "var(--slate)" }}>
-                      {locale === "vi" ? "Âm sắc giai điệu" : "Lead Voice"}
-                    </span>
-                    <select
-                      className="hw-select"
-                      value={draft.leadVoice}
-                      onChange={(e) =>
-                        setDraft({ ...draft, leadVoice: e.target.value as MelodicInstrumentId })
-                      }
-                    >
-                      {LEAD_VOICES.map((v) => (
-                        <option key={v.id} value={v.id}>
-                          {locale === "vi" ? v.labelVi : v.labelEn}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5 }}>
-                    <span style={{ fontWeight: 600, color: "var(--slate)" }}>
-                      {locale === "vi" ? "Tông nhạc phát hiện" : "Detected Key"}
-                    </span>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8, height: 28 }}>
-                      <span
-                        style={{
-                          fontFamily: "var(--font-mono)",
-                          fontWeight: 700,
-                          fontSize: 12,
-                          color: "var(--ink)",
-                        }}
-                      >
-                        {audioAnalysis.keyInfo.label}
-                      </span>
-                      <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11 }}>
+                      <label style={{ display: "flex", alignItems: "center", gap: 5, cursor: "pointer" }}>
                         <input
                           type="checkbox"
-                          checked={audioSnapKey}
-                          onChange={(e) => setAudioSnapKey(e.target.checked)}
+                          checked={incMelody}
+                          onChange={(e) => setIncMelody(e.target.checked)}
                         />
-                        <span>{locale === "vi" ? "Nắn đúng tông" : "Snap Key"}</span>
+                        <span>
+                          <strong style={{ color: "#D8B478" }}>
+                            {audioAnalysis.draft.melodyNotes.length}
+                          </strong>{" "}
+                          {locale === "vi" ? "Giai điệu" : "Melody"}
+                        </span>
+                      </label>
+                      <label style={{ display: "flex", alignItems: "center", gap: 5, cursor: "pointer" }}>
+                        <input
+                          type="checkbox"
+                          checked={incHarmony}
+                          onChange={(e) => setIncHarmony(e.target.checked)}
+                        />
+                        <span>
+                          <strong style={{ color: "#A68FE8" }}>
+                            {(audioAnalysis.draft.harmonyNotes ?? []).length}
+                          </strong>{" "}
+                          {locale === "vi" ? "Hòa âm" : "Harmony"}
+                        </span>
+                      </label>
+                      <label style={{ display: "flex", alignItems: "center", gap: 5, cursor: "pointer" }}>
+                        <input
+                          type="checkbox"
+                          checked={incBass}
+                          onChange={(e) => setIncBass(e.target.checked)}
+                        />
+                        <span>
+                          <strong style={{ color: "#5DB8B0" }}>
+                            {audioAnalysis.draft.bassNotes.length}
+                          </strong>{" "}
+                          Bass
+                        </span>
+                      </label>
+                      <label style={{ display: "flex", alignItems: "center", gap: 5, cursor: "pointer" }}>
+                        <input
+                          type="checkbox"
+                          checked={effectiveDrumsOn}
+                          onChange={(e) => setIncDrumsMode(e.target.checked)}
+                        />
+                        <span>
+                          <strong style={{ color: "#E07A7A" }}>
+                            {audioAnalysis.draft.drumNotes.length}
+                          </strong>{" "}
+                          {locale === "vi" ? "Trống" : "Drums"}
+                          {incDrumsMode === "auto" && !audioAnalysis.hasPercussion && (
+                            <span style={{ marginLeft: 5, fontSize: 10.5, color: "var(--slate)" }}>
+                              ({locale === "vi" ? "tự tắt: độc tấu" : "auto-off: solo"})
+                            </span>
+                          )}
+                        </span>
                       </label>
                     </div>
-                  </label>
-                </div>
-
-                {/* Extracted Lanes Summary */}
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    flexWrap: "wrap",
-                    gap: 10,
-                    padding: "8px 12px",
-                    borderRadius: 10,
-                    backgroundColor: "#1F2438",
-                    border: "1px solid var(--border)",
-                    fontSize: 12,
-                  }}
-                >
-                  <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
-                    <label style={{ display: "flex", alignItems: "center", gap: 5, cursor: "pointer" }}>
-                      <input
-                        type="checkbox"
-                        checked={incMelody}
-                        onChange={(e) => setIncMelody(e.target.checked)}
-                      />
-                      <span>
-                        <strong>{audioAnalysis.draft.melodyNotes.length}</strong>{" "}
-                        {locale === "vi" ? "Nốt giai điệu" : "Melody"}
-                      </span>
-                    </label>
-                    <label style={{ display: "flex", alignItems: "center", gap: 5, cursor: "pointer" }}>
-                      <input
-                        type="checkbox"
-                        checked={incBass}
-                        onChange={(e) => setIncBass(e.target.checked)}
-                      />
-                      <span>
-                        <strong>{audioAnalysis.draft.bassNotes.length}</strong> Bass
-                      </span>
-                    </label>
-                    <label style={{ display: "flex", alignItems: "center", gap: 5, cursor: "pointer" }}>
-                      <input
-                        type="checkbox"
-                        checked={incDrums}
-                        onChange={(e) => setIncDrums(e.target.checked)}
-                      />
-                      <span>
-                        <strong>{audioAnalysis.draft.drumNotes.length}</strong>{" "}
-                        {locale === "vi" ? "Nhịp trống" : "Drums"}
-                      </span>
-                    </label>
+                    <span style={{ fontSize: 11, color: "var(--slate)" }}>
+                      {locale === "vi"
+                        ? "Nhiều bi sẽ chạy song song cho Giai điệu, Hòa âm và Bass."
+                        : "Multiple synced marbles run in parallel for Melody, Harmony & Bass."}
+                    </span>
                   </div>
-                  <span style={{ fontSize: 11, color: "var(--slate)" }}>
-                    {locale === "vi"
-                      ? "Gợi ý: mở Piano Roll nếu muốn chỉnh lại vài nốt cho sắc nét hơn."
-                      : "Tip: Use Edit in Piano Roll to fine-tune extracted notes anytime."}
-                  </span>
                 </div>
-              </div>
-            )}
+              );
+            })()}
 
             {parsedMidi && (
               <div
@@ -1553,15 +2147,18 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                   <span style={{ fontWeight: 600, color: "var(--slate)" }}>
                     {locale === "vi" ? "Độ dài vòng lặp" : "Loop Length"}
                   </span>
-                  <select
-                    className="hw-select"
-                    value={midiLoopBeats}
-                    onChange={(e) => setMidiLoopBeats(Number(e.target.value))}
-                  >
-                    <option value={8}>8 beats</option>
-                    <option value={16}>16 beats</option>
-                    <option value={24}>24 beats</option>
-                  </select>
+                    <select
+                      className="hw-select"
+                      value={midiLoopBeats}
+                      onChange={(e) => setMidiLoopBeats(Number(e.target.value))}
+                    >
+                      <option value={8}>8 beats</option>
+                      <option value={16}>16 beats</option>
+                      <option value={24}>24 beats</option>
+                      <option value={32}>32 beats</option>
+                      <option value={48}>48 beats</option>
+                      <option value={64}>64 beats</option>
+                    </select>
                 </label>
 
                 <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5 }}>
@@ -1631,7 +2228,7 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                   onClick={() => {
                     const converted = buildImportedDraft();
                     if (converted) {
-                      stopClipPlayback();
+                      stopAllImportPlayback();
                       setDraft(converted);
                       setTab("compose");
                     }
@@ -1652,7 +2249,7 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                   onClick={() => {
                     const converted = buildImportedDraft();
                     if (converted) {
-                      stopClipPlayback();
+                      stopAllImportPlayback();
                       handleBuildNow(converted);
                     }
                   }}

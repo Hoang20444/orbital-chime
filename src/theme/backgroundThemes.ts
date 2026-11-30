@@ -32,6 +32,8 @@ export type WorldCategory =
 
 export type GraphicsQuality = "high" | "low";
 
+export type BackdropDensityMode = "focus" | "scenic";
+
 export type WorldLuminance = "dark" | "medium" | "bright";
 
 export interface GradientStop {
@@ -103,7 +105,7 @@ export interface BackgroundThemeConfig {
   transitionColorHex: string;
 }
 
-export const DEFAULT_BACKGROUND_THEME_ID: BackgroundThemeId = "sakura_sanctuary";
+export const DEFAULT_BACKGROUND_THEME_ID: BackgroundThemeId = "vinyl_memories";
 
 const DARK_READABILITY: WorldReadabilitySpec = {
   luminance: "dark",

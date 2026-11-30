@@ -76,6 +76,9 @@ export type Strings = {
   galleryQualityLabel: string;
   galleryQualityHigh: string;
   galleryQualityLite: string;
+  galleryBackdropLabel: string;
+  galleryBackdropFocus: string;
+  galleryBackdropScenic: string;
   galleryInteractiveBadge: string;
   galleryMechanicEnv: string;
   galleryMechanicMusic: string;
@@ -187,6 +190,9 @@ export const I18N: Record<Locale, Strings> = {
     galleryQualityLabel: "Quality",
     galleryQualityHigh: "High",
     galleryQualityLite: "Lite (Weak PC)",
+    galleryBackdropLabel: "Stage",
+    galleryBackdropFocus: "Focus",
+    galleryBackdropScenic: "Scenic",
     galleryInteractiveBadge: "Interactive",
     galleryMechanicEnv: "Environment",
     galleryMechanicMusic: "Musical Voice",
@@ -297,6 +303,9 @@ export const I18N: Record<Locale, Strings> = {
     galleryQualityLabel: "Đồ họa",
     galleryQualityHigh: "Cao",
     galleryQualityLite: "Nhẹ (Máy yếu)",
+    galleryBackdropLabel: "Nền",
+    galleryBackdropFocus: "Tập trung",
+    galleryBackdropScenic: "Phong cảnh",
     galleryInteractiveBadge: "Tương tác",
     galleryMechanicEnv: "Môi trường",
     galleryMechanicMusic: "Âm sắc riêng",

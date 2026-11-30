@@ -41,8 +41,8 @@ const WORLD_ATMOSPHERES: Partial<Record<BackgroundThemeId, WorldAtmosphereSpec>>
   },
   vinyl_memories: {
     sunDirection: [-0.14, 0.58, 0.80],
-    fogHex: 0x1c1412,
-    fogDensity: 0.00035,
+    fogHex: 0x281e1a,
+    fogDensity: 0.00028,
     agxExposureScale: 1.08,
   },
   abyssal_bloom: {

@@ -3,15 +3,18 @@ import {
   DEFAULT_BACKGROUND_THEME_ID,
   getBackgroundTheme,
   isValidBackgroundThemeId,
+  type BackdropDensityMode,
   type BackgroundThemeConfig,
   type BackgroundThemeId,
   type GraphicsQuality,
 } from "./backgroundThemes.ts";
 import { paintWorldBackdrop2D } from "./worlds/worldPainters2d.ts";
 
-const THEME_STORAGE_KEY = "orbital_chime_bg_theme_v2";
+const THEME_STORAGE_KEY = "orbital_chime_bg_theme_v3";
 const QUALITY_STORAGE_KEY = "orbital_chime_gfx_quality_v1";
+const BACKDROP_MODE_STORAGE_KEY = "orbital_chime_backdrop_mode_v1";
 const TRANSITION_SEC = 0.52;
+const FOCUS_TRANSITION_SEC = 0.38;
 
 export interface ThemeTransitionState {
   appliedId: BackgroundThemeId;
@@ -22,6 +25,9 @@ export interface ThemeTransitionState {
   blend: number;
   isTransitioning: boolean;
   quality: GraphicsQuality;
+  backdropMode: BackdropDensityMode;
+  /** Smoothly interpolated focus amount: 1.0 = Focus Stage, 0.0 = Scenic */
+  focusBlend: number;
 }
 
 function smoothstep(t: number): number {
@@ -29,7 +35,32 @@ function smoothstep(t: number): number {
   return c * c * (3 - 2 * c);
 }
 
+function parseUrlOverrides(): {
+  worldId?: BackgroundThemeId;
+  backdropMode?: BackdropDensityMode;
+} {
+  try {
+    if (typeof window === "undefined") return {};
+    const search = new URLSearchParams(window.location.search);
+    const hashRaw = window.location.hash.startsWith("#")
+      ? window.location.hash.slice(1)
+      : window.location.hash;
+    const hash = new URLSearchParams(hashRaw);
+    const worldParam = hash.get("world") ?? search.get("world");
+    const backdropParam = hash.get("backdrop") ?? search.get("backdrop");
+    return {
+      worldId: worldParam && isValidBackgroundThemeId(worldParam) ? worldParam : undefined,
+      backdropMode:
+        backdropParam === "focus" || backdropParam === "scenic" ? backdropParam : undefined,
+    };
+  } catch {
+    return {};
+  }
+}
+
 function loadPersistedThemeId(): BackgroundThemeId {
+  const url = parseUrlOverrides();
+  if (url.worldId) return url.worldId;
   try {
     if (typeof window === "undefined" || !window.localStorage) {
       return DEFAULT_BACKGROUND_THEME_ID;
@@ -77,6 +108,31 @@ function savePersistedQuality(q: GraphicsQuality): void {
   }
 }
 
+function loadPersistedBackdropMode(): BackdropDensityMode {
+  const url = parseUrlOverrides();
+  if (url.backdropMode) return url.backdropMode;
+  try {
+    if (typeof window === "undefined" || !window.localStorage) {
+      return "focus";
+    }
+    const raw = window.localStorage.getItem(BACKDROP_MODE_STORAGE_KEY);
+    if (raw === "focus" || raw === "scenic") return raw;
+  } catch {
+    // ignore storage errors
+  }
+  return "focus";
+}
+
+function savePersistedBackdropMode(mode: BackdropDensityMode): void {
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      window.localStorage.setItem(BACKDROP_MODE_STORAGE_KEY, mode);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 class BackgroundThemeManager {
   private appliedId: BackgroundThemeId;
   private previewId: BackgroundThemeId | null = null;
@@ -85,6 +141,10 @@ class BackgroundThemeManager {
   private blend = 1;
   private transitionStartTime = performance.now();
   private quality: GraphicsQuality;
+  private backdropMode: BackdropDensityMode;
+  private focusFrom: number;
+  private focusTo: number;
+  private focusStartTime = performance.now();
   private listeners = new Set<() => void>();
 
   private cache2D = new Map<BackgroundThemeId, HTMLCanvasElement>();
@@ -96,6 +156,10 @@ class BackgroundThemeManager {
     this.fromId = saved;
     this.toId = saved;
     this.quality = loadPersistedQuality();
+    this.backdropMode = loadPersistedBackdropMode();
+    const initialFocus = this.backdropMode === "focus" ? 1 : 0;
+    this.focusFrom = initialFocus;
+    this.focusTo = initialFocus;
   }
 
   public getAllThemes(): readonly BackgroundThemeConfig[] {
@@ -131,6 +195,32 @@ class BackgroundThemeManager {
     this.quality = next;
     savePersistedQuality(next);
     this.notify();
+  }
+
+  public getBackdropMode(): BackdropDensityMode {
+    return this.backdropMode;
+  }
+
+  public setBackdropMode(next: BackdropDensityMode): void {
+    if (this.backdropMode === next) return;
+    const now = performance.now();
+    this.focusFrom = this.computeFocusBlend(now);
+    this.focusTo = next === "focus" ? 1 : 0;
+    this.focusStartTime = now;
+    this.backdropMode = next;
+    savePersistedBackdropMode(next);
+    this.notify();
+  }
+
+  private computeFocusBlend(now: number): number {
+    if (Math.abs(this.focusFrom - this.focusTo) < 0.001) return this.focusTo;
+    const elapsed = Math.max(0, (now - this.focusStartTime) / 1000);
+    const t = smoothstep(Math.min(1, elapsed / FOCUS_TRANSITION_SEC));
+    if (t >= 1) {
+      this.focusFrom = this.focusTo;
+      return this.focusTo;
+    }
+    return this.focusFrom + (this.focusTo - this.focusFrom) * t;
   }
 
   public subscribe(fn: () => void): () => void {
@@ -213,6 +303,8 @@ class BackgroundThemeManager {
       blend: eased,
       isTransitioning: this.blend < 1 && this.fromId !== this.toId,
       quality: this.quality,
+      backdropMode: this.backdropMode,
+      focusBlend: this.computeFocusBlend(now),
     };
   }
 

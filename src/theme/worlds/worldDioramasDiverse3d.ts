@@ -195,12 +195,14 @@ function createNeonAfterglow(quality: GraphicsQuality): WorldDiorama3D {
   // Floating holographic advertisements flanking left & right skyline
   const holoGeo = new THREE.PlaneGeometry(165, 220);
   const holoLeft = new THREE.Mesh(holoGeo, holoMatL);
-  holoLeft.position.set(-485, 118, -165);
-  holoLeft.rotation.y = 0.24;
+  holoLeft.position.set(-555, 118, -172);
+  holoLeft.rotation.y = 0.26;
+  holoLeft.userData.__focusOpacityScale = 0.26;
 
   const holoRight = new THREE.Mesh(holoGeo, holoMatR);
-  holoRight.position.set(492, 105, -168);
-  holoRight.rotation.y = -0.24;
+  holoRight.position.set(560, 105, -175);
+  holoRight.rotation.y = -0.26;
+  holoRight.userData.__focusOpacityScale = 0.26;
   group.add(holoLeft, holoRight);
 
   // Two sweeping glowing electronic light-tracks matching the slipstream physics bands!
@@ -235,6 +237,8 @@ function createNeonAfterglow(quality: GraphicsQuality): WorldDiorama3D {
 
   const trackMesh1 = new THREE.Mesh(new THREE.TubeGeometry(trackCurve1, 40, 3.2, 6, false), trackMat1);
   const trackMesh2 = new THREE.Mesh(new THREE.TubeGeometry(trackCurve2, 40, 3.2, 6, false), trackMat2);
+  trackMesh1.userData.__focusHide = true;
+  trackMesh2.userData.__focusHide = true;
   group.add(trackMesh1, trackMesh2);
 
   // Instanced racing light-packets traveling along the glowing tracks
@@ -263,6 +267,7 @@ function createNeonAfterglow(quality: GraphicsQuality): WorldDiorama3D {
     packetInst.setColorAt(i, packetSeeds[i].lane === 0 ? cCyan : cPink);
   }
   if (packetInst.instanceColor) packetInst.instanceColor.needsUpdate = true;
+  packetInst.userData.__focusHide = true;
   group.add(packetInst);
 
   const setOpacity = makeOpacityController(group, shaderMats);
@@ -373,12 +378,13 @@ function createClockworkGarden(quality: GraphicsQuality): WorldDiorama3D {
     metalness: 0.35,
   });
   const clockGroup = new THREE.Group();
-  clockGroup.position.set(0, 30, -340);
+  clockGroup.position.set(0, 30, -410);
 
   const dialBack = new THREE.Mesh(new THREE.CylinderGeometry(245, 245, 14, 48), bronzeMat);
   dialBack.rotation.x = Math.PI * 0.5;
   const dialFace = new THREE.Mesh(new THREE.CircleGeometry(243, 48), dialMat);
   dialFace.position.z = 7.5;
+  dialFace.userData.__focusOpacityScale = 0.34;
   clockGroup.add(dialBack, dialFace);
 
   const bezel = new THREE.Mesh(new THREE.TorusGeometry(252, 16, 12, 48), brassMat);
@@ -403,7 +409,7 @@ function createClockworkGarden(quality: GraphicsQuality): WorldDiorama3D {
 
   // Swinging brass pendulum suspended below the astrolabe
   const pendulumPivot = new THREE.Group();
-  pendulumPivot.position.set(0, -180, -305);
+  pendulumPivot.position.set(0, -180, -365);
   const pendRod = new THREE.Mesh(new THREE.CylinderGeometry(4.5, 4.5, 290, 8), brassMat);
   pendRod.position.y = -145;
   const pendBob = new THREE.Mesh(new THREE.CylinderGeometry(48, 48, 16, 28), brassMat);
@@ -412,6 +418,7 @@ function createClockworkGarden(quality: GraphicsQuality): WorldDiorama3D {
   const pendCore = new THREE.Mesh(new THREE.CylinderGeometry(20, 20, 20, 18), warmGlowMat);
   pendCore.rotation.x = Math.PI * 0.5;
   pendCore.position.y = -290;
+  pendCore.userData.__focusOpacityScale = 0.36;
   pendulumPivot.add(pendRod, pendBob, pendCore);
 
   clockGroup.add(hourHand, minHand, centerCap);
@@ -822,10 +829,13 @@ function createKaleidoscope(quality: GraphicsQuality): WorldDiorama3D {
 
   const outerGroup = new THREE.Group();
   outerGroup.position.set(0, 0, -260);
+  outerGroup.userData.__focusOpacityScale = 0.35;
   const midGroup = new THREE.Group();
   midGroup.position.set(0, 0, -210);
+  midGroup.userData.__focusHide = true;
   const frameGroup = new THREE.Group();
   frameGroup.position.set(0, 0, -305);
+  frameGroup.userData.__focusOpacityScale = 0.35;
 
   const outerCount = quality === "high" ? 12 : 8;
   const outerGeo = new THREE.OctahedronGeometry(34, 0);
@@ -927,8 +937,16 @@ function createKaleidoscope(quality: GraphicsQuality): WorldDiorama3D {
       const breathe = 1 + energy * 0.035 + Math.sin(clock * 1.4) * 0.018;
       outerGroup.scale.setScalar(breathe);
       midGroup.scale.setScalar(1 + energy * 0.05);
-      wireMat1.opacity = 0.22 + energy * 0.2;
-      wireMat2.opacity = 0.2 + energy * 0.18;
+      const wMult1 =
+        typeof wireMat1.userData.__focusOpacityMult === "number"
+          ? wireMat1.userData.__focusOpacityMult
+          : 1;
+      const wMult2 =
+        typeof wireMat2.userData.__focusOpacityMult === "number"
+          ? wireMat2.userData.__focusOpacityMult
+          : 1;
+      wireMat1.opacity = (0.22 + energy * 0.2) * wMult1;
+      wireMat2.opacity = (0.2 + energy * 0.18) * wMult2;
     },
     dispose() {
       disposeObjectDeep(group);

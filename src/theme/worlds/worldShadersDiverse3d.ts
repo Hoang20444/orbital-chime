@@ -10,6 +10,10 @@ export function createNeonSkyAndGridShader(): THREE.ShaderMaterial {
       uTime: { value: 0 },
       uOpacity: { value: 1 },
       uPulse: { value: 0 },
+      uFocusAmount: { value: 1.0 },
+      uDesaturation: { value: 0.34 },
+      uVignette: { value: 0.32 },
+      uAudioBreath: { value: 0.0 },
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -22,71 +26,77 @@ export function createNeonSkyAndGridShader(): THREE.ShaderMaterial {
       uniform float uTime;
       uniform float uOpacity;
       uniform float uPulse;
+      uniform float uFocusAmount;
+      uniform float uDesaturation;
+      uniform float uVignette;
+      uniform float uAudioBreath;
       varying vec2 vUv;
 
       void main() {
-        // Sky gradient (deep midnight violet to neon magenta horizon)
-        vec3 skyTop = vec3(0.035, 0.02, 0.095);
-        vec3 skyMid = vec3(0.11, 0.035, 0.24);
-        vec3 skyHorizon = vec3(0.29, 0.075, 0.36);
+        // Sky gradient (deep midnight violet to restrained dusk magenta horizon)
+        vec3 skyTop = vec3(0.035, 0.022, 0.09);
+        vec3 skyMid = vec3(0.095, 0.038, 0.20);
+        vec3 skyHorizon = vec3(0.24, 0.075, 0.30);
 
         float horizon = 0.33;
         vec3 col;
+        float focusCalm = mix(1.0, 0.34, uFocusAmount);
 
         if (vUv.y >= horizon) {
           float sy = clamp((vUv.y - horizon) / (1.0 - horizon), 0.0, 1.0);
           col = mix(skyHorizon, skyMid, smoothstep(0.0, 0.42, sy));
           col = mix(col, skyTop, smoothstep(0.38, 1.0, sy));
 
-          // Retro-futuristic striped synthwave sun centered behind skyline
+          // Retro-futuristic striped synthwave sun (softened behind skyline in Focus mode)
           vec2 sunPos = vec2(0.5, horizon + 0.14);
           vec2 d = (vUv - sunPos) * vec2(1.55, 1.0);
           float dist = length(d);
-          float sunRadius = 0.155 + uPulse * 0.008;
+          float sunRadius = 0.145 + uPulse * 0.006;
           if (dist < sunRadius) {
             float t = clamp((vUv.y - (sunPos.y - sunRadius)) / (sunRadius * 2.0), 0.0, 1.0);
-            vec3 sunCol = mix(vec3(1.0, 0.19, 0.56), vec3(1.0, 0.82, 0.34), t);
-            // Classic outrun horizontal scan slices on lower sun
-            float sliceFreq = 26.0;
+            vec3 sunCol = mix(vec3(0.86, 0.22, 0.52), vec3(0.92, 0.72, 0.36), t);
+            float sliceFreq = 24.0;
             float sliceMask = smoothstep(0.42, 0.05, t);
-            float stripe = step(0.28 * sliceMask, fract((vUv.y - uTime * 0.015) * sliceFreq));
-            col = mix(col, sunCol, stripe * smoothstep(sunRadius, sunRadius - 0.012, dist));
+            float stripe = step(0.28 * sliceMask, fract((vUv.y - uTime * 0.012) * sliceFreq));
+            col = mix(col, sunCol, stripe * smoothstep(sunRadius, sunRadius - 0.014, dist) * mix(1.0, 0.32, uFocusAmount));
           }
 
           // Atmospheric sun halo bloom
-          float halo = exp(-dist * dist * 16.0);
-          col += vec3(0.95, 0.22, 0.58) * halo * (0.34 + uPulse * 0.26);
+          float halo = exp(-dist * dist * 14.0);
+          col += vec3(0.84, 0.22, 0.52) * halo * (0.28 + uPulse * 0.16) * mix(1.0, 0.45, uFocusAmount);
 
           // Subtle diagonal cyber-cloud streaks
-          float streak = sin(vUv.x * 11.0 + uTime * 0.18 + vUv.y * 5.0) * 0.5 + 0.5;
-          col += vec3(0.12, 0.38, 0.52) * streak * smoothstep(0.0, 0.6, sy) * 0.06;
+          float streak = sin(vUv.x * 11.0 + uTime * 0.15 + vUv.y * 5.0) * 0.5 + 0.5;
+          col += vec3(0.10, 0.32, 0.44) * streak * smoothstep(0.0, 0.6, sy) * 0.05 * focusCalm;
         } else {
-          // Perspective cyber-grid below horizon
+          // Perspective cyber-grid below horizon (whisper-soft in Focus mode)
           float depth = max(0.018, horizon - vUv.y);
           float z = 0.28 / depth;
           float gx = (vUv.x - 0.5) * z * 2.2;
-          float gz = z + uTime * 1.45;
+          float gz = z + uTime * mix(1.35, 0.65, uFocusAmount);
 
           float lineX = 1.0 - smoothstep(0.0, 0.055, abs(fract(gx + 0.5) - 0.5));
           float lineZ = 1.0 - smoothstep(0.0, 0.075, abs(fract(gz) - 0.5));
           float grid = max(lineX, lineZ);
 
-          // Distance fog into horizon
           float fade = smoothstep(0.0, 0.14, depth) * (1.0 - smoothstep(0.26, 0.34, depth) * 0.35);
-          vec3 floorBase = mix(vec3(0.15, 0.04, 0.24), vec3(0.03, 0.02, 0.08), clamp(depth / horizon, 0.0, 1.0));
-          vec3 gridCol = mix(vec3(0.16, 0.92, 1.0), vec3(1.0, 0.24, 0.68), smoothstep(0.1, 0.8, sin(gz * 0.4) * 0.5 + 0.5));
-          col = floorBase + gridCol * grid * fade * (0.62 + uPulse * 0.52);
+          vec3 floorBase = mix(vec3(0.12, 0.038, 0.20), vec3(0.03, 0.02, 0.075), clamp(depth / horizon, 0.0, 1.0));
+          vec3 gridCol = mix(vec3(0.16, 0.78, 0.88), vec3(0.86, 0.24, 0.60), smoothstep(0.1, 0.8, sin(gz * 0.4) * 0.5 + 0.5));
+          col = floorBase + gridCol * grid * fade * (0.52 + uPulse * 0.32) * focusCalm;
 
-          // Horizon neon glow seam
-          float seam = exp(-depth * 34.0);
-          col += vec3(1.0, 0.32, 0.72) * seam * (0.48 + uPulse * 0.35);
+          float seam = exp(-depth * 32.0);
+          col += vec3(0.86, 0.30, 0.64) * seam * (0.38 + uPulse * 0.22) * mix(1.0, 0.42, uFocusAmount);
         }
 
-        // Gentle center readability vignette so bright stage pieces pop cleanly
-        float edge = length((vUv - vec2(0.5, 0.5)) * vec2(1.15, 1.0));
-        col *= 1.0 - smoothstep(0.45, 0.98, edge) * 0.28;
+        // Focus desaturation + calm center well + gentle audio breathing + vignette
+        float luma = dot(col, vec3(0.299, 0.587, 0.114));
+        col = mix(col, vec3(luma), clamp(uDesaturation, 0.0, 0.48));
+        col *= 1.0 + uAudioBreath * 0.06;
 
-        gl_FragColor = vec4(col, uOpacity);
+        float edge = length((vUv - vec2(0.5, 0.5)) * vec2(1.15, 1.0));
+        col *= 1.0 - smoothstep(0.4, 0.98, edge) * uVignette;
+
+        gl_FragColor = vec4(clamp(col, 0.0, 1.0), uOpacity);
       }
     `,
     transparent: true,
@@ -241,6 +251,10 @@ export function createKaleidoscopeBackdropShader(): THREE.ShaderMaterial {
       uEnergy: { value: 0 },
       uHueShift: { value: 0 },
       uSpin: { value: 0 },
+      uFocusAmount: { value: 1.0 },
+      uDesaturation: { value: 0.36 },
+      uVignette: { value: 0.34 },
+      uAudioBreath: { value: 0.0 },
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -255,11 +269,15 @@ export function createKaleidoscopeBackdropShader(): THREE.ShaderMaterial {
       uniform float uEnergy;
       uniform float uHueShift;
       uniform float uSpin;
+      uniform float uFocusAmount;
+      uniform float uDesaturation;
+      uniform float uVignette;
+      uniform float uAudioBreath;
       varying vec2 vUv;
 
       vec3 palette(float t) {
-        vec3 a = vec3(0.22, 0.14, 0.34);
-        vec3 b = vec3(0.32, 0.28, 0.38);
+        vec3 a = vec3(0.20, 0.14, 0.32);
+        vec3 b = vec3(0.28, 0.24, 0.34);
         vec3 c = vec3(1.0, 1.0, 1.0);
         vec3 d = vec3(0.02, 0.33, 0.67);
         return a + b * cos(6.28318 * (c * t + d));
@@ -270,7 +288,6 @@ export function createKaleidoscopeBackdropShader(): THREE.ShaderMaterial {
         float r = length(p);
         float a = atan(p.y, p.x) + uSpin;
 
-        // 8-fold mirrored kaleidoscope symmetry
         float folds = 8.0;
         float sector = 6.2831853 / folds;
         a = mod(a, sector);
@@ -278,29 +295,32 @@ export function createKaleidoscopeBackdropShader(): THREE.ShaderMaterial {
 
         vec2 kp = vec2(cos(a), sin(a)) * r;
 
-        // Layered crystalline refraction facets (sharp stained-glass geometry)
-        float w1 = sin(kp.x * 19.0 - uTime * 0.8 + uEnergy * 1.4) * cos(kp.y * 17.0 + uTime * 0.55);
-        float w2 = abs(sin(r * 26.0 - uTime * 1.15 - a * 8.0));
-        float facet = abs(sin((kp.x * 1.3 + kp.y * 0.9) * 24.0 + uTime * 0.35));
-        float diamond = abs(fract((kp.x - kp.y) * 5.2 + uTime * 0.12) - 0.5);
+        float w1 = sin(kp.x * 16.0 - uTime * 0.6 + uEnergy * 1.1) * cos(kp.y * 14.0 + uTime * 0.45);
+        float w2 = abs(sin(r * 20.0 - uTime * 0.85 - a * 6.0));
+        float facet = abs(sin((kp.x * 1.2 + kp.y * 0.85) * 18.0 + uTime * 0.28));
+        float diamond = abs(fract((kp.x - kp.y) * 4.4 + uTime * 0.09) - 0.5);
 
         float pattern = 0.45 + 0.3 * w1 + 0.25 * w2;
-        vec3 base = vec3(0.04, 0.02, 0.11);
-        vec3 prism = palette(pattern * 0.72 + r * 0.6 + uHueShift * 0.18);
+        vec3 base = vec3(0.055, 0.04, 0.12);
+        vec3 prism = palette(pattern * 0.65 + r * 0.55 + uHueShift * 0.16);
 
-        // Crisp glowing stained-glass facet lines & specular caustics
-        float line = smoothstep(0.93, 0.995, facet) * (0.36 + uEnergy * 0.5);
-        float bevelGlint = (1.0 - smoothstep(0.0, 0.045, diamond)) * (0.28 + uEnergy * 0.35);
-        vec3 col = mix(base, prism, 0.56 + uEnergy * 0.2) + vec3(0.45, 0.96, 1.0) * line + vec3(1.0, 0.55, 0.95) * bevelGlint;
+        float lineScale = mix(1.0, 0.18, uFocusAmount);
+        float line = smoothstep(0.94, 0.995, facet) * (0.28 + uEnergy * 0.35) * lineScale;
+        float bevelGlint = (1.0 - smoothstep(0.0, 0.045, diamond)) * (0.22 + uEnergy * 0.26) * lineScale;
+        vec3 col = mix(base, prism, mix(0.52, 0.24, uFocusAmount) + uEnergy * 0.12)
+          + vec3(0.42, 0.86, 0.94) * line
+          + vec3(0.90, 0.52, 0.88) * bevelGlint;
 
-        // Subtle dark center well so gameplay bars & marbles stay crystal-clear
-        float centerCalm = smoothstep(0.0, 0.44, r);
-        col *= 0.38 + 0.62 * centerCalm;
+        // Wide calm velvet center well in Focus mode so notes & ball dominate cleanly
+        float centerCalm = smoothstep(0.08, mix(0.44, 0.72, uFocusAmount), r);
+        col = mix(base * 1.18, col, mix(0.38, 0.18, uFocusAmount) + mix(0.62, 0.82, uFocusAmount) * centerCalm);
 
-        // Soft outer vignette
-        col *= 1.0 - smoothstep(0.58, 1.08, r) * 0.36;
+        float luma = dot(col, vec3(0.299, 0.587, 0.114));
+        col = mix(col, vec3(luma), clamp(uDesaturation, 0.0, 0.48));
+        col *= 1.0 + uAudioBreath * 0.06;
+        col *= 1.0 - smoothstep(0.52, 1.08, r) * uVignette;
 
-        gl_FragColor = vec4(col, uOpacity);
+        gl_FragColor = vec4(clamp(col, 0.0, 1.0), uOpacity);
       }
     `,
     transparent: true,
@@ -318,6 +338,10 @@ export function createClockworkBackdropShader(): THREE.ShaderMaterial {
       uTime: { value: 0 },
       uOpacity: { value: 1 },
       uPulse: { value: 0 },
+      uFocusAmount: { value: 1.0 },
+      uDesaturation: { value: 0.28 },
+      uVignette: { value: 0.3 },
+      uAudioBreath: { value: 0.0 },
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -330,30 +354,37 @@ export function createClockworkBackdropShader(): THREE.ShaderMaterial {
       uniform float uTime;
       uniform float uOpacity;
       uniform float uPulse;
+      uniform float uFocusAmount;
+      uniform float uDesaturation;
+      uniform float uVignette;
+      uniform float uAudioBreath;
       varying vec2 vUv;
 
       void main() {
         vec3 topCol = vec3(0.11, 0.08, 0.055);
-        vec3 midCol = vec3(0.24, 0.16, 0.095);
-        vec3 botCol = vec3(0.09, 0.06, 0.04);
+        vec3 midCol = vec3(0.22, 0.15, 0.092);
+        vec3 botCol = vec3(0.085, 0.06, 0.04);
 
         vec3 col = mix(botCol, midCol, smoothstep(0.0, 0.45, vUv.y));
         col = mix(col, topCol, smoothstep(0.55, 1.0, vUv.y));
 
-        // Warm brass furnace lantern halo centered behind astrolabe
         vec2 d = (vUv - vec2(0.5, 0.54)) * vec2(1.3, 1.0);
-        float glow = exp(-dot(d, d) * 4.2);
-        col += vec3(0.42, 0.25, 0.09) * glow * (0.82 + uPulse * 0.32);
+        float glow = exp(-dot(d, d) * 3.8);
+        col += vec3(0.34, 0.21, 0.08) * glow * (0.65 + uPulse * 0.22) * mix(1.0, 0.45, uFocusAmount);
 
-        // Subtle Victorian architectural vertical ribs & blueprint grid
         float rib = exp(-pow(fract(vUv.x * 12.0) - 0.5, 2.0) * 180.0);
-        col += vec3(0.22, 0.15, 0.07) * rib * 0.14;
+        col += vec3(0.18, 0.12, 0.06) * rib * mix(0.14, 0.04, uFocusAmount);
 
-        // Soft floating golden ember shimmer
-        float wave = 0.5 + 0.5 * sin(vUv.x * 9.0 + uTime * 0.4) * cos(vUv.y * 7.0 - uTime * 0.3);
-        col += vec3(0.14, 0.09, 0.03) * wave * glow * 0.4;
+        float wave = 0.5 + 0.5 * sin(vUv.x * 9.0 + uTime * 0.35) * cos(vUv.y * 7.0 - uTime * 0.25);
+        col += vec3(0.12, 0.08, 0.03) * wave * glow * mix(0.35, 0.14, uFocusAmount);
 
-        gl_FragColor = vec4(col, uOpacity);
+        float luma = dot(col, vec3(0.299, 0.587, 0.114));
+        col = mix(col, vec3(luma), clamp(uDesaturation, 0.0, 0.45));
+        col *= 1.0 + uAudioBreath * 0.06;
+        float edge = length((vUv - 0.5) * vec2(1.18, 1.04));
+        col *= 1.0 - smoothstep(0.38, 0.98, edge) * uVignette;
+
+        gl_FragColor = vec4(clamp(col, 0.0, 1.0), uOpacity);
       }
     `,
     transparent: true,
@@ -371,6 +402,10 @@ export function createLastOrbitBackdropShader(): THREE.ShaderMaterial {
       uTime: { value: 0 },
       uOpacity: { value: 1 },
       uPulse: { value: 0 },
+      uFocusAmount: { value: 1.0 },
+      uDesaturation: { value: 0.22 },
+      uVignette: { value: 0.28 },
+      uAudioBreath: { value: 0.0 },
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -383,28 +418,36 @@ export function createLastOrbitBackdropShader(): THREE.ShaderMaterial {
       uniform float uTime;
       uniform float uOpacity;
       uniform float uPulse;
+      uniform float uFocusAmount;
+      uniform float uDesaturation;
+      uniform float uVignette;
+      uniform float uAudioBreath;
       varying vec2 vUv;
 
       void main() {
         vec3 deepTop = vec3(0.025, 0.04, 0.08);
-        vec3 midSpace = vec3(0.055, 0.095, 0.165);
+        vec3 midSpace = vec3(0.055, 0.095, 0.16);
         vec3 deepBot = vec3(0.02, 0.032, 0.065);
 
         vec3 col = mix(deepBot, midSpace, smoothstep(0.0, 0.55, vUv.y));
         col = mix(col, deepTop, smoothstep(0.55, 1.0, vUv.y));
 
-        // Diagonal Milky Way / atmospheric cyan-slate cosmic dust band
         float diag = (vUv.x * 0.65 + vUv.y * 0.75) - 0.72;
         float band = exp(-diag * diag * 12.0);
         float wisp = 0.5 + 0.5 * sin(vUv.x * 8.0 + vUv.y * 5.0 + uTime * 0.12);
-        col += vec3(0.11, 0.25, 0.39) * band * (0.45 + 0.55 * wisp);
+        col += vec3(0.10, 0.22, 0.34) * band * (0.45 + 0.55 * wisp) * mix(1.0, 0.55, uFocusAmount);
 
-        // Soft planetary atmospheric scatter in upper-right quadrant
         vec2 pDist = (vUv - vec2(0.68, 0.64)) * vec2(1.4, 1.0);
         float scatter = exp(-dot(pDist, pDist) * 5.0);
-        col += vec3(0.16, 0.44, 0.62) * scatter * (0.36 + uPulse * 0.22);
+        col += vec3(0.14, 0.38, 0.54) * scatter * (0.32 + uPulse * 0.16) * mix(1.0, 0.55, uFocusAmount);
 
-        gl_FragColor = vec4(col, uOpacity);
+        float luma = dot(col, vec3(0.299, 0.587, 0.114));
+        col = mix(col, vec3(luma), clamp(uDesaturation, 0.0, 0.4));
+        col *= 1.0 + uAudioBreath * 0.06;
+        float edge = length((vUv - 0.5) * vec2(1.18, 1.04));
+        col *= 1.0 - smoothstep(0.4, 0.98, edge) * uVignette;
+
+        gl_FragColor = vec4(clamp(col, 0.0, 1.0), uOpacity);
       }
     `,
     transparent: true,

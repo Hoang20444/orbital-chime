@@ -57,25 +57,32 @@ export function draftToMarbleSongDef(draft: CustomSongDraft): MarbleSongDef {
 
 export function marbleSongToDraft(song: MarbleSongDef): CustomSongDraft {
   const melodyNotes: SongNoteInput[] = [];
+  const harmonyNotes: SongNoteInput[] = [];
   const bassNotes: SongNoteInput[] = [];
   const drumNotes: DrumNoteInput[] = [];
   let leadVoice = song.chains[0]?.defaultInstrument ?? "piano";
   let bassVoice: CustomSongDraft["bassVoice"] = "bass";
+  let hasSixteenth = false;
 
   for (const chain of song.chains) {
     const isBass = chain.trackChannel.includes("bass");
+    const isHarmony = chain.trackChannel.includes("harmony");
     if (isBass && chain.defaultInstrument) {
       bassVoice = chain.defaultInstrument;
-    } else if (!chain.trackChannel.includes("perc") && chain.defaultInstrument) {
+    } else if (!chain.trackChannel.includes("perc") && !isHarmony && chain.defaultInstrument) {
       leadVoice = chain.defaultInstrument;
     }
 
     for (const n of chain.notes) {
+      const frac4 = Math.abs(((n.beat * 4) % 2 + 2) % 2 - 1);
+      if (frac4 < 0.08) hasSixteenth = true;
       if (n.drum) {
         drumNotes.push({ beat: n.beat, drum: n.drum });
       } else if (n.midi !== undefined) {
         if (isBass) {
           bassNotes.push({ beat: n.beat, midi: n.midi });
+        } else if (isHarmony) {
+          harmonyNotes.push({ beat: n.beat, midi: n.midi });
         } else {
           melodyNotes.push({ beat: n.beat, midi: n.midi });
         }
@@ -87,10 +94,12 @@ export function marbleSongToDraft(song: MarbleSongDef): CustomSongDraft {
     id: `remix_${song.id}_${Date.now()}`,
     title: `${song.titleEn} Remix`,
     bpm: song.bpm,
-    loopBeats: Math.min(24, song.loopBeats),
+    loopBeats: Math.min(64, song.loopBeats),
+    gridStep: hasSixteenth ? 0.25 : 0.5,
     leadVoice,
     bassVoice,
     melodyNotes,
+    harmonyNotes,
     bassNotes,
     drumNotes,
     createdAt: Date.now(),
@@ -103,6 +112,7 @@ export function createBlankDraft(): CustomSongDraft {
     title: "My Marble Melody",
     bpm: 108,
     loopBeats: 16,
+    gridStep: 0.5,
     leadVoice: "piano",
     bassVoice: "bass",
     melodyNotes: [
@@ -115,6 +125,7 @@ export function createBlankDraft(): CustomSongDraft {
       { beat: 4, midi: 65 },
       { beat: 5, midi: 64 },
     ],
+    harmonyNotes: [],
     bassNotes: [
       { beat: 0, midi: 48 },
       { beat: 2, midi: 43 },

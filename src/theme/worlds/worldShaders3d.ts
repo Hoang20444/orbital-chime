@@ -27,6 +27,10 @@ export function createBackdropQuadShader(
       uTime: { value: 0 },
       uOpacity: { value: 1 },
       uMode: { value: modeId },
+      uFocusAmount: { value: 1.0 },
+      uDesaturation: { value: 0.26 },
+      uVignette: { value: 0.28 },
+      uAudioBreath: { value: 0.0 },
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -43,6 +47,10 @@ export function createBackdropQuadShader(
       uniform float uTime;
       uniform float uOpacity;
       uniform float uMode;
+      uniform float uFocusAmount;
+      uniform float uDesaturation;
+      uniform float uVignette;
+      uniform float uAudioBreath;
       varying vec2 vUv;
 
       float hash21(vec2 p) {
@@ -72,57 +80,73 @@ export function createBackdropQuadShader(
         if (uMode < 0.5) {
           float mist = sin(vUv.x * 5.0 + uTime * 0.25) * 0.5 + 0.5;
           float band = smoothstep(0.22, 0.62, y) * (1.0 - smoothstep(0.62, 0.92, y));
-          col += vec3(0.05, 0.03, 0.04) * band * mist;
+          col += vec3(0.035, 0.022, 0.03) * band * mist * (1.0 - uFocusAmount * 0.4);
         }
         // 02 Vinyl warm tungsten vignette glow from upper center lamp
         else if (uMode < 1.5) {
-          float lampDist = length((vUv - vec2(0.5, 0.62)) * vec2(1.0, 1.35));
-          float lamp = exp(-lampDist * lampDist * 3.4);
-          col += vec3(0.18, 0.09, 0.03) * lamp;
-          float grain = (hash21(floor(vUv * 420.0)) - 0.5) * 0.014;
-          col += grain;
+          float lampDist = length((vUv - vec2(0.5, 0.58)) * vec2(1.0, 1.3));
+          float lamp = exp(-lampDist * lampDist * 3.0);
+          col += vec3(0.14, 0.075, 0.028) * lamp * (1.0 - uFocusAmount * 0.22);
         }
         // 03 Abyssal depth current waves
         else if (uMode < 2.5) {
           float wave = sin(vUv.x * 8.0 + uTime * 0.35 + sin(vUv.y * 4.0) * 1.4);
           float topGlow = (1.0 - smoothstep(0.0, 0.55, y));
-          col += vec3(0.02, 0.14, 0.17) * topGlow * (0.55 + 0.45 * wave);
+          col += vec3(0.02, 0.11, 0.14) * topGlow * (0.55 + 0.45 * wave) * (1.0 - uFocusAmount * 0.45);
         }
-        // 08 Pixel quantized sky bands + crisp 8-bit dither stars
+        // 08 Pixel quantized sky bands + restrained 8-bit dither stars
         else if (uMode > 6.5 && uMode < 7.5) {
           vec2 pUv = floor(vUv * vec2(160.0, 96.0)) / vec2(160.0, 96.0);
           float py = floor((1.0 - pUv.y) * 9.0) / 9.0;
-          col = mix(uC0, uC1, smoothstep(0.0, 0.42, py));
-          col = mix(col, uC2, smoothstep(0.4, 0.8, py));
-          col = mix(col, uC3, smoothstep(0.78, 1.0, py));
+          vec3 pxCol = mix(uC0, uC1, smoothstep(0.0, 0.42, py));
+          pxCol = mix(pxCol, uC2, smoothstep(0.4, 0.8, py));
+          pxCol = mix(pxCol, uC3, smoothstep(0.78, 1.0, py));
+          col = mix(pxCol, col, uFocusAmount * 0.45);
           float starSeed = hash21(floor(vUv * vec2(120.0, 72.0)));
-          if (starSeed > 0.992 && pUv.y > 0.45) {
-            float tw = 0.55 + 0.45 * sin(uTime * 3.5 + starSeed * 90.0);
-            col = mix(col, vec3(1.0, 0.96, 0.62), tw);
+          if (starSeed > 0.994 && pUv.y > 0.52) {
+            float tw = (0.45 + 0.35 * sin(uTime * 2.4 + starSeed * 90.0)) * (1.0 - uFocusAmount * 0.5);
+            col = mix(col, vec3(0.96, 0.92, 0.68), tw);
           }
         }
-        // 14 Liquid iridescent flowing plasma silk
+        // 14 Liquid iridescent flowing plasma silk (calm in Focus mode)
         else if (uMode > 12.5 && uMode < 13.5) {
-          vec2 q = vUv * 3.2;
-          float n1 = vnoise(q + vec2(uTime * 0.14, -uTime * 0.1));
-          float n2 = vnoise(q * 1.7 + vec2(n1 * 2.1 - uTime * 0.12, n1 * 1.6));
-          float irid = 0.5 + 0.5 * sin((n1 + n2) * 5.6 + uTime * 0.4);
-          vec3 cyanGlow = vec3(0.28, 0.84, 0.82);
-          vec3 roseGlow = vec3(0.86, 0.52, 0.78);
-          col = mix(col, mix(cyanGlow, roseGlow, irid), 0.24 * (0.4 + 0.6 * n2));
+          vec2 q = vUv * 2.8;
+          float n1 = vnoise(q + vec2(uTime * 0.11, -uTime * 0.08));
+          float n2 = vnoise(q * 1.5 + vec2(n1 * 1.8 - uTime * 0.09, n1 * 1.4));
+          float irid = 0.5 + 0.5 * sin((n1 + n2) * 4.8 + uTime * 0.32);
+          vec3 cyanGlow = vec3(0.26, 0.72, 0.74);
+          vec3 roseGlow = vec3(0.76, 0.48, 0.70);
+          col = mix(col, mix(cyanGlow, roseGlow, irid), (0.22 - uFocusAmount * 0.11) * (0.4 + 0.6 * n2));
         }
         // 16 Ink Horizon warm textured Xuan rice paper
         else if (uMode > 14.5 && uMode < 15.5) {
           float f1 = vnoise(vUv * vec2(180.0, 42.0));
           float f2 = vnoise(vUv * vec2(28.0, 140.0));
-          float grain = (f1 * 0.6 + f2 * 0.4 - 0.5) * 0.045;
+          float grain = (f1 * 0.6 + f2 * 0.4 - 0.5) * 0.036;
           col += grain;
         }
-        // Soft atmospheric micro-dither for all themes (eliminates banding)
-        else {
-          float n = vnoise(vUv * 6.0 + uTime * 0.03) * 0.03;
-          col += n - 0.015;
-        }
+
+        // Universal Focus Stage: calm saturation + soft atmospheric breathing
+        float luma = dot(col, vec3(0.299, 0.587, 0.114));
+        col = mix(col, vec3(luma), clamp(uDesaturation, 0.0, 0.48));
+
+        // Gently tame glare on bright skies so balls & pastel bars stay crystal-clear
+        float brightGuard = smoothstep(0.76, 0.96, luma) * uFocusAmount;
+        col *= 1.0 - brightGuard * 0.08;
+
+        // Subtle horizon atmospheric breath driven by slow-smoothed musical energy
+        float horizonHalo = exp(-pow((vUv.y - 0.52) * 2.4, 2.0));
+        col *= 1.0 + uAudioBreath * (0.045 + 0.035 * horizonHalo);
+
+        // Radial vignette framing (draws eye naturally toward center ball & music bars)
+        vec2 vp = (vUv - 0.5) * vec2(1.18, 1.04);
+        float edge = length(vp);
+        float vig = smoothstep(0.38, 0.98, edge) * uVignette;
+        col *= 1.0 - vig;
+
+        // Imperceptible high-frequency micro-grain (zero gradient banding on all screens)
+        float microGrain = (hash21(floor(gl_FragCoord.xy)) - 0.5) * 0.012;
+        col += microGrain;
 
         gl_FragColor = vec4(clamp(col, 0.0, 1.0), uOpacity);
       }

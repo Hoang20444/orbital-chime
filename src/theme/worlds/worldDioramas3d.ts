@@ -1,5 +1,9 @@
 import * as THREE from "three";
-import type { BackgroundThemeId, GraphicsQuality } from "../backgroundThemes.ts";
+import type {
+  BackdropDensityMode,
+  BackgroundThemeId,
+  GraphicsQuality,
+} from "../backgroundThemes.ts";
 import { createSakuraWaterShader, createVinylDiscShader } from "./worldShaders3d.ts";
 import {
   applyUnderwaterDappleShader,
@@ -14,7 +18,7 @@ import {
 } from "./worldShared3d.ts";
 import { buildExtraDioramaForWorld } from "./worldDioramas3dExtra.ts";
 import { buildDiverseDioramaForWorld } from "./worldDioramasDiverse3d.ts";
-import { applyWorldDetailBudget } from "./worldComposition.ts";
+import { applyWorldFocusStage } from "./worldComposition.ts";
 
 export type { WorldDiorama3D } from "./worldShared3d.ts";
 
@@ -98,6 +102,7 @@ function createSakuraSanctuary(quality: GraphicsQuality): WorldDiorama3D {
     platform.position.y = 14;
     const firebox = new THREE.Mesh(new THREE.CylinderGeometry(15, 15, 24, 6), warmPaperMat);
     firebox.position.y = 30;
+    firebox.userData.__focusOpacityScale = 0.72;
     lanternCores.push(firebox);
     const roof = new THREE.Mesh(new THREE.ConeGeometry(34, 22, 6), stoneLanternMat);
     roof.position.y = 51;
@@ -180,16 +185,16 @@ function createSakuraSanctuary(quality: GraphicsQuality): WorldDiorama3D {
       [525, 174, -89, 32],
     ]
   );
-  // Keep the blossom canopy as a corner frame; shrink its mass and open the center sightline.
-  boughL.scale.set(0.65, 0.65, 1);
-  boughL.position.set(-195, 80, 0);
-  boughR.scale.set(0.65, 0.65, 1);
-  boughR.position.set(195, 80, 0);
+  // Keep the blossom canopy as a soft corner frame; open the center sightline cleanly.
+  boughL.scale.set(0.62, 0.62, 1);
+  boughL.position.set(-230, 95, 0);
+  boughR.scale.set(0.62, 0.62, 1);
+  boughR.position.set(230, 95, 0);
   group.add(boughL, boughR);
 
   // True world-space cupped 3D Sakura Petals (3d-falling-leaves: front/back shading + boundary fade)
   // Keep the blossom drift atmospheric so it frames the marble instead of filling the playfield.
-  const petalCount = quality === "low" ? 36 : 76;
+  const petalCount = quality === "low" ? 24 : 48;
   const leafSystem = createWorldSpaceLeafSystem({
     kind: "sakura",
     count: petalCount,
@@ -244,23 +249,30 @@ function createVinylMemories(quality: GraphicsQuality): WorldDiorama3D {
   vinylMat.userData.__keepTransparent = true;
   const shaderMats = [backdropMaterial, vinylMat];
 
-  // Oversized acoustic walnut wood-slat wall so zoom/aspect never reveals a border seam
-  const slatCount = quality === "low" ? 34 : 60;
+  // Acoustic walnut wood-slat wings framing left & right flanks while leaving
+  // the center stage smooth and velvety-clean behind the bouncing marble & music bars.
+  const slatPairs = quality === "low" ? 12 : 20;
+  const slatCount = slatPairs * 2;
   const slatGeo = new THREE.BoxGeometry(28, 2200, 14);
-  const slatMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.56, metalness: 0.08 });
+  const slatMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.64, metalness: 0.06 });
   const slatMesh = new THREE.InstancedMesh(slatGeo, slatMat, slatCount);
   const dummy = new THREE.Object3D();
   const col = new THREE.Color();
-  const walnutTones = [0x4c2918, 0x3b1f12, 0x59311d, 0x422315];
-  for (let i = 0; i < slatCount; i++) {
-    const sx = -1320 + (i / (slatCount - 1)) * 2720;
-    dummy.position.set(sx, -160, -255 - (i % 2) * 5);
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.set(1, 1, 1);
-    dummy.updateMatrix();
-    slatMesh.setMatrixAt(i, dummy.matrix);
-    col.setHex(walnutTones[i % walnutTones.length]);
-    slatMesh.setColorAt(i, col);
+  const walnutTones = [0x3d2317, 0x341d13, 0x45281a, 0x382015];
+  for (let i = 0; i < slatPairs; i++) {
+    const frac = slatPairs > 1 ? i / (slatPairs - 1) : 0;
+    const offset = 650 + frac * 760;
+    for (let side = 0; side < 2; side++) {
+      const idx = i * 2 + side;
+      const sx = side === 0 ? -offset : offset;
+      dummy.position.set(sx, -160, -255 - (i % 2) * 5);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      slatMesh.setMatrixAt(idx, dummy.matrix);
+      col.setHex(walnutTones[idx % walnutTones.length]);
+      slatMesh.setColorAt(idx, col);
+    }
   }
   if (slatMesh.instanceColor) slatMesh.instanceColor.needsUpdate = true;
   group.add(slatMesh);
@@ -271,9 +283,9 @@ function createVinylMemories(quality: GraphicsQuality): WorldDiorama3D {
   shelf.position.set(40, -370, -230);
   group.add(shelf);
 
-  // Hero Spinning Turntable Assembly
+  // Hero Spinning Turntable Assembly framed cleanly on the lower-right perimeter
   const turntable = new THREE.Group();
-  turntable.position.set(405, -185, -148);
+  turntable.position.set(470, -215, -162);
   turntable.rotation.set(0.28, -0.22, -0.05);
 
   const plinth = new THREE.Mesh(
@@ -321,10 +333,11 @@ function createVinylMemories(quality: GraphicsQuality): WorldDiorama3D {
   // Twin Glowing Analog VU Meters
   const vuNeedles: THREE.Group[] = [];
   const vuScreenMat = new THREE.MeshBasicMaterial({
-    color: 0xf7b963,
+    color: 0xe8a852,
     transparent: true,
-    opacity: 0.88,
-    toneMapped: false,
+    opacity: 0.72,
+    fog: false,
+    toneMapped: true,
   });
   vuScreenMat.userData.__keepTransparent = true;
   const frameMat = new THREE.MeshStandardMaterial({ color: 0x231510, roughness: 0.5, metalness: 0.45 });
@@ -332,10 +345,11 @@ function createVinylMemories(quality: GraphicsQuality): WorldDiorama3D {
 
   for (let i = 0; i < 2; i++) {
     const meter = new THREE.Group();
-    meter.position.set(-430 + i * 165, -295, -155);
+    meter.position.set(-495 + i * 155, -325, -165);
     const bezel = new THREE.Mesh(new THREE.BoxGeometry(142, 92, 16), frameMat);
     const windowGlow = new THREE.Mesh(new THREE.PlaneGeometry(120, 68), vuScreenMat);
     windowGlow.position.z = 9;
+    windowGlow.userData.__focusOpacityScale = 0.65;
     const pivot = new THREE.Group();
     pivot.position.set(0, -24, 10.5);
     const needle = new THREE.Mesh(new THREE.BoxGeometry(2.4, 54, 1), needleMat);
@@ -483,7 +497,7 @@ function createAbyssalBloom(quality: GraphicsQuality): WorldDiorama3D {
     [-345, -205, -158, 27, 0xff7cc4],
     [515, 45, -112, 40, 0x62d8ff],
     [425, -225, -166, 28, 0x3bf2dc],
-    [95, 115, -225, 24, 0xc98eff],
+    [-410, 160, -245, 24, 0xc98eff],
   ];
   for (let j = 0; j < jellySpecs.length; j++) {
     const [jx, jy, jz, jr, hex] = jellySpecs[j];
@@ -625,7 +639,8 @@ function createAbyssalBloom(quality: GraphicsQuality): WorldDiorama3D {
 
 export function buildDioramaForWorld(
   id: BackgroundThemeId,
-  quality: GraphicsQuality
+  quality: GraphicsQuality,
+  mode: BackdropDensityMode = "focus"
 ): WorldDiorama3D {
   const diorama =
     id === "sakura_sanctuary"
@@ -635,6 +650,6 @@ export function buildDioramaForWorld(
         : id === "abyssal_bloom"
           ? createAbyssalBloom(quality)
           : buildDiverseDioramaForWorld(id, quality) ?? buildExtraDioramaForWorld(id, quality);
-  applyWorldDetailBudget(diorama.group, id);
+  applyWorldFocusStage(diorama.group, id, mode);
   return diorama;
 }

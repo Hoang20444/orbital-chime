@@ -5,6 +5,7 @@ import {
   type ThemeTransitionState,
 } from "../theme/BackgroundThemeManager.ts";
 import {
+  type BackdropDensityMode,
   type BackgroundThemeConfig,
   type GraphicsQuality,
 } from "../theme/backgroundThemes.ts";
@@ -25,8 +26,8 @@ import {
   type WorldDiorama3D,
 } from "../theme/worlds/worldDioramas3d.ts";
 import {
+  computeFocusStageParams,
   createWorldFocusWashMaterial,
-  getWorldCompositionProfile,
   getWorldFocusWashHex,
 } from "../theme/worlds/worldComposition.ts";
 import type { WorldReactiveState } from "../theme/worldMechanics.ts";
@@ -88,7 +89,7 @@ import type { CameraState, RenderOptions } from "./renderer.ts";
 /* ------------------------------------------------------------------ */
 
 const RAIL_CENTER_Z = 2;
-const BACKWALL_Z = -52;
+const BACKWALL_Z = -66;
 
 interface BarImpactState {
   age: number;
@@ -411,6 +412,9 @@ export class OrbitalRenderer3D {
   private activeDiorama: WorldDiorama3D;
   private outgoingDiorama: WorldDiorama3D | null = null;
   private activeQuality: GraphicsQuality = "high";
+  private activeBackdropMode: BackdropDensityMode = "focus";
+  private audioBreath = 0;
+  private tmpDrawBufSize = new THREE.Vector2();
   private skyScene: THREE.Scene;
   private skyCamera: THREE.OrthographicCamera;
   private skyQuadGeo = new THREE.PlaneGeometry(2, 2);
@@ -565,14 +569,18 @@ export class OrbitalRenderer3D {
     this.camera = new THREE.PerspectiveCamera(34, 16 / 9, 10, 6000);
     this.scene.add(this.camera);
     this.focusWashMaterial = createWorldFocusWashMaterial();
-    this.focusWashMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.focusWashMaterial);
+    this.focusWashMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.focusWashMaterial);
     this.focusWashMesh.frustumCulled = false;
-    this.camera.add(this.focusWashMesh);
+    this.focusWashMesh.renderOrder = -3;
+    this.focusWashMesh.position.set(500, -340, BACKWALL_Z - 6);
+    this.scene.add(this.focusWashMesh);
 
     // Build initial 3D Miniature World diorama + custom backdrop sky shader
+    this.activeBackdropMode = this.currentThemeState.backdropMode;
     this.activeDiorama = buildDioramaForWorld(
       this.currentThemeState.toTheme.id,
-      this.activeQuality
+      this.activeQuality,
+      this.activeBackdropMode
     );
     this.worldContainer.add(this.activeDiorama.group);
     this.scene.add(this.worldContainer);
@@ -754,17 +762,17 @@ export class OrbitalRenderer3D {
     });
 
     this.boomDarkMat = new THREE.MeshPhysicalMaterial({
-      color: 0x1a1d28,
+      color: 0x2c3344,
       map: metalMaps.map,
       roughnessMap: metalMaps.roughnessMap,
       bumpMap: metalMaps.bumpMap,
       bumpScale: 0.14,
-      roughness: 0.36,
-      metalness: 0.86,
-      clearcoat: 0.35,
-      clearcoatRoughness: 0.22,
+      roughness: 0.32,
+      metalness: 0.78,
+      clearcoat: 0.4,
+      clearcoatRoughness: 0.18,
       envMap: this.envTexture,
-      envMapIntensity: 1.15,
+      envMapIntensity: 1.45,
     });
 
     // Dynamic Ball PBR materials (reconfigured live per active BallStyleId)
@@ -982,8 +990,8 @@ export class OrbitalRenderer3D {
       this.camera.position.set(fx, fy + dist * 0.04, dist * 0.998);
       this.camera.lookAt(fx, fy, 0);
     } else {
-      this.camera.position.set(fx + dist * 0.42, fy + dist * 0.07, dist * 0.905);
-      this.camera.lookAt(fx, fy, -6);
+      this.camera.position.set(fx + dist * 0.43, fy + dist * 0.25, dist * 0.87);
+      this.camera.lookAt(fx, fy, -14);
     }
     this.camera.updateMatrixWorld();
 
@@ -1318,26 +1326,44 @@ export class OrbitalRenderer3D {
     halfThick: number,
     depth: number,
     shape: BarShapeId,
-    style: BarStyleId
+    style: BarStyleId,
+    isStructuralWall = false
   ): THREE.BufferGeometry {
     const qLen = Math.round(halfLen * 2);
     const qThick = Math.round(halfThick * 2);
-    const key = `${qLen}_${qThick}_${depth}_${shape}_${shape === "slender_bar" ? style : "arch"}`;
+    const wallTag = isStructuralWall ? "W" : "K";
+    const key = `${qLen}_${qThick}_${depth}_${shape}_${shape === "slender_bar" ? style : "arch"}_${wallTag}`;
     const existing = this.barGeoCache.get(key);
     if (existing) return existing;
 
-    const geo = buildBarShapeGeometry(qLen * 0.5, qThick * 0.5, depth, shape, style);
+    const geo = buildBarShapeGeometry(
+      qLen * 0.5,
+      qThick * 0.5,
+      depth,
+      shape,
+      style,
+      isStructuralWall
+    );
     this.barGeoCache.set(key, geo);
     return geo;
   }
 
-  private getCoreGeometry(halfLen: number, _style: BarStyleId): THREE.BufferGeometry {
+  private getCoreGeometry(
+    halfLen: number,
+    halfThick: number,
+    shape: BarShapeId,
+    isStructuralWall = false
+  ): THREE.BufferGeometry {
     const qLen = Math.max(12, Math.round(halfLen * 2));
-    const key = `core_paddle_${qLen}`;
+    const dim = getBarShapeDimensions(halfThick, 17, shape, halfLen, isStructuralWall);
+    const coreW = Math.max(8, dim.widthX * 0.64);
+    const coreD = Math.max(16, dim.lengthZ * 0.72);
+    const midZ = (dim.frontZ + dim.backZ) * 0.5;
+    const key = `core_shelf_${qLen}_${shape}_${isStructuralWall ? "W" : "K"}`;
     const existing = this.coreGeoCache.get(key);
     if (existing) return existing;
-    const geo = new THREE.BoxGeometry(Math.max(12, qLen * 0.72), 1.35, 48);
-    geo.translate(0, 0, -1);
+    const geo = new THREE.BoxGeometry(coreW, 0.95, coreD);
+    geo.translate(0, 0, midZ);
     this.coreGeoCache.set(key, geo);
     return geo;
   }
@@ -1345,14 +1371,15 @@ export class OrbitalRenderer3D {
   private getRimBezelGeometry(
     halfLen: number,
     halfThick: number,
-    shape: BarShapeId
+    shape: BarShapeId,
+    isStructuralWall = false
   ): THREE.BufferGeometry {
     const qLen = Math.round(halfLen * 2);
     const qThick = Math.round(halfThick * 2);
-    const key = `rim_${qLen}_${qThick}_${shape}`;
+    const key = `rim_${qLen}_${qThick}_${shape}_${isStructuralWall ? "W" : "K"}`;
     const existing = this.rimGeoCache.get(key);
     if (existing) return existing;
-    const geo = buildPaddleRimBezelGeometry(qLen * 0.5, qThick * 0.5, shape);
+    const geo = buildPaddleRimBezelGeometry(qLen * 0.5, qThick * 0.5, shape, isStructuralWall);
     geo.userData.__cachedRim = true;
     this.rimGeoCache.set(key, geo);
     return geo;
@@ -1425,7 +1452,8 @@ export class OrbitalRenderer3D {
     halfLen: number,
     halfThick: number,
     depth: number,
-    silent: boolean
+    silent: boolean,
+    isStructuralWall: boolean
   ): void {
     this.disposeGroupSafely(entry.accentGroup);
     this.disposeGroupSafely(entry.wallSocketGroup);
@@ -1435,98 +1463,88 @@ export class OrbitalRenderer3D {
 
     const spec = BAR_STYLE_SPECS[barStyle];
     const collarMat = this.getCollarMaterialForTone(tone);
-    const dim = getBarShapeDimensions(halfThick, depth, barShape);
-    const len = halfLen * 2;
+    const dim = getBarShapeDimensions(halfThick, depth, barShape, halfLen, isStructuralWall);
     const ledMat = silent ? null : this.createBarLedDiffuserMat(tone);
     entry.ledMat = ledMat;
 
-    // Signature Cantilever Geometry Constants (wall anchor at Z = BACKWALL_Z, paddle cantilevers out to Z = +30)
-    const rodY = dim.bottomY - 8.8;
-    const zStart = BACKWALL_Z + 2.2;
-    const zEnd = dim.frontZ - 2.6;
-    const zRear = -17;
-    const zFront = 15.5;
+    // Slim Cantilever Wire-Rod Under-Bracket running along the LONG Z shelf axis
+    const midZ = (dim.frontZ + dim.backZ) * 0.5;
+    const rodY = dim.bottomY - 11.2;
+    const zStart = BACKWALL_Z + 1.4;
+    const zRear = dim.backZ + Math.min(18, dim.lengthZ * 0.16);
+    const zFront = dim.frontZ - Math.min(20, dim.lengthZ * 0.18);
+    const zEnd = zFront + 1.4;
 
-    // 1. Stationary Wall-Socket Anchor Assembly (fixed flush at BACKWALL_Z inside entry.wallSocketGroup)
+    // 1. Stationary Compact Dark Wall-Socket Plug (flush on BACKWALL_Z)
     const wallFlange = new THREE.Mesh(this.sharedWallFlangeGeo, this.boomDarkMat);
     wallFlange.rotation.x = Math.PI * 0.5;
-    wallFlange.scale.set(5.6, 2.0, 5.6);
-    wallFlange.position.set(0, rodY, BACKWALL_Z + 1.0);
+    wallFlange.scale.set(3.6, 1.5, 3.6);
+    wallFlange.position.set(0, rodY, BACKWALL_Z + 0.75);
     wallFlange.castShadow = true;
     wallFlange.receiveShadow = true;
     entry.wallSocketGroup.add(wallFlange);
 
     const wallTrimRing = new THREE.Mesh(this.sharedWallTrimGeo, collarMat);
-    wallTrimRing.position.set(0, rodY, BACKWALL_Z + 1.85);
+    wallTrimRing.scale.setScalar(0.65);
+    wallTrimRing.position.set(0, rodY, BACKWALL_Z + 1.35);
     entry.wallSocketGroup.add(wallTrimRing);
 
     const ballJointHub = new THREE.Mesh(this.sharedRailCapGeo, this.boomDarkMat);
-    ballJointHub.scale.setScalar(3.2);
+    ballJointHub.scale.setScalar(1.95);
     ballJointHub.position.set(0, rodY, zStart);
     ballJointHub.castShadow = true;
     entry.wallSocketGroup.add(ballJointHub);
 
-    // 2. Single-Ended Dark Cantilever Boom shooting straight outward perpendicular from wall (-Z -> +Z)
-    const boomLen = Math.max(24, zEnd - zStart);
+    // 2. Slim Dark Horizontal Cantilever Rod shooting straight forward from wall (-Z -> +Z)
+    const boomLen = Math.max(20, zEnd - zStart);
     const supportBoom = new THREE.Mesh(this.sharedBridgeGeo, this.boomDarkMat);
     supportBoom.rotation.x = Math.PI * 0.5;
-    supportBoom.scale.set(1.95, boomLen, 1.95);
+    supportBoom.scale.set(1.28, boomLen, 1.28);
     supportBoom.position.set(0, rodY, (zStart + zEnd) * 0.5);
     supportBoom.castShadow = true;
     supportBoom.receiveShadow = true;
     entry.accentGroup.add(supportBoom);
 
     const boomTipCap = new THREE.Mesh(this.sharedRailCapGeo, this.boomDarkMat);
-    boomTipCap.scale.setScalar(1.98);
+    boomTipCap.scale.setScalar(1.32);
     boomTipCap.position.set(0, rodY, zEnd);
     boomTipCap.castShadow = true;
     entry.accentGroup.add(boomTipCap);
 
-    // 3. Two Perpendicular Risers + Turned Boom Collars + Two Flush Top Nodal Pin Caps
+    // 3. Two Slim Vertical Riser Posts + Two Crisp Flush Top Pin Dots (along Z centerline)
     const riserBot = rodY;
-    const riserTop = dim.bottomY + 0.5;
+    const riserTop = dim.bottomY + 0.35;
     const riserH = Math.max(4, riserTop - riserBot);
+    const pinMat = barShape === "wall_shelf" ? this.boomDarkMat : collarMat;
     for (const zPos of [zRear, zFront]) {
       const riser = new THREE.Mesh(this.sharedBridgeGeo, this.boomDarkMat);
-      riser.scale.set(1.55, riserH, 1.55);
+      riser.scale.set(1.08, riserH, 1.08);
       riser.position.set(0, (riserBot + riserTop) * 0.5, zPos);
       riser.castShadow = true;
       riser.receiveShadow = true;
       entry.accentGroup.add(riser);
 
-      const tCollar = new THREE.Mesh(this.sharedCollarGeo, collarMat);
-      tCollar.scale.set(2.35, 1.6, 2.35);
-      tCollar.position.set(0, rodY + 1.5, zPos);
+      const tCollar = new THREE.Mesh(this.sharedCollarGeo, this.boomDarkMat);
+      tCollar.scale.set(1.5, 1.0, 1.5);
+      tCollar.position.set(0, rodY + 0.8, zPos);
       entry.accentGroup.add(tCollar);
 
-      const pinCap = new THREE.Mesh(this.sharedPinCapGeo, collarMat);
-      pinCap.position.set(0, dim.topY + 0.18, zPos);
+      const pinCap = new THREE.Mesh(this.sharedPinCapGeo, pinMat);
+      pinCap.scale.setScalar(0.76);
+      pinCap.position.set(0, dim.topY + 0.13, zPos);
       pinCap.castShadow = true;
       entry.accentGroup.add(pinCap);
     }
 
-    // 4. Crisp Front & Rear Arched Metallic Rim Bezels framing the glowing Z-paddle ends
-    const rimGeo = this.getRimBezelGeometry(halfLen, halfThick, barShape);
-    const rimMat =
-      barStyle === "sculpted_brass" || barStyle === "celadon_porcelain"
-        ? collarMat
-        : this.boomDarkMat;
-    for (const zRim of [dim.frontZ - 0.5, dim.backZ + 0.5]) {
-      const rim = new THREE.Mesh(rimGeo, rimMat);
-      rim.position.set(0, 0, zRim);
-      rim.castShadow = true;
-      rim.receiveShadow = true;
-      entry.accentGroup.add(rim);
-    }
-
-    // 5. Per-Shape Signature Cantilevered Paddle Accents along Z
+    // 4. Per-Shape Signature Architectural Accents aligned along the LONG Z shelf
     if (barShape === "wall_shelf") {
+      // Clean uninterrupted rounded shelf silhouette with a subtle underside luminous diffuser
       if (ledMat) {
         const led = new THREE.Mesh(
-          new THREE.BoxGeometry(Math.max(10, len * 0.55), 0.9, 48),
+          new THREE.BoxGeometry(Math.max(10, dim.widthX * 0.62), 0.58, Math.max(24, dim.lengthZ * 0.66)),
           ledMat
         );
-        led.position.set(0, dim.bottomY - 0.35, -1);
+        led.position.set(0, dim.bottomY - 0.18, midZ);
         entry.accentGroup.add(led);
       }
       return;
@@ -1541,20 +1559,20 @@ export class OrbitalRenderer3D {
         envMapIntensity: 0.78,
       });
       const keybedCollar = new THREE.Mesh(
-        new THREE.BoxGeometry(Math.max(12, len + 1.2), 2.1, 3.8),
+        new THREE.BoxGeometry(Math.max(12, dim.widthX + 1.0), 1.6, 3.4),
         keybedMat
       );
-      keybedCollar.position.set(0, dim.topY + 0.55, dim.backZ + 2.2);
+      keybedCollar.position.set(0, dim.topY + 0.36, dim.backZ + 1.8);
       keybedCollar.castShadow = true;
       entry.accentGroup.add(keybedCollar);
 
       if (ledMat) {
-        const frontLip = new THREE.Mesh(
-          new THREE.BoxGeometry(Math.max(12, len - 3), 1.05, 1.6),
+        const frontRim = new THREE.Mesh(
+          this.getRimBezelGeometry(halfLen, halfThick, barShape, isStructuralWall),
           ledMat
         );
-        frontLip.position.set(0, dim.bottomY + 0.45, dim.frontZ - 0.5);
-        entry.accentGroup.add(frontLip);
+        frontRim.position.set(0, (dim.topY + dim.bottomY) * 0.5, dim.frontZ - 0.32);
+        entry.accentGroup.add(frontRim);
       }
       return;
     }
@@ -1568,72 +1586,74 @@ export class OrbitalRenderer3D {
         envMapIntensity: 1.0,
       });
       const boxH = dim.topY - dim.bottomY;
-      const boxD = dim.frontZ - dim.backZ;
-      const capGeo = new THREE.BoxGeometry(3.2, boxH + 1.0, boxD + 0.8);
+      const railGeo = new THREE.BoxGeometry(1.6, boxH + 0.55, Math.max(24, dim.lengthZ * 0.86));
       for (const side of [-1, 1]) {
-        const cap = new THREE.Mesh(capGeo, frameMat);
-        cap.position.set(side * Math.max(8, halfLen - 1.4), (dim.topY + dim.bottomY) * 0.5, -1);
-        cap.castShadow = true;
-        entry.accentGroup.add(cap);
+        const sideRail = new THREE.Mesh(railGeo, frameMat);
+        sideRail.position.set(side * Math.max(6, dim.halfX - 0.65), (dim.topY + dim.bottomY) * 0.5, midZ);
+        sideRail.castShadow = true;
+        entry.accentGroup.add(sideRail);
       }
       if (ledMat) {
         const topChannel = new THREE.Mesh(
-          new THREE.BoxGeometry(Math.max(10, len - 8), 0.55, Math.max(18, boxD - 10)),
+          new THREE.BoxGeometry(Math.max(8, dim.widthX * 0.46), 0.38, Math.max(24, dim.lengthZ * 0.78)),
           ledMat
         );
-        topChannel.position.set(0, dim.topY + 0.1, -1);
+        topChannel.position.set(0, dim.topY + 0.08, midZ);
         entry.accentGroup.add(topChannel);
       }
       return;
     }
 
     if (barShape === "resonator_xylo") {
-      const pipePositions = [-20, -10.5, -1, 8.5, 18];
+      // Three graded metallic resonator pipes lined up neatly along the Z cantilever
+      const zFracs = [-0.28, 0.04, 0.32];
       const ringMat = ledMat ?? collarMat;
-      for (let i = 0; i < pipePositions.length; i++) {
-        const pz = pipePositions[i];
-        const frac = i / (pipePositions.length - 1);
-        const pLen = 5.4 + (1 - frac * 0.45) * 4.4;
-        const pxSide = i % 2 === 0 ? -5.8 : 5.8;
-        const pipe = new THREE.Mesh(
-          new THREE.CylinderGeometry(1.35, 1.35, pLen, 14),
-          collarMat
-        );
-        pipe.position.set(pxSide, dim.bottomY - 0.8 - pLen * 0.5, pz);
-        pipe.castShadow = true;
-        entry.accentGroup.add(pipe);
+      const sideOffX = Math.min(6.4, dim.halfX * 0.38);
+      for (let i = 0; i < zFracs.length; i++) {
+        const pz = midZ + zFracs[i] * dim.lengthZ;
+        const frac = i / (zFracs.length - 1);
+        const pLen = 6.2 + (1 - frac * 0.38) * 4.4;
+        for (const side of [-1, 1]) {
+          const pipe = new THREE.Mesh(
+            new THREE.CylinderGeometry(1.1, 1.1, pLen, 14),
+            collarMat
+          );
+          pipe.position.set(side * sideOffX, dim.bottomY - 0.4 - pLen * 0.5, pz);
+          pipe.castShadow = true;
+          entry.accentGroup.add(pipe);
 
-        const tip = new THREE.Mesh(
-          new THREE.CylinderGeometry(1.52, 1.52, 0.95, 14),
-          ringMat
-        );
-        tip.position.set(pxSide, dim.bottomY - 0.8 - pLen + 0.5, pz);
-        entry.accentGroup.add(tip);
+          const tip = new THREE.Mesh(
+            new THREE.CylinderGeometry(1.24, 1.24, 0.75, 14),
+            ringMat
+          );
+          tip.position.set(side * sideOffX, dim.bottomY - 0.4 - pLen + 0.4, pz);
+          entry.accentGroup.add(tip);
+        }
       }
       return;
     }
 
     if (barShape === "crystal_prism") {
-      const clampGeo = buildSideClampGeometry(dim.topY, dim.bottomY, dim.frontZ * 0.88, dim.backZ * 0.88);
-      const clampX = Math.max(8, halfLen - 1.8);
+      const clampGeo = buildSideClampGeometry(dim.topY, dim.bottomY, dim.frontZ, dim.backZ);
+      const clampX = Math.max(6, dim.halfX - 0.8);
       for (const side of [-1, 1]) {
         const clamp = new THREE.Mesh(clampGeo, collarMat);
-        clamp.position.set(side * clampX, 0, -1);
+        clamp.position.set(side * clampX, 0, midZ);
         clamp.castShadow = true;
         entry.accentGroup.add(clamp);
       }
       if (ledMat) {
         const spine = new THREE.Mesh(
-          new THREE.BoxGeometry(2.4, 0.9, 48),
+          new THREE.BoxGeometry(2.0, 0.65, Math.max(24, dim.lengthZ * 0.72)),
           ledMat
         );
-        spine.position.set(0, dim.bottomY - 0.25, -1);
+        spine.position.set(0, dim.bottomY - 0.18, midZ);
         entry.accentGroup.add(spine);
       }
       return;
     }
 
-    // 6. "slender_bar": Delicate dewdrop charm suspended beneath the outer cantilevered tip
+    // 6. "slender_bar": Delicate dewdrop charm suspended beneath the protruding front tip
     if (silent) return;
     if (spec.hasDewdropCharm) {
       const crystalMaps = this.pbrBank.get("crystal");
@@ -1656,7 +1676,7 @@ export class OrbitalRenderer3D {
 
       const makeTipDew = (px: number): THREE.Group => {
         const g = new THREE.Group();
-        g.position.set(px, dim.bottomY - 0.3, dim.frontZ - 4);
+        g.position.set(px, dim.bottomY - 0.25, dim.frontZ - 5.2);
         const link = new THREE.Mesh(this.sharedCharmRingGeo, collarMat);
         link.position.y = -1.2;
         const drop = new THREE.Mesh(this.sharedCharmPrismGeo, dewMat);
@@ -1665,8 +1685,8 @@ export class OrbitalRenderer3D {
         return g;
       };
 
-      entry.pendantA = makeTipDew(-Math.max(8, halfLen * 0.58));
-      entry.pendantB = makeTipDew(Math.max(8, halfLen * 0.58));
+      entry.pendantA = makeTipDew(-Math.min(5.5, dim.halfX * 0.36));
+      entry.pendantB = makeTipDew(Math.min(5.5, dim.halfX * 0.36));
       entry.accentGroup.add(entry.pendantA, entry.pendantB);
     }
   }
@@ -1715,6 +1735,7 @@ export class OrbitalRenderer3D {
       const flexGlow = bar.silent ? 0 : Math.min(0.45, Math.abs(flex) * 0.08);
       const bulbEase = rawGlow > 0.01 ? Math.pow(Math.min(1, rawGlow), 0.66) : 0;
       const qLen = Math.round(len);
+      const isStructuralWall = Boolean(bar.silent || (bar.locked && halfLen > 95));
 
       let entry = this.barMeshes.get(bar.id);
       if (!entry) {
@@ -1724,7 +1745,7 @@ export class OrbitalRenderer3D {
           ? this.silentMaterial.clone()
           : this.createStyledBarMaterial(activeBarStyle, tone, barSeed);
         const body = new THREE.Mesh(
-          this.getBarGeometry(halfLen, halfThick, depth, activeBarShape, activeBarStyle),
+          this.getBarGeometry(halfLen, halfThick, depth, activeBarShape, activeBarStyle, isStructuralWall),
           baseMat
         );
         body.castShadow = true;
@@ -1737,7 +1758,10 @@ export class OrbitalRenderer3D {
           blending: THREE.AdditiveBlending,
           depthWrite: false,
         });
-        const core = new THREE.Mesh(this.getCoreGeometry(halfLen, activeBarStyle), coreMat);
+        const core = new THREE.Mesh(
+          this.getCoreGeometry(halfLen, halfThick, activeBarShape, isStructuralWall),
+          coreMat
+        );
 
         const collarMat = this.getCollarMaterialForTone(tone);
         const collarA = new THREE.Mesh(this.sharedCollarGeo, collarMat);
@@ -1825,11 +1849,11 @@ export class OrbitalRenderer3D {
         this.scene.add(wallWash, bgBloomWash, dropShadow);
 
         const wallSocketGroup = new THREE.Group();
-        const pivotY = -9.5;
+        const pivotY = -12.8;
         const cantileverPivot = new THREE.Group();
-        cantileverPivot.position.set(0, pivotY, BACKWALL_Z + 2.2);
+        cantileverPivot.position.set(0, pivotY, BACKWALL_Z + 1.4);
         const cantileverOffset = new THREE.Group();
-        cantileverOffset.position.set(0, -pivotY, -(BACKWALL_Z + 2.2));
+        cantileverOffset.position.set(0, -pivotY, -(BACKWALL_Z + 1.4));
         cantileverPivot.add(cantileverOffset);
 
         cantileverOffset.add(
@@ -1900,11 +1924,17 @@ export class OrbitalRenderer3D {
           halfThick,
           depth,
           activeBarShape,
-          activeBarStyle
+          activeBarStyle,
+          isStructuralWall
         );
-        entry.core.geometry = this.getCoreGeometry(halfLen, activeBarStyle);
+        entry.core.geometry = this.getCoreGeometry(
+          halfLen,
+          halfThick,
+          activeBarShape,
+          isStructuralWall
+        );
 
-        // Side ferrules omitted in Z-cantilevered paddle layout (front/rear rim bezels frame each paddle)
+        // Side ferrules omitted in Z-cantilevered shelf layout
         entry.collarA.visible = false;
         entry.collarB.visible = false;
         entry.finialA.visible = false;
@@ -1930,7 +1960,8 @@ export class OrbitalRenderer3D {
           halfLen,
           halfThick,
           depth,
-          !!bar.silent
+          !!bar.silent,
+          isStructuralWall
         );
 
         entry.cachedLen = qLen;
@@ -1968,7 +1999,13 @@ export class OrbitalRenderer3D {
       const isSel = selectedId === bar.id;
       const bodyMat = entry.body.material as THREE.MeshPhysicalMaterial;
       const finialMat = entry.finialA.material as THREE.MeshPhysicalMaterial;
-      const shapeDim = getBarShapeDimensions(halfThick, depth, activeBarShape);
+      const shapeDim = getBarShapeDimensions(
+        halfThick,
+        depth,
+        activeBarShape,
+        halfLen,
+        isStructuralWall
+      );
 
       // Idle paddles stay saturated; struck paddles surge brightly toward luminous white with vibrant wall glow
       if (!bar.silent) {
@@ -2003,9 +2040,9 @@ export class OrbitalRenderer3D {
             : activeImpactStyle === "zen_whisper"
               ? 0.95
               : 1.45) * brightAtten;
-        const restEmissive = this.isBrightWorld ? 0.04 : 0.14;
+        const restEmissive = this.isBrightWorld ? 0.12 : 0.42;
         bodyMat.emissiveIntensity = isSel
-          ? Math.max(0.32, restEmissive + bulbEase * emissiveMul)
+          ? Math.max(0.54, restEmissive + bulbEase * emissiveMul)
           : restEmissive + bulbEase * emissiveMul;
         finialMat.emissiveIntensity = bulbEase * 0.65 * brightAtten;
 
@@ -2014,8 +2051,8 @@ export class OrbitalRenderer3D {
           this.tmpColorB.setHex(0xffffff);
           entry.ledMat.emissive.copy(this.tmpColorA).lerp(this.tmpColorB, pulseEnv.contactPeak * 0.25);
           entry.ledMat.emissiveIntensity =
-            (activeBarShape === "neon_plinth" ? 0.22 : 0.1) +
-            bulbEase * (activeBarShape === "neon_plinth" ? 1.55 : 1.25) * brightAtten;
+            (activeBarShape === "neon_plinth" ? 0.38 : 0.26) +
+            bulbEase * (activeBarShape === "neon_plinth" ? 1.45 : 1.18) * brightAtten;
         }
       } else {
         bodyMat.emissive.setHex(0xc5a77c);
@@ -2037,9 +2074,13 @@ export class OrbitalRenderer3D {
         entry.pendantB.rotation.z = -sway * 0.92;
       }
 
-      // Localized Impact-Point Contact Highlight (soft, refined — never glaring)
+      // Localized Impact-Point Contact Highlight (clamped cleanly onto visible shelf width)
       if (!bar.silent && (pulseEnv.active || bulbEase > 0.03)) {
-        const hitXLocal = entry.lastLocalHitX;
+        const hitXLocal = THREE.MathUtils.clamp(
+          entry.lastLocalHitX,
+          -shapeDim.halfX * 0.82,
+          shapeDim.halfX * 0.82
+        );
         const strikeY = shapeDim.topY + 0.9;
         const brightScale = this.isBrightWorld ? 0.68 : 1.0;
 
@@ -2151,12 +2192,13 @@ export class OrbitalRenderer3D {
         entry.impactSparkles.visible = false;
       }
 
-      // Grounded directional cast drop-shadow on backdrop wall (scaled for BACKWALL_Z = -52)
+      // Grounded directional cast drop-shadow on backdrop wall (scaled for protruding shelf at BACKWALL_Z = -66)
       const shadowMat = entry.dropShadow.material as THREE.MeshBasicMaterial;
-      const sunOffX = THREE.MathUtils.clamp(-this.activeSunDir.x * 32, -36, 36);
-      const sunOffY = THREE.MathUtils.clamp(-this.activeSunDir.y * 32 - 9, -38, -6);
-      const shapeShadowH = 44;
-      const shapeShadowDropY = activeBarShape === "resonator_xylo" ? -6 : -3;
+      const sunOffX = THREE.MathUtils.clamp(-this.activeSunDir.x * 40, -48, 48);
+      const sunOffY = THREE.MathUtils.clamp(-this.activeSunDir.y * 40 - 10, -52, -12);
+      const shapeShadowW = shapeDim.widthX * 1.2 + 16;
+      const shapeShadowH = 26 + shapeDim.lengthZ * 0.34;
+      const shapeShadowDropY = activeBarShape === "resonator_xylo" ? -5 : -2;
       entry.dropShadow.visible = true;
       entry.dropShadow.position.set(
         midX + sunOffX,
@@ -2164,8 +2206,8 @@ export class OrbitalRenderer3D {
         BACKWALL_Z + 0.35
       );
       entry.dropShadow.rotation.z = -angle + entry.recoil.tiltZ * 0.6;
-      entry.dropShadow.scale.set(len * 1.24 + 26, shapeShadowH + (shapeDim.frontZ * 0.55), 1);
-      const shadowBaseOp = this.renderer.shadowMap.enabled ? 0.34 : 0.54;
+      entry.dropShadow.scale.set(shapeShadowW, shapeShadowH, 1);
+      const shadowBaseOp = this.renderer.shadowMap.enabled ? 0.3 : 0.48;
       shadowMat.opacity = shadowBaseOp * (1 - bulbEase * 0.2);
 
       // Gentle Dual-Layer Background Illumination when struck (soft atmospheric glow, never glaring/washed-out)
@@ -2183,16 +2225,16 @@ export class OrbitalRenderer3D {
         entry.wallWash.visible = true;
         entry.wallWash.position.set(midX, -midY - 4 + entry.recoil.dispY * 0.4, BACKWALL_Z + 0.9);
         entry.wallWash.rotation.z = -angle + entry.recoil.tiltZ * 0.5;
-        const wx = Math.max(155, len * 2.1) * (0.9 + bulbEase * 0.18);
-        const wy = Math.max(105, len * 1.2) * (0.9 + bulbEase * 0.18);
+        const wx = Math.max(150, shapeDim.lengthZ * 1.65) * (0.9 + bulbEase * 0.18);
+        const wy = Math.max(125, shapeDim.lengthZ * 1.3) * (0.9 + bulbEase * 0.18);
         entry.wallWash.scale.set(wx, wy, 1);
         washMat.opacity = Math.min(0.42, bulbEase * 0.36 * spillGain);
 
         entry.bgBloomWash.visible = true;
         entry.bgBloomWash.position.set(midX, -midY - 3, BACKWALL_Z + 0.65);
         entry.bgBloomWash.rotation.z = 0;
-        const bloomSize = Math.max(300, len * 2.9) * (0.88 + bulbEase * 0.18);
-        entry.bgBloomWash.scale.set(bloomSize * 1.15, bloomSize * 0.9, 1);
+        const bloomSize = Math.max(290, shapeDim.lengthZ * 2.6) * (0.88 + bulbEase * 0.18);
+        entry.bgBloomWash.scale.set(bloomSize * 1.12, bloomSize * 0.92, 1);
         bloomMat.opacity = Math.min(0.26, bulbEase * 0.22 * spillGain);
 
         this.activeLampCandidates.push({
@@ -2207,17 +2249,17 @@ export class OrbitalRenderer3D {
         entry.bgBloomWash.visible = false;
       }
 
-      // Stationary wall-socket anchor + hinged cantilevered boom & paddle
+      // Stationary wall-socket anchor + hinged cantilevered boom & protruding shelf
       const selOffsetZ = isSel ? 4 : 0;
-      const pivotY = -9.5;
+      const pivotY = -12.8;
       entry.group.position.set(midX, -midY, selOffsetZ);
       entry.group.rotation.set(0, 0, -angle);
       entry.wallSocketGroup.position.set(0, 0, -selOffsetZ);
-      entry.cantileverPivot.rotation.set(entry.recoil.pitchX * 0.45, 0, entry.recoil.tiltZ);
+      entry.cantileverPivot.rotation.set(entry.recoil.pitchX * 0.34, 0, entry.recoil.tiltZ);
       entry.cantileverOffset.position.set(
         0,
         -pivotY + entry.recoil.dispY * 0.35 - flex * 0.25,
-        -(BACKWALL_Z + 2.2)
+        -(BACKWALL_Z + 1.4)
       );
       entry.cantileverOffset.scale.set(1 + flexGlow * 0.015, 1 - flexGlow * 0.05, 1 + bulbEase * 0.02);
     }
@@ -3101,28 +3143,90 @@ export class OrbitalRenderer3D {
     fyThree: number,
     reactive?: WorldReactiveState
   ): void {
-    const { fromTheme, toTheme, blend, isTransitioning, quality } = state;
-    const fromComposition = getWorldCompositionProfile(fromTheme.id);
-    const toComposition = getWorldCompositionProfile(toTheme.id);
+    const { fromTheme, toTheme, blend, isTransitioning, quality, backdropMode, focusBlend } = state;
+    const lerpNum = (a: number, b: number) => a + (b - a) * blend;
+    const blendFocus = (scenicVal: number, focusVal: number) =>
+      scenicVal + (focusVal - scenicVal) * focusBlend;
+
+    const fromFocus = computeFocusStageParams(fromTheme.id, "focus");
+    const fromScenic = computeFocusStageParams(fromTheme.id, "scenic");
+    const toFocus = computeFocusStageParams(toTheme.id, "focus");
+    const toScenic = computeFocusStageParams(toTheme.id, "scenic");
+
+    const veilOpacity = lerpNum(
+      blendFocus(fromScenic.veilOpacity, fromFocus.veilOpacity),
+      blendFocus(toScenic.veilOpacity, toFocus.veilOpacity)
+    );
+    const focusRadius = lerpNum(fromFocus.focusRadius, toFocus.focusRadius);
+    const dioramaPushZ = lerpNum(
+      blendFocus(fromScenic.dioramaPushZ, fromFocus.dioramaPushZ),
+      blendFocus(toScenic.dioramaPushZ, toFocus.dioramaPushZ)
+    );
+    const dioramaExpandXY = lerpNum(
+      blendFocus(fromScenic.dioramaExpandXY, fromFocus.dioramaExpandXY),
+      blendFocus(toScenic.dioramaExpandXY, toFocus.dioramaExpandXY)
+    );
+    const fogMultiplier = lerpNum(
+      blendFocus(fromScenic.fogMultiplier, fromFocus.fogMultiplier),
+      blendFocus(toScenic.fogMultiplier, toFocus.fogMultiplier)
+    );
+    const desaturation = lerpNum(
+      blendFocus(fromScenic.desaturation, fromFocus.desaturation),
+      blendFocus(toScenic.desaturation, toFocus.desaturation)
+    );
+    const vignetteStrength = lerpNum(
+      blendFocus(fromScenic.vignetteStrength, fromFocus.vignetteStrength),
+      blendFocus(toScenic.vignetteStrength, toFocus.vignetteStrength)
+    );
+    const skyRayScale = lerpNum(
+      blendFocus(fromScenic.skyRayScale, fromFocus.skyRayScale),
+      blendFocus(toScenic.skyRayScale, toFocus.skyRayScale)
+    );
+    const skyOverlayScale = lerpNum(
+      blendFocus(fromScenic.skyOverlayScale, fromFocus.skyOverlayScale),
+      blendFocus(toScenic.skyOverlayScale, toFocus.skyOverlayScale)
+    );
+
+    // Slow-smoothed audio breath (ambient horizon pulse, never strobing)
+    const targetBreath = Math.min(1, Math.max(this.audioEnergy, reactive?.energy ?? 0) * 0.9);
+    const breathRate = targetBreath > this.audioBreath ? 2.2 : 0.85;
+    this.audioBreath += (targetBreath - this.audioBreath) * Math.min(1, dt * breathRate);
+
     this.focusWashColorA.setHex(getWorldFocusWashHex(fromTheme.id));
     this.focusWashColorB.setHex(getWorldFocusWashHex(toTheme.id));
     this.focusWashMaterial.uniforms.uColor.value
       .copy(this.focusWashColorA)
       .lerp(this.focusWashColorB, blend);
-    this.focusWashMaterial.uniforms.uOpacity.value =
-      fromComposition.focusOpacity + (toComposition.focusOpacity - fromComposition.focusOpacity) * blend;
-    this.focusWashMaterial.uniforms.uRadius.value =
-      fromComposition.focusRadius + (toComposition.focusRadius - fromComposition.focusRadius) * blend;
+    this.focusWashMaterial.uniforms.uOpacity.value = veilOpacity;
+    this.focusWashMaterial.uniforms.uRadius.value = focusRadius;
     this.focusWashMaterial.uniforms.uAspect.value = this.camera.aspect;
+    this.focusWashMaterial.uniforms.uFocusAmount.value = focusBlend;
+    this.focusWashMaterial.uniforms.uAudioBreath.value = this.audioBreath;
 
-    // 1. Mount / swap active 3D miniature world diorama & apply quality changes
-    if (toTheme.id !== this.activeDiorama.id || quality !== this.activeQuality) {
+    // Push & expand background 3D diorama outward around the camera focus so the center stays uncluttered
+    this.worldContainer.scale.set(dioramaExpandXY, dioramaExpandXY, 1);
+    this.worldContainer.position.set(
+      fx * (1 - dioramaExpandXY),
+      fyThree * (1 - dioramaExpandXY),
+      dioramaPushZ
+    );
+
+    // 1. Mount / swap active 3D miniature world diorama & apply quality/backdrop mode changes
+    if (
+      toTheme.id !== this.activeDiorama.id ||
+      quality !== this.activeQuality ||
+      backdropMode !== this.activeBackdropMode
+    ) {
       if (this.outgoingDiorama) {
         this.worldContainer.remove(this.outgoingDiorama.group);
         this.outgoingDiorama.dispose();
         this.outgoingDiorama = null;
       }
-      if (quality !== this.activeQuality || !isTransitioning) {
+      if (
+        quality !== this.activeQuality ||
+        backdropMode !== this.activeBackdropMode ||
+        !isTransitioning
+      ) {
         this.worldContainer.remove(this.activeDiorama.group);
         this.activeDiorama.dispose();
         this.outgoingDiorama = null;
@@ -3130,14 +3234,26 @@ export class OrbitalRenderer3D {
         this.outgoingDiorama = this.activeDiorama;
       }
       this.activeQuality = quality;
+      this.activeBackdropMode = backdropMode;
       this.renderer.setPixelRatio(
         this.isSoftwareGl || quality === "low"
           ? 1
           : Math.min(window.devicePixelRatio || 1, 2)
       );
       this.renderer.shadowMap.enabled = !this.isSoftwareGl && quality === "high";
-      this.activeDiorama = buildDioramaForWorld(toTheme.id, quality);
+      this.activeDiorama = buildDioramaForWorld(toTheme.id, quality, backdropMode);
       this.worldContainer.add(this.activeDiorama.group);
+    }
+
+    const syncSkyFocusUniforms = (mat: THREE.ShaderMaterial) => {
+      if (mat.uniforms.uFocusAmount) mat.uniforms.uFocusAmount.value = focusBlend;
+      if (mat.uniforms.uDesaturation) mat.uniforms.uDesaturation.value = desaturation;
+      if (mat.uniforms.uVignette) mat.uniforms.uVignette.value = vignetteStrength;
+      if (mat.uniforms.uAudioBreath) mat.uniforms.uAudioBreath.value = this.audioBreath;
+    };
+    syncSkyFocusUniforms(this.activeDiorama.backdropMaterial);
+    if (this.outgoingDiorama) {
+      syncSkyFocusUniforms(this.outgoingDiorama.backdropMaterial);
     }
 
     // 2. Crossfade sky shaders, volumetric overlays, and 3D world diorama opacities
@@ -3173,13 +3289,13 @@ export class OrbitalRenderer3D {
     // Optional volumetric sky overlay pass (e.g. Abyssal Bloom underwater volumetric god rays)
     if (this.activeDiorama.skyOverlayMaterial) {
       this.skyOverlayMesh.material = this.activeDiorama.skyOverlayMaterial;
-      this.activeDiorama.skyOverlayMaterial.uniforms.uOpacity.value = isTransitioning
-        ? blend
-        : 1.0;
+      this.activeDiorama.skyOverlayMaterial.uniforms.uOpacity.value =
+        (isTransitioning ? blend : 1.0) * skyOverlayScale;
       this.skyOverlayMesh.visible = true;
     } else if (this.outgoingDiorama?.skyOverlayMaterial && isTransitioning) {
       this.skyOverlayMesh.material = this.outgoingDiorama.skyOverlayMaterial;
-      this.outgoingDiorama.skyOverlayMaterial.uniforms.uOpacity.value = 1 - blend;
+      this.outgoingDiorama.skyOverlayMaterial.uniforms.uOpacity.value =
+        (1 - blend) * skyOverlayScale;
       this.skyOverlayMesh.visible = true;
     } else {
       this.skyOverlayMesh.visible = false;
@@ -3190,7 +3306,6 @@ export class OrbitalRenderer3D {
     const tl = toTheme.lighting;
     const fromAtmo = getWorldAtmosphereSpec(fromTheme.id);
     const toAtmo = getWorldAtmosphereSpec(toTheme.id);
-    const lerpNum = (a: number, b: number) => a + (b - a) * blend;
     const lerpColor = (target: THREE.Color, aHex: number, bHex: number) => {
       this.tmpColorA.setHex(aHex);
       this.tmpColorB.setHex(bHex);
@@ -3209,14 +3324,14 @@ export class OrbitalRenderer3D {
     this.sunLight.target.position.set(fx, fyThree, 0);
     this.sunLight.target.updateMatrixWorld();
 
-    // Subtle aerial perspective fog matched to world horizon
+    // Subtle aerial perspective fog matched to world horizon (amplified in Focus mode so distant props fade softly)
     lerpColor(this.sceneFog.color, fromAtmo.fogHex, toAtmo.fogHex);
-    this.sceneFog.density = lerpNum(fromAtmo.fogDensity, toAtmo.fogDensity);
+    this.sceneFog.density = lerpNum(fromAtmo.fogDensity, toAtmo.fogDensity) * fogMultiplier;
 
-    // Crepuscular sky rays pass projected from unified world sun direction
+    // Crepuscular sky rays pass projected from unified world sun direction (tamed in Focus mode)
     const raysFrom = fromAtmo.skyRays;
     const raysTo = toAtmo.skyRays;
-    const rayIntensity = lerpNum(raysFrom?.intensity ?? 0, raysTo?.intensity ?? 0);
+    const rayIntensity = lerpNum(raysFrom?.intensity ?? 0, raysTo?.intensity ?? 0) * skyRayScale;
     if (rayIntensity > 0.01 && !this.skyOverlayMesh.visible) {
       this.skyRaysMesh.visible = true;
       // Anchor distant sky sun coherently in the upper sky dome relative to camera view
@@ -3304,27 +3419,32 @@ export class OrbitalRenderer3D {
     fyThree: number,
     reactive?: WorldReactiveState
   ): void {
-    const profile = getWorldCompositionProfile(diorama.id);
+    const params = computeFocusStageParams(diorama.id, this.activeBackdropMode);
     const scaledReactive = reactive
-      ? { ...reactive, energy: reactive.energy * profile.audioResponse }
+      ? { ...reactive, energy: reactive.energy * params.audioResponse }
       : undefined;
     diorama.update(
-      dt * profile.motionScale,
-      clock * profile.motionScale,
+      dt * params.motionScale,
+      clock * params.motionScale,
       fx,
       fyThree,
-      this.audioEnergy * profile.audioResponse,
+      this.audioEnergy * params.audioResponse,
       scaledReactive,
       this.camera
     );
   }
 
   private updateFocusWashGeometry(fx: number, fyThree: number): void {
-    this.focusWashTarget.set(fx, fyThree, 0);
-    const depth = this.camera.position.distanceTo(this.focusWashTarget) + 18;
-    const height = 2 * depth * Math.tan((this.camera.fov * Math.PI) / 360);
-    this.focusWashMesh.position.set(0, 0, -depth);
-    this.focusWashMesh.scale.set(height * this.camera.aspect * 0.5, height * 0.5, 1);
+    // Keep the atmospheric depth veil strictly in world space behind BACKWALL_Z (-20)
+    // so it gently veils 3D world dioramas without ever intersecting bars in 3/4 Persp view.
+    this.focusWashTarget.set(fx, fyThree, BACKWALL_Z - 6);
+    const dist = Math.max(120, this.camera.position.distanceTo(this.focusWashTarget));
+    const visH = 2 * dist * Math.tan((this.camera.fov * Math.PI) / 360);
+    const visW = visH * this.camera.aspect;
+    this.focusWashMesh.position.set(fx, fyThree, BACKWALL_Z - 6);
+    this.focusWashMesh.scale.set(visW * 2.8, visH * 2.4, 1);
+    this.renderer.getDrawingBufferSize(this.tmpDrawBufSize);
+    this.focusWashMaterial.uniforms.uResolution.value.copy(this.tmpDrawBufSize);
   }
 
   /* -------------------------------------------------------------- */

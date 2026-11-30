@@ -70,16 +70,26 @@ export function makeOpacityController(
   return (alpha: number) => {
     const a = Math.max(0, Math.min(1, alpha));
     for (const sm of shaderMats) {
-      if (sm.uniforms.uOpacity) sm.uniforms.uOpacity.value = a;
+      const fMult =
+        typeof sm.userData.__focusOpacityMult === "number"
+          ? sm.userData.__focusOpacityMult
+          : 1;
+      if (sm.uniforms.uOpacity) sm.uniforms.uOpacity.value = a * fMult;
     }
     for (const [mat, baseOp] of baseOpacities.entries()) {
       if (mat instanceof THREE.ShaderMaterial) continue;
-      if (a < 0.995) {
+      const fMult =
+        typeof mat.userData.__focusOpacityMult === "number"
+          ? mat.userData.__focusOpacityMult
+          : 1;
+      const effBase = baseOp * fMult;
+      const effOp = effBase * a;
+      if (effOp < 0.995) {
         mat.transparent = true;
-        mat.opacity = baseOp * a;
+        mat.opacity = effOp;
       } else {
-        mat.opacity = baseOp;
-        if (baseOp >= 0.999 && mat.userData.__keepTransparent !== true) {
+        mat.opacity = effBase;
+        if (effBase >= 0.999 && mat.userData.__keepTransparent !== true) {
           mat.transparent = false;
         }
       }

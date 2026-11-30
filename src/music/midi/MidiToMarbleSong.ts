@@ -19,9 +19,11 @@ export interface CustomSongDraft {
   title: string;
   bpm: number;
   loopBeats: number;
+  gridStep?: 0.25 | 0.5;
   leadVoice: MelodicInstrumentId;
   bassVoice: MelodicInstrumentId;
   melodyNotes: SongNoteInput[];
+  harmonyNotes?: SongNoteInput[];
   bassNotes: SongNoteInput[];
   drumNotes: DrumNoteInput[];
   createdAt: number;
@@ -143,18 +145,36 @@ function partitionContinuousChains(
 }
 
 export function convertDraftToMarbleSong(draft: CustomSongDraft): MarbleSongDef {
-  const bpm = Math.max(55, Math.min(165, Math.round(draft.bpm || 104)));
+  const bpm = Math.max(55, Math.min(168, Math.round(draft.bpm || 104)));
   const loopBeats = Math.max(4, Math.min(64, Math.round(draft.loopBeats || 16)));
 
   const melClean = quantizeAndReduceMelodic(draft.melodyNotes, loopBeats, 0.25, "highest");
   const bassClean = quantizeAndReduceMelodic(draft.bassNotes, loopBeats, 0.25, "lowest");
+  const melSlotMap = new Map<number, number>(melClean.map((n) => [Math.round(n.beat * 100), n.midi]));
+  const bassSlotMap = new Map<number, number>(bassClean.map((n) => [Math.round(n.beat * 100), n.midi]));
+  const harmonyRaw = (draft.harmonyNotes ?? []).filter((n) => {
+    const slotKey = Math.round(Math.round(n.beat / 0.25) * 0.25 * 100);
+    return melSlotMap.get(slotKey) !== n.midi && bassSlotMap.get(slotKey) !== n.midi;
+  });
+  const harmonyClean = quantizeAndReduceMelodic(harmonyRaw, loopBeats, 0.25, "lowest");
   const drumClean = quantizeAndReduceDrums(draft.drumNotes, loopBeats, 0.25);
+
+  const harmonyVoice: MelodicInstrumentId =
+    draft.leadVoice === "piano" ? "feltPiano" : draft.leadVoice;
 
   const melHitNotes: SongHitNote[] = melClean.map((n) => ({
     beat: n.beat,
     midi: n.midi,
     material: materialForMelodicMidi(n.midi, false),
     instrument: draft.leadVoice,
+    label: midiToName(n.midi),
+  }));
+
+  const harmonyHitNotes: SongHitNote[] = harmonyClean.map((n) => ({
+    beat: n.beat,
+    midi: n.midi,
+    material: materialForMelodicMidi(n.midi, false),
+    instrument: harmonyVoice,
     label: midiToName(n.midi),
   }));
 
@@ -174,12 +194,13 @@ export function convertDraftToMarbleSong(draft: CustomSongDraft): MarbleSongDef 
   }));
 
   const melGroups = partitionContinuousChains(melHitNotes, bpm);
+  const harmonyGroups = partitionContinuousChains(harmonyHitNotes, bpm);
   const drumGroups = partitionContinuousChains(drumHitNotes, bpm);
   const bassGroups = partitionContinuousChains(bassHitNotes, bpm);
 
   interface GroupEntry {
     id: string;
-    kind: "mel" | "drum" | "bass";
+    kind: "mel" | "harmony" | "drum" | "bass";
     notes: SongHitNote[];
     defaultInstrument: MelodicInstrumentId;
   }
@@ -191,6 +212,14 @@ export function convertDraftToMarbleSong(draft: CustomSongDraft): MarbleSongDef 
       kind: "bass",
       notes: bassGroups[0],
       defaultInstrument: draft.bassVoice,
+    });
+  }
+  if (harmonyGroups.length > 0) {
+    activeGroups.push({
+      id: "harmony",
+      kind: "harmony",
+      notes: harmonyGroups[0],
+      defaultInstrument: harmonyVoice,
     });
   }
   melGroups.slice(0, 2).forEach((g, idx) => {
@@ -207,6 +236,14 @@ export function convertDraftToMarbleSong(draft: CustomSongDraft): MarbleSongDef 
       kind: "drum",
       notes: drumGroups[0],
       defaultInstrument: "bass",
+    });
+  } else if (harmonyGroups.length > 1 && activeGroups.length < 5) {
+    // On fast solo-piano tracks with no drums, allow a 2nd harmony dancer ball!
+    activeGroups.push({
+      id: "harmony_1",
+      kind: "harmony",
+      notes: harmonyGroups[1],
+      defaultInstrument: harmonyVoice,
     });
   }
 
@@ -227,13 +264,14 @@ export function convertDraftToMarbleSong(draft: CustomSongDraft): MarbleSongDef 
 
   // Separate non-overlapping vertical gravity-zigzag lanes per musical role
   const laneCount = Math.max(1, activeGroups.length);
-  const laneGap = 72;
-  const totalW = 1520;
+  const laneGap = laneCount >= 4 ? 64 : 72;
+  const totalW = laneCount >= 4 ? 1760 : 1520;
+  const startOriginX = laneCount >= 4 ? -280 : -250;
   const laneW = (totalW - laneGap * (laneCount - 1)) / laneCount;
   const chains: SongPhraseChain[] = activeGroups.map((g, idx) => {
-    const minX = Math.round(-250 + idx * (laneW + laneGap));
+    const minX = Math.round(startOriginX + idx * (laneW + laneGap));
     const maxX = Math.round(minX + laneW);
-    const startX = Math.round(minX + Math.min(76, laneW * 0.18));
+    const startX = Math.round(minX + Math.min(72, laneW * 0.18));
     return {
       id: g.id,
       trackChannel: `lane_${g.id}`,
@@ -241,9 +279,9 @@ export function convertDraftToMarbleSong(draft: CustomSongDraft): MarbleSongDef 
       startX,
       maxX,
       startY: 132,
-      stepX: Math.round(Math.min(138, Math.max(112, laneW * 0.34))),
+      stepX: Math.round(Math.min(136, Math.max(104, laneW * 0.34))),
       dropPerHit: 46,
-      barLen: g.kind === "bass" ? 72 : 62,
+      barLen: g.kind === "bass" ? 72 : g.kind === "harmony" ? 58 : 62,
       defaultInstrument: g.defaultInstrument,
       notes: g.notes,
     };
@@ -318,7 +356,7 @@ export function midiToCustomSongDraft(
     opts.drumTrackIndex !== undefined ? opts.drumTrackIndex : autoRoles.drumTrackIndex;
 
   const startBeat = Math.max(0, opts.startBeat ?? 0);
-  const loopBeats = Math.max(4, Math.min(32, opts.loopBeats ?? 16));
+  const loopBeats = Math.max(4, Math.min(64, opts.loopBeats ?? 16));
   const step = opts.quantizeStep ?? 0.5;
 
   const collectMelodic = (trackIdx: number | null, mode: "highest" | "lowest"): SongNoteInput[] => {
@@ -340,9 +378,10 @@ export function midiToCustomSongDraft(
 
   let melodyNotes = collectMelodic(leadIdx, "highest");
   let bassNotes = collectMelodic(bassIdx, "lowest");
+  let harmonyNotes: SongNoteInput[] = [];
 
-  // If single-track piano MIDI has bass notes (< 54) + melody notes (>= 54) on the SAME track, split cleanly!
-  if (leadIdx !== null && bassIdx === null) {
+  // Extract inner chord/harmony voices from the lead track (and split bass on single-track piano MIDIs)
+  if (leadIdx !== null) {
     const leadTrack = parsed.tracks.find((t) => t.index === leadIdx);
     if (leadTrack) {
       const highOnly: SongNoteInput[] = [];
@@ -354,10 +393,24 @@ export function midiToCustomSongDraft(
           else highOnly.push({ beat: Math.max(0, rel), midi: n.midi });
         }
       }
-      if (highOnly.length > 0 && lowOnly.length >= 3) {
+      if (bassIdx === null && highOnly.length > 0 && lowOnly.length >= 3) {
         melodyNotes = quantizeAndReduceMelodic(highOnly, loopBeats, step, "highest");
         bassNotes = quantizeAndReduceMelodic(lowOnly, loopBeats, step, "lowest");
       }
+
+      const melBySlot = new Map<number, number>(
+        melodyNotes.map((m) => [Math.round(m.beat * 100), m.midi])
+      );
+      const innerRaw: SongNoteInput[] = [];
+      for (const n of highOnly) {
+        const q = Math.round(n.beat / step) * step;
+        const slotKey = Math.round(q * 100);
+        const topMidi = melBySlot.get(slotKey);
+        if (topMidi !== undefined && topMidi - n.midi >= 2) {
+          innerRaw.push({ beat: q, midi: n.midi });
+        }
+      }
+      harmonyNotes = quantizeAndReduceMelodic(innerRaw, loopBeats, step, "highest");
     }
   }
 
@@ -383,9 +436,11 @@ export function midiToCustomSongDraft(
     title: opts.title?.trim() || "Imported MIDI Song",
     bpm: parsed.bpm,
     loopBeats,
+    gridStep: step,
     leadVoice: opts.leadVoice ?? "piano",
     bassVoice: opts.bassVoice ?? "bass",
     melodyNotes,
+    harmonyNotes,
     bassNotes,
     drumNotes,
     createdAt: Date.now(),

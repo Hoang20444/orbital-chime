@@ -437,7 +437,8 @@ export function renderWorld(
     cssHeight,
     themeState.fromTheme.id,
     themeState.toTheme.id,
-    themeState.blend
+    themeState.blend,
+    themeState.backdropMode
   );
   drawThemeVignette2D(ctx, cssWidth, cssHeight, themeState);
 
