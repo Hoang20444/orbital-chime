@@ -3,6 +3,15 @@ import type { MaterialType } from "../../engine/types.ts";
 export type MelodicInstrumentId =
   | MaterialType
   | "piano"
+  | "feltPiano"
+  | "harp"
+  | "kalimba"
+  | "celesta"
+  | "guitar"
+  | "vibraphone"
+  | "electricPiano"
+  | "strings"
+  | "koto"
   | "musicBox"
   | "synthLead"
   | "subBass";

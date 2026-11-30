@@ -74,10 +74,13 @@ const ShapeSilhouetteGlyph: React.FC<{ shape: BarShapeId; accent: string }> = ({
   >
     {shape === "wall_shelf" && (
       <>
-        <rect x="4" y="4" width="44" height="5.5" rx="1.2" fill={accent} fillOpacity="0.88" />
-        <rect x="8" y="9.5" width="36" height="1.5" rx="0.6" fill="#FFFFFF" fillOpacity="0.7" />
-        <path d="M11 10H15L13.5 18H11V10Z" fill="#DFB972" />
-        <path d="M37 10H41V18H38.5L37 10Z" fill="#DFB972" />
+        <circle cx="44" cy="14" r="3" fill="#23293E" stroke="#DFB972" strokeWidth="1" />
+        <line x1="43" y1="14" x2="7" y2="17.5" stroke="#1E2436" strokeWidth="2.4" strokeLinecap="round" />
+        <line x1="31" y1="15" x2="31" y2="9.5" stroke="#DFB972" strokeWidth="1.6" strokeLinecap="round" />
+        <line x1="15" y1="16.5" x2="15" y2="10.5" stroke="#DFB972" strokeWidth="1.6" strokeLinecap="round" />
+        <path d="M6 7.5 Q22 4.5 39 6.5 L37 10.5 Q22 9 8 11.5 Z" fill={accent} fillOpacity="0.92" stroke="#181D2B" strokeWidth="1" />
+        <circle cx="15" cy="9" r="1.1" fill="#DFB972" />
+        <circle cx="31" cy="8" r="1.1" fill="#DFB972" />
       </>
     )}
     {shape === "piano_key" && (

@@ -1,7 +1,25 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import type { MelodicInstrumentId } from "../audio/instruments/types.ts";
+import { midiToFreq } from "../audio/scales.ts";
 import { synthEngine } from "../audio/synthEngine.ts";
-import { MARBLE_SONGS, type MarbleSongDef } from "../data/marbleSongs.ts";
+import {
+  MARBLE_SONGS,
+  type MarbleSongCategory,
+  type MarbleSongDef,
+} from "../data/marbleSongs.ts";
+import {
+  DEFAULT_BAR_SPACING_SCALE,
+  DEFAULT_FALL_SPEED_SCALE,
+  getSongMotionSettings,
+  MAX_BAR_SPACING_SCALE,
+  MAX_FALL_SPEED_SCALE,
+  MIN_BAR_SPACING_SCALE,
+  MIN_FALL_SPEED_SCALE,
+  resetSongMotionSettings,
+  setSongMotionSettings,
+  subscribeSongMotion,
+  type SongMotionSettings,
+} from "../engine/physicsTuning.ts";
 import type { WorldState } from "../engine/types.ts";
 import type { Locale } from "../i18n.ts";
 import { sculptMarbleSong } from "../music/MarbleSongSculptor.ts";
@@ -14,22 +32,51 @@ interface SongShowcasePopoverProps {
   locale: Locale;
   activeSongId: string | null;
   customSongs: CustomSongDraft[];
-  onLoadSongWorld: (world: WorldState, songId: string) => void;
+  onLoadSongWorld: (
+    world: WorldState,
+    songId: string,
+    timbre?: MelodicInstrumentId
+  ) => void;
   onOpenStudio: (draft?: CustomSongDraft | null) => void;
   onDeleteCustomSong: (id: string) => void;
   onClose: () => void;
 }
 
+type LeadVoiceChoice = "auto" | MelodicInstrumentId;
+type SongCategoryFilter = "all" | MarbleSongCategory;
+
 const TIMBRE_OPTIONS: {
-  id: MelodicInstrumentId;
+  id: LeadVoiceChoice;
   labelEn: string;
   labelVi: string;
 }[] = [
+  { id: "auto", labelEn: "Auto (Mix)", labelVi: "Theo bài" },
   { id: "piano", labelEn: "Piano", labelVi: "Piano" },
+  { id: "feltPiano", labelEn: "Felt Piano", labelVi: "Piano Dạ" },
+  { id: "harp", labelEn: "Harp", labelVi: "Đàn Hạc" },
+  { id: "kalimba", labelEn: "Kalimba", labelVi: "Kalimba" },
+  { id: "guitar", labelEn: "Guitar", labelVi: "Guitar" },
+  { id: "celesta", labelEn: "Celesta", labelVi: "Chuông Pha Lê" },
+  { id: "electricPiano", labelEn: "E-Piano", labelVi: "E-Piano" },
+  { id: "vibraphone", labelEn: "Vibraphone", labelVi: "Vibraphone" },
+  { id: "strings", labelEn: "Strings", labelVi: "Đàn Dây" },
+  { id: "koto", labelEn: "Koto", labelVi: "Koto" },
   { id: "marimba", labelEn: "Maple", labelVi: "Gỗ Maple" },
   { id: "ceramic", labelEn: "Ceramic", labelVi: "Men Gốm" },
   { id: "brass", labelEn: "Brass", labelVi: "Đồng Thau" },
   { id: "musicBox", labelEn: "Music Box", labelVi: "Hộp Nhạc" },
+  { id: "synthLead", labelEn: "Synth Lead", labelVi: "Synth Lead" },
+];
+
+const CATEGORY_TABS: {
+  id: SongCategoryFilter;
+  labelEn: string;
+  labelVi: string;
+}[] = [
+  { id: "all", labelEn: "All", labelVi: "Tất cả" },
+  { id: "piano", labelEn: "Piano Hits", labelVi: "Piano Nổi Tiếng" },
+  { id: "western", labelEn: "Western", labelVi: "Âu Mỹ" },
+  { id: "classical", labelEn: "Classical", labelVi: "Cổ Điển" },
 ];
 
 export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
@@ -41,44 +88,74 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
   onDeleteCustomSong,
   onClose,
 }) => {
-  const [timbre, setTimbre] = useState<MelodicInstrumentId>("piano");
+  const [timbre, setTimbre] = useState<LeadVoiceChoice>("auto");
+  const [categoryFilter, setCategoryFilter] = useState<SongCategoryFilter>("all");
+  const [motion, setMotion] = useState<SongMotionSettings>(() =>
+    getSongMotionSettings()
+  );
 
-  const handleSelectSong = (song: MarbleSongDef, nextTimbre: MelodicInstrumentId) => {
+  useEffect(() => {
+    return subscribeSongMotion((next) => setMotion(next));
+  }, []);
+
+  const handleSelectSong = (song: MarbleSongDef, choice: LeadVoiceChoice) => {
     synthEngine.unlock();
     synthEngine.playUiTick();
-    const world = sculptMarbleSong(song, nextTimbre);
-    onLoadSongWorld(world, song.id);
+    const overrideVoice = choice === "auto" ? undefined : choice;
+    const world = sculptMarbleSong(song, overrideVoice);
+    onLoadSongWorld(world, song.id, overrideVoice);
     onClose();
   };
 
   const handleSelectCustom = (draft: CustomSongDraft, nextTimbre?: MelodicInstrumentId) => {
     synthEngine.unlock();
     synthEngine.playUiTick();
+    const chosenTimbre = nextTimbre ?? draft.leadVoice;
     const song = draftToMarbleSongDef(draft);
-    const world = sculptMarbleSong(song, nextTimbre ?? draft.leadVoice);
-    onLoadSongWorld(world, draft.id);
+    const world = sculptMarbleSong(song, chosenTimbre);
+    onLoadSongWorld(world, draft.id, chosenTimbre);
     onClose();
   };
 
-  const handleSelectTimbre = (nextTimbre: MelodicInstrumentId) => {
+  const handleSelectTimbre = (nextChoice: LeadVoiceChoice) => {
     synthEngine.unlock();
-    synthEngine.playUiTick();
-    setTimbre(nextTimbre);
+    if (nextChoice === "auto") {
+      synthEngine.playUiTick();
+    } else {
+      synthEngine.manager.playNote(nextChoice, {
+        freq: midiToFreq(72), // C5 audition
+        velocity: 0.62,
+        duration: 0.38,
+      });
+    }
+    setTimbre(nextChoice);
+    const overrideVoice = nextChoice === "auto" ? undefined : nextChoice;
     if (activeSongId) {
       const builtIn = MARBLE_SONGS.find((s) => s.id === activeSongId);
       if (builtIn) {
-        onLoadSongWorld(sculptMarbleSong(builtIn, nextTimbre), builtIn.id);
+        onLoadSongWorld(
+          sculptMarbleSong(builtIn, overrideVoice),
+          builtIn.id,
+          overrideVoice
+        );
         return;
       }
       const custom = customSongs.find((c) => c.id === activeSongId);
       if (custom) {
+        const chosen = overrideVoice ?? custom.leadVoice;
         onLoadSongWorld(
-          sculptMarbleSong(draftToMarbleSongDef(custom), nextTimbre),
-          custom.id
+          sculptMarbleSong(draftToMarbleSongDef(custom), chosen),
+          custom.id,
+          chosen
         );
       }
     }
   };
+
+  const filteredSongs =
+    categoryFilter === "all"
+      ? MARBLE_SONGS
+      : MARBLE_SONGS.filter((s) => s.category === categoryFilter);
 
   return (
     <div
@@ -86,8 +163,9 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
         position: "absolute",
         top: "calc(100% + 10px)",
         right: 0,
-        width: 360,
-        maxHeight: "min(76dvh, 580px)",
+        width: 392,
+        maxWidth: "calc(100vw - 24px)",
+        maxHeight: "min(78dvh, 620px)",
         overflowY: "auto",
         backgroundColor: "#191E30",
         border: "1px solid var(--border-strong)",
@@ -192,6 +270,103 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
         </div>
       </div>
 
+      {/* Marble Fall Speed & Bar Spacing Tuning */}
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: 7,
+          padding: "9px 10px",
+          borderRadius: 11,
+          border: "1px solid var(--border)",
+          backgroundColor: "#21263B",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <span
+            style={{
+              fontSize: 10.5,
+              fontWeight: 600,
+              color: "var(--slate)",
+              textTransform: "uppercase",
+              letterSpacing: "0.04em",
+            }}
+          >
+            {locale === "vi" ? "Quỹ đạo & Khoảng cách" : "Fall & Bar Spacing"}
+          </span>
+          {(Math.abs(motion.fallSpeedScale - DEFAULT_FALL_SPEED_SCALE) > 0.01 ||
+            Math.abs(motion.barSpacingScale - DEFAULT_BAR_SPACING_SCALE) > 0.01) && (
+            <button
+              type="button"
+              onClick={() => {
+                synthEngine.unlock();
+                synthEngine.playUiTick();
+                resetSongMotionSettings();
+              }}
+              className="hw-btn"
+              style={{ padding: "2px 6px", fontSize: 10, fontWeight: 600 }}
+            >
+              {locale === "vi" ? "Mặc định" : "Reset"}
+            </button>
+          )}
+        </div>
+
+        <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11 }}>
+            <span style={{ color: "var(--ink)", fontWeight: 600 }}>
+              {locale === "vi" ? "Tốc độ rơi bóng" : "Ball Fall Speed"}
+            </span>
+            <span style={{ fontFamily: "var(--font-mono)", color: "#C5A77C", fontWeight: 600 }}>
+              {Math.round(motion.fallSpeedScale * 100)}%
+            </span>
+          </div>
+          <input
+            type="range"
+            min={MIN_FALL_SPEED_SCALE}
+            max={MAX_FALL_SPEED_SCALE}
+            step={0.05}
+            value={motion.fallSpeedScale}
+            onChange={(e) =>
+              setSongMotionSettings({ fallSpeedScale: Number(e.target.value) })
+            }
+            style={{ width: "100%", accentColor: "#C5A77C", cursor: "pointer" }}
+          />
+          <span style={{ fontSize: 10, color: "var(--slate)" }}>
+            {locale === "vi"
+              ? "Tốc độ nhạc (BPM) luôn giữ nguyên"
+              : "Music tempo (BPM) stays unchanged"}
+          </span>
+        </label>
+
+        <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11 }}>
+            <span style={{ color: "var(--ink)", fontWeight: 600 }}>
+              {locale === "vi" ? "Khoảng cách thanh nhạc" : "Bar Spacing"}
+            </span>
+            <span style={{ fontFamily: "var(--font-mono)", color: "#C5A77C", fontWeight: 600 }}>
+              {Math.round(motion.barSpacingScale * 100)}%
+            </span>
+          </div>
+          <input
+            type="range"
+            min={MIN_BAR_SPACING_SCALE}
+            max={MAX_BAR_SPACING_SCALE}
+            step={0.05}
+            value={motion.barSpacingScale}
+            onChange={(e) =>
+              setSongMotionSettings({ barSpacingScale: Number(e.target.value) })
+            }
+            style={{ width: "100%", accentColor: "#C5A77C", cursor: "pointer" }}
+          />
+        </label>
+      </div>
+
       {/* My Songs section */}
       {customSongs.length > 0 && (
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
@@ -281,18 +456,57 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
 
       {/* Featured Songs */}
       <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-        <span
+        <div
           style={{
-            fontSize: 10.5,
-            fontWeight: 600,
-            color: "var(--slate)",
-            textTransform: "uppercase",
-            letterSpacing: "0.04em",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 6,
           }}
         >
-          {locale === "vi" ? "Bộ sưu tập mẫu" : "Featured Classics"}
-        </span>
-        {MARBLE_SONGS.map((song) => {
+          <span
+            style={{
+              fontSize: 10.5,
+              fontWeight: 600,
+              color: "var(--slate)",
+              textTransform: "uppercase",
+              letterSpacing: "0.04em",
+            }}
+          >
+            {locale === "vi" ? "Thư viện bài hát" : "Song Collection"} ({filteredSongs.length})
+          </span>
+        </div>
+
+        <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+          {CATEGORY_TABS.map((cat) => {
+            const active = categoryFilter === cat.id;
+            const count =
+              cat.id === "all"
+                ? MARBLE_SONGS.length
+                : MARBLE_SONGS.filter((s) => s.category === cat.id).length;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => {
+                  synthEngine.unlock();
+                  synthEngine.playUiTick();
+                  setCategoryFilter(cat.id);
+                }}
+                className={`hw-btn ${active ? "is-selected" : ""}`}
+                style={{
+                  padding: "3px 8px",
+                  fontSize: 11,
+                  fontWeight: 600,
+                }}
+              >
+                {locale === "vi" ? cat.labelVi : cat.labelEn} ({count})
+              </button>
+            );
+          })}
+        </div>
+
+        {filteredSongs.map((song) => {
           const isSelected = activeSongId === song.id;
           const totalNotes = song.chains.reduce((acc, c) => acc + c.notes.length, 0);
           return (
@@ -342,6 +556,16 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
                   {song.bpm} BPM · {totalNotes} {locale === "vi" ? "thanh" : "bars"}
                 </span>
               </div>
+              <span
+                style={{
+                  fontSize: 10.5,
+                  color: "#C5A77C",
+                  fontWeight: 600,
+                  opacity: 0.9,
+                }}
+              >
+                {song.composer}
+              </span>
               <span
                 style={{
                   fontSize: 11,

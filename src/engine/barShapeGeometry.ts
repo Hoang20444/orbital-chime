@@ -1,6 +1,5 @@
 import * as THREE from "three";
 import type { BarShapeId, BarStyleId } from "../theme/instrumentStyles.ts";
-import { buildSmoothBarGeometry } from "./smoothInstrumentGeometry.ts";
 
 /* ------------------------------------------------------------------ */
 /*  Per-Bar Elastic Spring Recoil Kinematics                          */
@@ -54,12 +53,12 @@ export function impulseBarRecoil(
 
   const pitchGain =
     shape === "piano_key"
-      ? 0.24
+      ? 0.08
       : shape === "wall_shelf"
-        ? 0.14
+        ? 0.065
         : shape === "crystal_prism"
-          ? 0.1
-          : 0.08;
+          ? 0.055
+          : 0.05;
 
   // Negative Y in Three.js stage coordinates dips downward cleanly
   spring.velY = Math.max(-180, spring.velY - 92 * amp * dipGain);
@@ -69,11 +68,11 @@ export function impulseBarRecoil(
     -2.2,
     2.2
   );
-  // Forward cantilever hinge dip (+X rotation tips the front lip downward slightly)
+  // Forward cantilever hinge dip (+X rotation tips the front lip downward around the wall socket)
   spring.pitchVelX = THREE.MathUtils.clamp(
     spring.pitchVelX + pitchGain * 11.5 * amp,
-    -3.2,
-    3.2
+    -2.0,
+    2.0
   );
 }
 
@@ -127,14 +126,12 @@ export function stepBarRecoilSpring(spring: BarRecoilSpring, dt: number): void {
 }
 
 /* ------------------------------------------------------------------ */
-/*  2D Profile Extrusion Helper (Strictly Straight Along X Axis)      */
+/*  2D Cross-Section Extrusion Helpers                                */
 /* ------------------------------------------------------------------ */
 
 /**
  * Extrudes a 2D cross-section defined in (z, y) coordinates along the X axis
- * from -halfLen to +halfLen with clean machined end bevels and smooth UVs.
- * Because every cross-section station shares the exact same top Y, the bar is
- * guaranteed 100% strictly straight with zero arch or bow.
+ * from -halfLen to +halfLen (used by clamp mounts).
  */
 function extrudeStraightProfileAlongX(
   profileZY: Array<[number, number]>,
@@ -162,13 +159,9 @@ function extrudeStraightProfileAlongX(
     curveSegments: 8,
   });
 
-  // ExtrudeGeometry extrudes along +Z from 0..innerLen with shape in XY.
-  // Center along Z first, then rotateY(+PI/2) so extrusion axis becomes X,
-  // shape.x maps to -Z (so we pass -z when building or flip cleanly), and shape.y stays Y.
   geo.translate(0, 0, -innerLen * 0.5);
   geo.rotateY(Math.PI * 0.5);
 
-  // Normalize UVs cleanly across the length (X) and perimeter (Y/Z) for PBR wood/metal/stone maps
   const pos = geo.getAttribute("position");
   const uv = geo.getAttribute("uv");
   const spanX = Math.max(24, halfLen * 2);
@@ -177,8 +170,63 @@ function extrudeStraightProfileAlongX(
     const px = pos.getX(i);
     const py = pos.getY(i);
     const pz = pos.getZ(i);
-    const u = ((px / spanX) + 0.5) * tileU;
-    const v = (py * 0.032 + pz * 0.024) + 0.5;
+    const u = (px / spanX + 0.5) * tileU;
+    const v = py * 0.032 + pz * 0.024 + 0.5;
+    uv.setXY(i, u, v);
+  }
+  uv.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Extrudes a 2D cross-section defined in (x, y) coordinates spanning [-halfLen, +halfLen]
+ * directly along world Z from backZ to frontZ so the sound paddle cantilevers boldly outward
+ * from the back wall while maintaining exact 2D physics width along X at z = 2.5.
+ */
+function extrudePaddleProfileAlongZ(
+  profileXY: Array<[number, number]>,
+  backZ: number,
+  frontZ: number,
+  halfLen: number,
+  bevelSize = 0.4,
+  bevelThickness = 0.62
+): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  for (let i = 0; i < profileXY.length; i++) {
+    const [x, y] = profileXY[i];
+    if (i === 0) shape.moveTo(x, y);
+    else shape.lineTo(x, y);
+  }
+  shape.closePath();
+
+  const innerDepth = Math.max(1.2, frontZ - backZ - bevelThickness * 2);
+  const steps = Math.max(1, Math.round(innerDepth / 18));
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: innerDepth,
+    steps,
+    bevelEnabled: true,
+    bevelThickness,
+    bevelSize,
+    bevelSegments: 3,
+    curveSegments: 8,
+  });
+
+  const zStart = backZ + bevelThickness;
+  geo.translate(0, 0, zStart);
+
+  // Normalize UVs smoothly across (x, z) for PBR wood/crystal/stone/metal maps
+  const pos = geo.getAttribute("position");
+  const uv = geo.getAttribute("uv");
+  const spanX = Math.max(24, halfLen * 2);
+  const spanZ = Math.max(12, frontZ - backZ);
+  const tileU = Math.max(1.2, halfLen / 42);
+  const tileV = Math.max(1.0, spanZ / 42);
+  for (let i = 0; i < pos.count; i++) {
+    const px = pos.getX(i);
+    const pz = pos.getZ(i);
+    const u = (px / spanX + 0.5) * tileU;
+    const v = ((pz - backZ) / spanZ) * tileV;
     uv.setXY(i, u, v);
   }
   uv.needsUpdate = true;
@@ -187,7 +235,7 @@ function extrudeStraightProfileAlongX(
 }
 
 /* ------------------------------------------------------------------ */
-/*  6 Architectural Straight Music Bar Body Geometries                */
+/*  6 Cantilevered Sound Paddle Geometries                            */
 /* ------------------------------------------------------------------ */
 
 export interface BarShapeDimensions {
@@ -199,214 +247,238 @@ export interface BarShapeDimensions {
 
 /**
  * Returns the exact bounding cross-section envelope for each BarShapeId
- * so brackets, under-LED diffusers, resonator pipes, and impact ripples
- * align flush with zero floating gaps or clipping.
+ * so the wall-mounted cantilever boom, perpendicular risers, pin rivets,
+ * rim bezels, and impact ripples align flush with zero floating gaps.
  */
 export function getBarShapeDimensions(
   halfThick: number,
-  depth: number,
+  _depth: number,
   shape: BarShapeId
 ): BarShapeDimensions {
   const ht = Math.max(1.9, halfThick * 0.44);
   switch (shape) {
     case "wall_shelf":
       return {
-        topY: ht * 0.88,
+        topY: ht * 0.9,
         bottomY: -ht * 0.92,
-        frontZ: Math.max(9.2, depth * 0.62),
-        backZ: -Math.max(7.2, depth * 0.46),
+        frontZ: 30.0,
+        backZ: -32.0,
       };
     case "piano_key":
       return {
-        topY: ht * 0.94,
+        topY: ht * 0.95,
         bottomY: -ht * 1.05,
-        frontZ: Math.max(10.4, depth * 0.7),
-        backZ: -Math.max(7.6, depth * 0.5),
+        frontZ: 31.0,
+        backZ: -32.0,
       };
     case "neon_plinth":
       return {
         topY: ht * 0.92,
         bottomY: -ht * 1.0,
-        frontZ: Math.max(8.2, depth * 0.54),
-        backZ: -Math.max(7.4, depth * 0.48),
+        frontZ: 29.5,
+        backZ: -31.5,
       };
     case "resonator_xylo":
       return {
         topY: ht * 0.88,
-        bottomY: -ht * 0.86,
-        frontZ: Math.max(7.8, depth * 0.5),
-        backZ: -Math.max(7.2, depth * 0.46),
+        bottomY: -ht * 0.88,
+        frontZ: 29.0,
+        backZ: -31.0,
       };
     case "crystal_prism":
       return {
-        topY: ht * 0.88,
+        topY: ht * 0.9,
         bottomY: -ht * 1.12,
-        frontZ: Math.max(8.0, depth * 0.52),
-        backZ: -Math.max(7.4, depth * 0.48),
+        frontZ: 29.5,
+        backZ: -31.5,
       };
     case "slender_bar":
     default:
       return {
-        topY: ht * 0.95,
-        bottomY: -ht * 0.95,
-        frontZ: Math.max(4.6, depth * 0.34),
-        backZ: -Math.max(4.6, depth * 0.34),
+        topY: ht * 0.94,
+        bottomY: -ht * 0.94,
+        frontZ: 27.5,
+        backZ: -29.5,
       };
   }
 }
 
+function buildPaddleCrossSectionXY(
+  halfLen: number,
+  dim: BarShapeDimensions,
+  shape: BarShapeId,
+  bev: number,
+  expand = 0
+): Array<[number, number]> {
+  const hl = Math.max(14, halfLen) + expand - bev;
+  const top = dim.topY + expand - bev;
+  const bot = dim.bottomY - expand + bev;
+
+  if (shape === "wall_shelf") {
+    // Sleek arched-wing sound paddle: flat center striking deck (|x| <= 0.74 * hl),
+    // outer wing shoulders gracefully curve downward by ~2.2 units into crisp wing tips.
+    const flatW = hl * 0.74;
+    const dropMax = Math.min(2.2, Math.max(1.2, (top - bot) * 0.56));
+    const wingSteps = 5;
+    const pts: Array<[number, number]> = [];
+    // Top profile left -> right
+    for (let i = wingSteps; i >= 1; i--) {
+      const t = i / wingSteps;
+      const x = -(flatW + (hl - flatW) * t);
+      const drop = dropMax * Math.pow(t, 1.85);
+      pts.push([x, top - drop]);
+    }
+    pts.push([-flatW, top], [flatW, top]);
+    for (let i = 1; i <= wingSteps; i++) {
+      const t = i / wingSteps;
+      const x = flatW + (hl - flatW) * t;
+      const drop = dropMax * Math.pow(t, 1.85);
+      pts.push([x, top - drop]);
+    }
+    // Outer wing rounded lip down to bottom curve right -> left
+    for (let i = wingSteps; i >= 1; i--) {
+      const t = i / wingSteps;
+      const x = flatW + (hl - flatW) * t;
+      const drop = dropMax * Math.pow(t, 1.85);
+      pts.push([x, bot - drop * 0.75]);
+    }
+    pts.push([flatW, bot], [-flatW, bot]);
+    for (let i = 1; i <= wingSteps; i++) {
+      const t = i / wingSteps;
+      const x = -(flatW + (hl - flatW) * t);
+      const drop = dropMax * Math.pow(t, 1.85);
+      pts.push([x, bot - drop * 0.75]);
+    }
+    return pts;
+  }
+
+  if (shape === "piano_key") {
+    const ch = 0.9;
+    return [
+      [-hl + ch, top],
+      [hl - ch, top],
+      [hl, top - ch * 0.7],
+      [hl, bot + ch * 0.5],
+      [hl - ch, bot],
+      [-hl + ch, bot],
+      [-hl, bot + ch * 0.5],
+      [-hl, top - ch * 0.7],
+    ];
+  }
+
+  if (shape === "neon_plinth") {
+    const ch = 0.75;
+    return [
+      [-hl + ch, top],
+      [hl - ch, top],
+      [hl, top - ch],
+      [hl, bot + ch],
+      [hl - ch, bot],
+      [-hl + ch, bot],
+      [-hl, bot + ch],
+      [-hl, top - ch],
+    ];
+  }
+
+  if (shape === "resonator_xylo") {
+    const inset = 1.4;
+    return [
+      [-hl + 0.5, top],
+      [hl - 0.5, top],
+      [hl, top - 0.65],
+      [hl - inset, bot],
+      [-hl + inset, bot],
+      [-hl, top - 0.65],
+    ];
+  }
+
+  if (shape === "crystal_prism") {
+    const inset = Math.min(5.5, hl * 0.14);
+    const shY = top - (top - bot) * 0.44;
+    return [
+      [-hl + 0.9, top],
+      [hl - 0.9, top],
+      [hl, shY],
+      [hl - inset, bot],
+      [-hl + inset, bot],
+      [-hl, shY],
+    ];
+  }
+
+  // "slender_bar": Rounded pill-edged slim chime paddle
+  const edgeW = Math.min(2.6, hl * 0.12);
+  const midY = (top + bot) * 0.5;
+  return [
+    [-hl + edgeW, top],
+    [hl - edgeW, top],
+    [hl - edgeW * 0.3, top - 0.38],
+    [hl, midY],
+    [hl - edgeW * 0.3, bot + 0.38],
+    [hl - edgeW, bot],
+    [-hl + edgeW, bot],
+    [-hl + edgeW * 0.3, bot + 0.38],
+    [-hl, midY],
+    [-hl + edgeW * 0.3, top - 0.38],
+  ];
+}
+
 /**
- * Builds the primary straight 3D bar body geometry for any of the 6 BarShapeIds.
- * Every silhouette maintains a crisp, strictly straight thin top striking plane.
+ * Builds the primary cantilevered 3D sound-paddle geometry for any of the 6 BarShapeIds.
+ * Extrudes directly along Z so each bar juts outward from the wall toward the viewer
+ * while preserving the exact straight top striking surface in X/Y.
  */
 export function buildBarShapeGeometry(
   halfLen: number,
   halfThick: number,
   depth: number,
   shape: BarShapeId,
-  style: BarStyleId
+  _style: BarStyleId
 ): THREE.BufferGeometry {
   const hl = Math.max(14, halfLen);
-  if (shape === "slender_bar") {
-    return buildSmoothBarGeometry(hl, halfThick * 0.78, depth * 0.86, style);
-  }
-
-  const d = getBarShapeDimensions(halfThick, depth, shape);
-  // Note: because rotateY(+PI/2) maps shape.x -> -worldZ, pass x = -worldZ so
-  // positive frontZ sits toward the camera (+Z) and backZ sits toward the wall (-Z).
-  const bev = 0.38;
-  const top = d.topY - bev;
-  const bot = d.bottomY + bev;
-  const fz = -(d.frontZ - bev);
-  const bz = -(d.backZ + bev);
-
-  if (shape === "wall_shelf") {
-    // Sleek thin floating wall shelf: slim flat top deck with subtle chamfered front lip
-    const profile: Array<[number, number]> = [
-      [bz, top],
-      [fz + 0.45, top],
-      [fz, top - 0.55],
-      [fz, bot + 0.45],
-      [fz + 1.5, bot],
-      [bz, bot - 0.15],
-    ];
-    return extrudeStraightProfileAlongX(profile, hl, bev, 0.72);
-  }
-
-  if (shape === "piano_key") {
-    // Slim cantilevered piano key: crisp thin playing top with subtle front undercut lip
-    const lipZ = fz + 1.8;
-    const midY = bot + (top - bot) * 0.36;
-    const profile: Array<[number, number]> = [
-      [bz, top],
-      [fz + 0.5, top],
-      [fz, top - 0.5],
-      [fz, midY],
-      [lipZ, midY - 0.2],
-      [lipZ, bot],
-      [bz, bot],
-    ];
-    return extrudeStraightProfileAlongX(profile, hl, 0.36, 0.68);
-  }
-
-  if (shape === "neon_plinth") {
-    // Slim architectural light-box plinth
-    const profile: Array<[number, number]> = [
-      [bz, top],
-      [fz + 0.7, top],
-      [fz, top - 0.6],
-      [fz, bot + 0.6],
-      [fz + 0.7, bot],
-      [bz, bot],
-    ];
-    return extrudeStraightProfileAlongX(profile, hl, 0.35, 0.68);
-  }
-
-  if (shape === "resonator_xylo") {
-    // Slender concert xylophone / vibraphone tone bar
-    const profile: Array<[number, number]> = [
-      [bz - 0.6, top],
-      [fz + 0.6, top],
-      [fz, top - 0.65],
-      [fz + 1.0, bot],
-      [bz - 1.0, bot],
-      [bz, top - 0.65],
-    ];
-    return extrudeStraightProfileAlongX(profile, hl, 0.34, 0.66);
-  }
-
-  // "crystal_prism": Sleek beveled hexagonal crystal slab
-  const prismBottomF = fz + (bz - fz) * 0.28;
-  const prismBottomB = bz - (bz - fz) * 0.28;
-  const shoulderY = top - (top - bot) * 0.42;
-  const profile: Array<[number, number]> = [
-    [bz - 0.85, top],
-    [fz + 0.85, top],
-    [fz, shoulderY],
-    [prismBottomF, bot],
-    [prismBottomB, bot],
-    [bz, shoulderY],
-  ];
-  return extrudeStraightProfileAlongX(profile, hl, 0.34, 0.72);
+  const dim = getBarShapeDimensions(halfThick, depth, shape);
+  const bev = 0.4;
+  const profileXY = buildPaddleCrossSectionXY(hl, dim, shape, bev, 0);
+  return extrudePaddleProfileAlongZ(profileXY, dim.backZ, dim.frontZ, hl, bev, 0.62);
 }
 
-/* ------------------------------------------------------------------ */
-/*  Architectural Sub-Component Geometries (Brackets, Cradles, LEDs)  */
-/* ------------------------------------------------------------------ */
-
 /**
- * Sculpted architectural wall-shelf L-bracket / corbel connecting the underside
- * of a floating shelf cleanly back to the backdrop wall plane.
- * Built in local bar space: x = thickness, y = vertical drop below shelf, z = depth.
+ * Builds a sleek outer rim bezel silhouette matching the paddle's arched cross-section,
+ * positioned at the front and rear Z ends so glowing bars keep razor-sharp dark borders.
  */
-export function buildWallBracketGeometry(
-  shelfBottomY: number,
-  shelfFrontZ: number,
-  backwallZ: number
+export function buildPaddleRimBezelGeometry(
+  halfLen: number,
+  halfThick: number,
+  shape: BarShapeId
 ): THREE.BufferGeometry {
-  const drop = 7.2;
-  const armFront = Math.min(shelfFrontZ * 0.54, 5.2);
-  const wallS = -(backwallZ + 0.3); // positive shape X = back wall (-worldZ)
-  const flangeFrontS = wallS - 1.65;
-  const topY = shelfBottomY + 0.15;
-  const botY = shelfBottomY - drop;
-  const gussetFrontZ = armFront - 1.2;
-
-  // Compact, slender non-self-intersecting corbel L-bracket in (sx = -worldZ, sy = worldY)
-  const pts: Array<[number, number]> = [
-    [wallS, topY + 0.8],
-    [wallS, botY],
-    [flangeFrontS, botY],
-    [flangeFrontS, botY + 1.6],
-    [-gussetFrontZ, topY - 1.5],
-    [-armFront, topY - 1.5],
-    [-armFront, topY],
-    [flangeFrontS, topY],
-    [flangeFrontS, topY + 0.8],
-  ];
-
-  const shape = new THREE.Shape();
-  for (let i = 0; i < pts.length; i++) {
-    const [sx, sy] = pts[i];
-    if (i === 0) shape.moveTo(sx, sy);
-    else shape.lineTo(sx, sy);
+  const hl = Math.max(14, halfLen);
+  const dim = getBarShapeDimensions(halfThick, 18, shape);
+  const bev = 0.22;
+  const outer = buildPaddleCrossSectionXY(hl, dim, shape, bev, 0.34);
+  const rimShape = new THREE.Shape();
+  for (let i = 0; i < outer.length; i++) {
+    const [x, y] = outer[i];
+    if (i === 0) rimShape.moveTo(x, y);
+    else rimShape.lineTo(x, y);
   }
-  shape.closePath();
+  rimShape.closePath();
 
-  const thick = 1.75;
-  const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: thick,
+  const geo = new THREE.ExtrudeGeometry(rimShape, {
+    depth: 1.35,
     steps: 1,
     bevelEnabled: true,
-    bevelThickness: 0.2,
-    bevelSize: 0.18,
+    bevelThickness: 0.25,
+    bevelSize: 0.16,
     bevelSegments: 2,
+    curveSegments: 6,
   });
-  geo.translate(0, 0, -thick * 0.5);
-  geo.rotateY(Math.PI * 0.5);
+  geo.translate(0, 0, -0.675);
   geo.computeVertexNormals();
   return geo;
 }
+
+/* ------------------------------------------------------------------ */
+/*  Architectural Clamp Geometry                                       */
+/* ------------------------------------------------------------------ */
 
 /**
  * Compact machined architectural side clamp mount for the Beveled Crystal Slab.

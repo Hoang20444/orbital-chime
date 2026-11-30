@@ -6,6 +6,16 @@ import { MasterProcessor } from "./effects/dynamics.ts";
 import { StudioReverbBus } from "./effects/reverb.ts";
 import { triggerAcousticBar } from "./instruments/acousticBars.ts";
 import { triggerDrumHit } from "./instruments/drums.ts";
+import {
+  triggerAcousticGuitar,
+  triggerCelesta,
+  triggerChamberStrings,
+  triggerConcertHarp,
+  triggerElectricPiano,
+  triggerFeltPiano,
+  triggerKalimba,
+  triggerVibraphone,
+} from "./instruments/expressiveVoices.ts";
 import { triggerAcousticPiano, triggerMusicBox } from "./instruments/piano.ts";
 import { triggerSubBass, triggerSynthLead } from "./instruments/synthVoices.ts";
 import {
@@ -216,6 +226,49 @@ export class InstrumentManager {
         dest,
         this.voiceManager,
         this.sampleManager,
+        opts
+      );
+    } else if (instrument === "feltPiano") {
+      triggerFeltPiano(
+        ctx,
+        dest,
+        this.voiceManager,
+        this.sampleManager,
+        this.noiseBuffer,
+        opts
+      );
+    } else if (instrument === "harp") {
+      triggerConcertHarp(
+        ctx,
+        dest,
+        this.voiceManager,
+        this.noiseBuffer,
+        opts
+      );
+    } else if (instrument === "kalimba") {
+      triggerKalimba(ctx, dest, this.voiceManager, opts);
+    } else if (instrument === "celesta") {
+      triggerCelesta(ctx, dest, this.voiceManager, opts);
+    } else if (instrument === "guitar") {
+      triggerAcousticGuitar(
+        ctx,
+        dest,
+        this.voiceManager,
+        this.noiseBuffer,
+        opts
+      );
+    } else if (instrument === "vibraphone") {
+      triggerVibraphone(ctx, dest, this.voiceManager, opts);
+    } else if (instrument === "electricPiano") {
+      triggerElectricPiano(ctx, dest, this.voiceManager, opts);
+    } else if (instrument === "strings") {
+      triggerChamberStrings(ctx, dest, this.voiceManager, opts);
+    } else if (instrument === "koto") {
+      triggerKotoPluck(
+        ctx,
+        dest,
+        this.voiceManager,
+        this.noiseBuffer,
         opts
       );
     } else if (instrument === "musicBox") {

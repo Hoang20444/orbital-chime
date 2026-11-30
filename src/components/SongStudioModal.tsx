@@ -40,6 +40,15 @@ interface SongStudioModalProps {
 
 const LEAD_VOICES: { id: MelodicInstrumentId; labelEn: string; labelVi: string }[] = [
   { id: "piano", labelEn: "Piano", labelVi: "Piano" },
+  { id: "feltPiano", labelEn: "Felt Piano", labelVi: "Piano Dạ" },
+  { id: "harp", labelEn: "Harp", labelVi: "Đàn Hạc" },
+  { id: "kalimba", labelEn: "Kalimba", labelVi: "Kalimba" },
+  { id: "guitar", labelEn: "Acoustic Guitar", labelVi: "Guitar Mộc" },
+  { id: "celesta", labelEn: "Celesta", labelVi: "Chuông Pha Lê" },
+  { id: "electricPiano", labelEn: "E-Piano", labelVi: "E-Piano" },
+  { id: "vibraphone", labelEn: "Vibraphone", labelVi: "Vibraphone" },
+  { id: "strings", labelEn: "Strings", labelVi: "Đàn Dây" },
+  { id: "koto", labelEn: "Koto", labelVi: "Koto" },
   { id: "marimba", labelEn: "Maple", labelVi: "Gỗ Maple" },
   { id: "ceramic", labelEn: "Ceramic", labelVi: "Men Gốm" },
   { id: "brass", labelEn: "Brass", labelVi: "Đồng Thau" },
@@ -50,6 +59,8 @@ const LEAD_VOICES: { id: MelodicInstrumentId; labelEn: string; labelVi: string }
 const BASS_VOICES: { id: MelodicInstrumentId; labelEn: string; labelVi: string }[] = [
   { id: "bass", labelEn: "Acoustic Bass", labelVi: "Bass Trầm" },
   { id: "piano", labelEn: "Piano Bass", labelVi: "Piano Trầm" },
+  { id: "feltPiano", labelEn: "Felt Bass", labelVi: "Piano Dạ Trầm" },
+  { id: "harp", labelEn: "Harp Arpeggio", labelVi: "Đàn Hạc Trầm" },
   { id: "subBass", labelEn: "Sub Bass", labelVi: "Sub Bass" },
 ];
 

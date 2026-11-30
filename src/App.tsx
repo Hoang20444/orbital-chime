@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { MelodicInstrumentId } from "./audio/instruments/types.ts";
 import { lengthToNote } from "./audio/scales.ts";
 import { synthEngine } from "./audio/synthEngine.ts";
 import { rhythmEngine } from "./music/rhythm/rhythmSingleton.ts";
@@ -23,6 +24,7 @@ import {
 } from "./theme/worldMechanics.ts";
 import {
   deleteCustomSong,
+  draftToMarbleSongDef,
   loadCustomSongs,
   saveCustomSong,
   type CustomSongDraft,
@@ -31,6 +33,19 @@ import { LEVELS } from "./data/levels.ts";
 import { MARBLE_SONGS } from "./data/marbleSongs.ts";
 import { SANDBOX_PRESETS } from "./data/presets.ts";
 import { sculptMarbleSong } from "./music/MarbleSongSculptor.ts";
+import {
+  DEFAULT_BAR_SPACING_SCALE,
+  DEFAULT_FALL_SPEED_SCALE,
+  getSongMotionSettings,
+  MAX_BAR_SPACING_SCALE,
+  MAX_FALL_SPEED_SCALE,
+  MIN_BAR_SPACING_SCALE,
+  MIN_FALL_SPEED_SCALE,
+  resetSongMotionSettings,
+  setSongMotionSettings,
+  subscribeSongMotion,
+  type SongMotionSettings,
+} from "./engine/physicsTuning.ts";
 import {
   barLength,
   closestPointOnSegment,
@@ -177,9 +192,18 @@ export const App: React.FC = () => {
   const [levelIndex, setLevelIndex] = useState(0);
   const [presetId, setPresetId] = useState(SANDBOX_PRESETS[0].id);
   const [activeSongId, setActiveSongId] = useState<string | null>(null);
+  const activeSongIdRef = useRef<string | null>(null);
+  activeSongIdRef.current = activeSongId;
+  const activeSongTimbreRef = useRef<MelodicInstrumentId | undefined>(undefined);
   const [customSongs, setCustomSongs] = useState<CustomSongDraft[]>(() =>
     loadCustomSongs()
   );
+  const customSongsRef = useRef(customSongs);
+  customSongsRef.current = customSongs;
+  const [songMotion, setSongMotion] = useState<SongMotionSettings>(() =>
+    getSongMotionSettings()
+  );
+  const [motionPanelOpen, setMotionPanelOpen] = useState(false);
   const [studioOpen, setStudioOpen] = useState(() =>
     window.location.hash.startsWith("#studio=")
   );
@@ -220,9 +244,11 @@ export const App: React.FC = () => {
       if (wf === "1") return true;
       if (wf === "0") return false;
     }
+    if (window.location.hash.startsWith("#song=")) {
+      return false;
+    }
     return (
       window.location.hash.startsWith("#s=") ||
-      window.location.hash.startsWith("#song=") ||
       window.location.hash.startsWith("#preset=") ||
       window.location.hash.startsWith("#studio=")
     );
@@ -447,8 +473,14 @@ export const App: React.FC = () => {
       if (song) {
         const w = sculptMarbleSong(song);
         worldRef.current = w;
+        activeSongIdRef.current = song.id;
+        activeSongTimbreRef.current = undefined;
         setActiveSongId(song.id);
         setMode("sandbox");
+        const wfParam = params.get("worldfx");
+        const songWf = wfParam === "1";
+        setWorldPhysicsEnabled(songWf);
+        worldPhysicsEnabledRef.current = songWf;
         synthEngine.setBpm(w.bpm);
         rhythmEngine.setBpm(w.bpm);
         setBpm(w.bpm);
@@ -626,12 +658,21 @@ export const App: React.FC = () => {
   );
 
   const handleLoadSongWorld = useCallback(
-    (newWorld: WorldState, songId: string) => {
+    (
+      newWorld: WorldState,
+      songId: string,
+      timbre?: MelodicInstrumentId
+    ) => {
       rhythmEngine.stop();
       worldRef.current = newWorld;
       undoStackRef.current = [];
       redoStackRef.current = [];
       setMode("sandbox");
+      // Sculpted songs use bit-exact ballistics calibrated with world forces disabled
+      setWorldPhysicsEnabled(false);
+      worldPhysicsEnabledRef.current = false;
+      activeSongIdRef.current = songId;
+      activeSongTimbreRef.current = timbre;
       setActiveSongId(songId);
       setScaleId(newWorld.scaleId);
       synthEngine.setBpm(newWorld.bpm);
@@ -650,6 +691,41 @@ export const App: React.FC = () => {
     },
     [syncUi]
   );
+
+  const resculptActiveSong = useCallback(
+    (overrideBpm?: number) => {
+      const id = activeSongIdRef.current;
+      if (!id) return;
+      const builtIn = MARBLE_SONGS.find((s) => s.id === id);
+      const custom = builtIn ? null : customSongsRef.current.find((c) => c.id === id);
+      const baseDef = builtIn ?? (custom ? draftToMarbleSongDef(custom) : null);
+      if (!baseDef) return;
+
+      const targetBpm = overrideBpm ?? worldRef.current.bpm ?? baseDef.bpm;
+      const songDef =
+        targetBpm !== baseDef.bpm ? { ...baseDef, bpm: targetBpm } : baseDef;
+      const rebuilt = sculptMarbleSong(songDef, {
+        timbreOverride: activeSongTimbreRef.current ?? custom?.leadVoice,
+      });
+      rebuilt.scaleId = worldRef.current.scaleId;
+      worldRef.current = rebuilt;
+      followedMarbleIdRef.current = null;
+      setWorldPhysicsEnabled(false);
+      worldPhysicsEnabledRef.current = false;
+      synthEngine.setBpm(rebuilt.bpm);
+      rhythmEngine.setBpm(rebuilt.bpm);
+      setBpm(rebuilt.bpm);
+      syncUi();
+    },
+    [syncUi]
+  );
+
+  useEffect(() => {
+    return subscribeSongMotion((next) => {
+      setSongMotion(next);
+      resculptActiveSong();
+    });
+  }, [resculptActiveSong]);
 
   const handleChangeMode = useCallback(
     (nextMode: "puzzle" | "sandbox") => {
@@ -1733,10 +1809,14 @@ export const App: React.FC = () => {
         }}
         bpm={bpm}
         onChangeBpm={(nextBpm) => {
-          worldRef.current.bpm = nextBpm;
-          synthEngine.setBpm(nextBpm);
-          rhythmEngine.setBpm(nextBpm);
-          setBpm(nextBpm);
+          if (activeSongIdRef.current) {
+            resculptActiveSong(nextBpm);
+          } else {
+            worldRef.current.bpm = nextBpm;
+            synthEngine.setBpm(nextBpm);
+            rhythmEngine.setBpm(nextBpm);
+            setBpm(nextBpm);
+          }
         }}
         muted={muted}
         onToggleMute={() => {
@@ -1797,7 +1877,7 @@ export const App: React.FC = () => {
           }}
           onBuildSongWorld={(world, _song, draft) => {
             setCustomSongs(saveCustomSong(draft));
-            handleLoadSongWorld(world, draft.id);
+            handleLoadSongWorld(world, draft.id, draft.leadVoice);
           }}
         />
       )}
@@ -2085,7 +2165,151 @@ export const App: React.FC = () => {
         >
           {zoomPct}%
         </button>
+
+        {activeSongId !== null && (
+          <button
+            type="button"
+            onClick={() => {
+              synthEngine.unlock();
+              synthEngine.playUiTick();
+              setMotionPanelOpen((v) => !v);
+            }}
+            className={`hw-btn ${motionPanelOpen ? "is-selected" : ""}`}
+            style={{
+              padding: "4px 8px",
+              fontSize: 11,
+              fontWeight: 600,
+              color:
+                motionPanelOpen ||
+                Math.abs(songMotion.fallSpeedScale - DEFAULT_FALL_SPEED_SCALE) > 0.01 ||
+                Math.abs(songMotion.barSpacingScale - DEFAULT_BAR_SPACING_SCALE) > 0.01
+                  ? "#C5A77C"
+                  : "var(--ink)",
+            }}
+            title={
+              locale === "vi"
+                ? "Điều chỉnh tốc độ rơi bóng & khoảng cách thanh nhạc (giữ nguyên BPM)"
+                : "Adjust ball fall speed & bar spacing (keeps BPM constant)"
+            }
+          >
+            {locale === "vi" ? "Quỹ đạo" : "Arc"}
+          </button>
+        )}
       </div>
+
+      {activeSongId !== null && motionPanelOpen && (
+        <div
+          className="hud-surface"
+          style={{
+            position: "fixed",
+            top: "calc(var(--topbar-height, 64px) + 46px)",
+            right: 12,
+            zIndex: 35,
+            width: 248,
+            padding: "11px 12px",
+            borderRadius: 14,
+            display: "flex",
+            flexDirection: "column",
+            gap: 9,
+            pointerEvents: "auto",
+            boxShadow: "0 14px 36px rgba(8, 10, 20, 0.56)",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <span style={{ fontSize: 11.5, fontWeight: 700, color: "var(--ink)" }}>
+              {locale === "vi" ? "Quỹ đạo & Khoảng cách" : "Fall & Bar Spacing"}
+            </span>
+            <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+              {(Math.abs(songMotion.fallSpeedScale - DEFAULT_FALL_SPEED_SCALE) > 0.01 ||
+                Math.abs(songMotion.barSpacingScale - DEFAULT_BAR_SPACING_SCALE) > 0.01) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    synthEngine.unlock();
+                    synthEngine.playUiTick();
+                    resetSongMotionSettings();
+                  }}
+                  className="hw-btn"
+                  style={{ padding: "2px 6px", fontSize: 10, fontWeight: 600 }}
+                >
+                  {locale === "vi" ? "Mặc định" : "Reset"}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setMotionPanelOpen(false)}
+                style={{
+                  border: "none",
+                  background: "transparent",
+                  color: "var(--slate)",
+                  cursor: "pointer",
+                  fontSize: 13,
+                  lineHeight: 1,
+                  padding: "2px 4px",
+                }}
+                aria-label="Close"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+
+          <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11 }}>
+              <span style={{ color: "var(--ink)", fontWeight: 600 }}>
+                {locale === "vi" ? "Tốc độ rơi bóng" : "Ball Fall Speed"}
+              </span>
+              <span style={{ fontFamily: "var(--font-mono)", color: "#C5A77C", fontWeight: 600 }}>
+                {Math.round(songMotion.fallSpeedScale * 100)}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min={MIN_FALL_SPEED_SCALE}
+              max={MAX_FALL_SPEED_SCALE}
+              step={0.05}
+              value={songMotion.fallSpeedScale}
+              onChange={(e) =>
+                setSongMotionSettings({ fallSpeedScale: Number(e.target.value) })
+              }
+              style={{ width: "100%", accentColor: "#C5A77C", cursor: "pointer" }}
+            />
+            <span style={{ fontSize: 10, color: "var(--slate)" }}>
+              {locale === "vi"
+                ? "Nhịp nhạc (BPM) không đổi"
+                : "Music BPM remains constant"}
+            </span>
+          </label>
+
+          <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11 }}>
+              <span style={{ color: "var(--ink)", fontWeight: 600 }}>
+                {locale === "vi" ? "Khoảng cách thanh" : "Bar Spacing"}
+              </span>
+              <span style={{ fontFamily: "var(--font-mono)", color: "#C5A77C", fontWeight: 600 }}>
+                {Math.round(songMotion.barSpacingScale * 100)}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min={MIN_BAR_SPACING_SCALE}
+              max={MAX_BAR_SPACING_SCALE}
+              step={0.05}
+              value={songMotion.barSpacingScale}
+              onChange={(e) =>
+                setSongMotionSettings({ barSpacingScale: Number(e.target.value) })
+              }
+              style={{ width: "100%", accentColor: "#C5A77C", cursor: "pointer" }}
+            />
+          </label>
+        </div>
+      )}
 
       {winBannerVisible && mode === "puzzle" && (
         <WinBanner

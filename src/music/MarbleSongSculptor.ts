@@ -13,6 +13,11 @@ import {
   stepFixed,
 } from "../engine/physics.ts";
 import {
+  clampBarSpacingScale,
+  clampFallSpeedScale,
+  getSongMotionSettings,
+} from "../engine/physicsTuning.ts";
+import {
   buildRailGeometry,
   projectPointOntoRail,
   type RailGeometry,
@@ -30,7 +35,13 @@ import { MATERIALS } from "../theme/tokens.ts";
 const SUB_STEPS = 2;
 const SUB_DT = FIXED_DT / SUB_STEPS;
 export const SONG_LEAD_IN_TICKS = 90; // 0.75s synchronized lead-in across all parallel chains
-export const SONG_GRAVITY = 940; // Deep parabolic gravity for visibly rounded bounce arcs
+export const SONG_GRAVITY = 940; // Nominal 1.0x reference gravity for sculpted marble songs
+
+export interface SongSculptOptions {
+  timbreOverride?: MelodicInstrumentId;
+  fallSpeedScale?: number;
+  barSpacingScale?: number;
+}
 
 export function computeSongOneLoopTicks(loopBeats: number, bpm: number): number {
   const loopSec = (loopBeats * 60) / bpm;
@@ -74,7 +85,8 @@ function solveExactBounce(
   inState: SimState,
   targetNextX: number,
   targetNextY: number,
-  substepsAfterBounce: number
+  substepsAfterBounce: number,
+  effectiveGravity: number
 ): {
   tx: number;
   ty: number;
@@ -90,7 +102,7 @@ function solveExactBounce(
 
   const N = substepsAfterBounce;
   const totalTime = N * SUB_DT;
-  const gravDisp = 0.5 * N * (N + 1) * SUB_DT * SUB_DT * SONG_GRAVITY;
+  const gravDisp = 0.5 * N * (N + 1) * SUB_DT * SUB_DT * effectiveGravity;
 
   for (let iter = 0; iter < 6; iter++) {
     const vnEstimate = inState.vx * nx + inState.vy * ny;
@@ -188,20 +200,55 @@ function buildContinuousWaypoints(
   return out;
 }
 
+function computeChainBounds(
+  chain: SongPhraseChain,
+  pad: number,
+  barSpacingScale: number,
+  multiChain: boolean
+): { minBound: number; maxBound: number } {
+  const rawMin = (chain.minX ?? Math.min(chain.startX, 90)) + pad * 0.5;
+  const rawMax = Math.max(rawMin + 150, chain.maxX - pad * 0.5);
+  // Keep multi-chain lanes strictly separated inside their assigned X corridors
+  if (multiChain || Math.abs(barSpacingScale - 1) < 1e-3) {
+    return { minBound: rawMin, maxBound: rawMax };
+  }
+  const center = (rawMin + rawMax) * 0.5;
+  const halfSpan = Math.max(
+    70,
+    (rawMax - rawMin) * 0.5 * (barSpacingScale < 1 ? 0.84 + 0.16 * barSpacingScale : 1)
+  );
+  const extraExpand = Math.max(0, barSpacingScale - 1) * 90;
+  const minBound = Math.max(48, center - halfSpan - extraExpand);
+  const maxBound = Math.min(952, Math.max(minBound + 150, center + halfSpan + extraExpand));
+  return { minBound, maxBound };
+}
+
 function layoutZigzagX(
   chain: SongPhraseChain,
   waypoints: WaypointNote[],
   halfLen: number,
   chainIndex: number,
-  bpm: number
+  bpm: number,
+  barSpacingScale: number,
+  multiChain: boolean
 ): number[] {
   const pad = halfLen + 14;
-  const minBound = (chain.minX ?? Math.min(chain.startX, 90)) + pad * 0.5;
-  const maxBound = Math.max(minBound + 150, chain.maxX - pad * 0.5);
+  const { minBound, maxBound } = computeChainBounds(
+    chain,
+    pad,
+    barSpacingScale,
+    multiChain
+  );
   const corridorW = maxBound - minBound;
 
-  const nominalMinStep = Math.min(corridorW * 0.36, Math.max(halfLen + 52, 108));
-  const baseStep = Math.min(corridorW * 0.46, Math.max(nominalMinStep + 16, chain.stepX * 1.08));
+  const nominalMinStep = Math.min(
+    corridorW * (0.36 * Math.min(1.18, barSpacingScale)),
+    Math.max(halfLen + 52 * Math.min(1, barSpacingScale), Math.round(108 * barSpacingScale))
+  );
+  const baseStep = Math.min(
+    corridorW * (0.46 * Math.min(1.18, barSpacingScale)),
+    Math.max(nominalMinStep + 16 * Math.min(1, barSpacingScale), chain.stepX * 1.08 * barSpacingScale)
+  );
   const stepMod = [0.94, 1.18, 0.86, 1.12, 1.02, 0.9];
 
   let x = Math.max(minBound, Math.min(maxBound, chain.startX));
@@ -214,8 +261,17 @@ function layoutZigzagX(
     const dtBeat = Math.max(0.2, waypoints[i + 1].beat - waypoints[i].beat);
     const dtSec = (dtBeat * 60) / bpm;
 
-    const maxSafeDist = Math.max(46, Math.min(corridorW * 0.58, dtSec * 385));
-    const minStep = Math.min(maxSafeDist * 0.85, dtBeat <= 0.35 ? 46 : nominalMinStep);
+    const maxSafeDist = Math.max(
+      40,
+      Math.min(
+        corridorW * Math.min(0.72, 0.58 * (0.85 + 0.15 * barSpacingScale)),
+        dtSec * (385 * Math.min(1.16, 0.85 + 0.15 * barSpacingScale))
+      )
+    );
+    const minStep = Math.min(
+      maxSafeDist * 0.85,
+      dtBeat <= 0.35 ? Math.round(46 * Math.min(1.2, barSpacingScale)) : nominalMinStep
+    );
     const mod = stepMod[(i + chainIndex * 2) % stepMod.length];
     const beatScale = Math.min(1.2, Math.max(0.78, Math.sqrt(dtBeat * 1.06)));
     const desiredDist = Math.max(
@@ -263,7 +319,9 @@ function buildLeadInDualRail(
   targetX: number,
   targetY: number,
   phaseOffset: number,
-  loopBeats: number
+  loopBeats: number,
+  effectiveGravity: number,
+  fallSpeedScale: number
 ): {
   emitter: Emitter;
   rail: TransferRailPiece;
@@ -318,7 +376,7 @@ function buildLeadInDualRail(
       let exitSub = -1;
 
       for (let s = 0; s < substepsTotal; s++) {
-        simBody.vy += SONG_GRAVITY * SUB_DT;
+        simBody.vy += effectiveGravity * SUB_DT;
         clampVel(simBody);
         simBody.x += simBody.vx * SUB_DT;
         simBody.y += simBody.vy * SUB_DT;
@@ -340,7 +398,7 @@ function buildLeadInDualRail(
         !exited ||
         exitSub - enterSub < 22 ||
         exitSub > substepsTotal - 42 ||
-        simBody.vy <= 120 ||
+        simBody.vy <= Math.max(58, 120 * Math.max(0.5, fallSpeedScale)) ||
         Math.hypot(simBody.vx, simBody.vy) > MAX_SPEED - 40
       ) {
         continue;
@@ -378,11 +436,12 @@ function buildLeadInDualRail(
 function makeChainWorld(
   song: MarbleSongDef,
   emitter: Emitter,
-  rails: TransferRailPiece[]
+  rails: TransferRailPiece[],
+  effectiveGravity: number
 ): WorldState {
   return {
     bpm: song.bpm,
-    gravity: SONG_GRAVITY,
+    gravity: effectiveGravity,
     scaleId: song.scaleId,
     bars: [
       {
@@ -447,7 +506,9 @@ interface MidRailCandidateSpec {
 
 function buildMidRailCandidates(
   totalBridgeTicks: number,
-  seed: number
+  seed: number,
+  effectiveGravity: number,
+  barSpacingScale: number
 ): MidRailCandidateSpec[] {
   const order: RailVariant[] =
     seed % 3 === 0
@@ -465,9 +526,12 @@ function buildMidRailCandidates(
   for (const catchFrac of [0.38, 0.26]) {
     const catchTicks = Math.max(12, Math.min(72, Math.round(totalBridgeTicks * catchFrac)));
     const catchSec = catchTicks * FIXED_DT;
-    const catchDrop = 0.5 * SONG_GRAVITY * catchSec * catchSec;
-    const catchDx = Math.min(130, Math.max(38, Math.round(catchTicks * 1.75)));
-    const catchDy = Math.max(16, Math.min(115, Math.round(catchDrop * 0.76)));
+    const catchDrop = 0.5 * effectiveGravity * catchSec * catchSec;
+    const catchDx = Math.min(
+      165,
+      Math.max(34, Math.round(catchTicks * 1.75 * (0.75 + 0.25 * barSpacingScale)))
+    );
+    const catchDy = Math.max(14, Math.min(135, Math.round(catchDrop * 0.76)));
 
     for (const v of order) {
       specs.push(
@@ -520,7 +584,10 @@ function tryPlaceMidSongDualRail(
   totalBridgeTicks: number,
   minBound: number,
   maxBound: number,
-  existingRailGeoms: RailGeometry[]
+  existingRailGeoms: RailGeometry[],
+  effectiveGravity: number,
+  fallSpeedScale: number,
+  barSpacingScale: number
 ): {
   bar: BarPiece;
   rail: TransferRailPiece;
@@ -532,7 +599,12 @@ function tryPlaceMidSongDualRail(
   const midCorridor = (minBound + maxBound) * 0.5;
   const primaryDir = curState.x > midCorridor ? -1 : 1;
   const dirs = [primaryDir, -primaryDir];
-  const candidates = buildMidRailCandidates(totalBridgeTicks, cIdx + midRailCount);
+  const candidates = buildMidRailCandidates(
+    totalBridgeTicks,
+    cIdx + midRailCount,
+    effectiveGravity,
+    barSpacingScale
+  );
 
   const spec = MATERIALS[barNote.material];
   const minDist = MARBLE_RADIUS + spec.thickness * 0.5;
@@ -626,7 +698,13 @@ function tryPlaceMidSongDualRail(
       if (overlapsExisting) continue;
 
       const catchSubsteps = cand.catchTicks * SUB_STEPS;
-      const solved = solveExactBounce(curState, catchWorldX, catchWorldY, catchSubsteps);
+      const solved = solveExactBounce(
+        curState,
+        catchWorldX,
+        catchWorldY,
+        catchSubsteps,
+        effectiveGravity
+      );
       let maxBarHalf = halfLen;
       if (Math.abs(solved.ny) < 0.72) maxBarHalf = Math.min(maxBarHalf, 24);
 
@@ -660,7 +738,8 @@ function tryPlaceMidSongDualRail(
         for (let k = 1; k <= maxBackSteps; k++) {
           const dtBack = k * SUB_DT;
           const px = curState.x - curState.vx * dtBack;
-          const py = curState.y - curState.vy * dtBack + 0.5 * SONG_GRAVITY * dtBack * dtBack;
+          const py =
+            curState.y - curState.vy * dtBack + 0.5 * effectiveGravity * dtBack * dtBack;
           const cp = closestPointOnSegment(px, py, testBar.ax, testBar.ay, testBar.bx, testBar.by);
           if ((px - cp.cx) ** 2 + (py - cp.cy) ** 2 < minDistSq) {
             clipsEarly = true;
@@ -723,9 +802,9 @@ function tryPlaceMidSongDualRail(
         !exited ||
         exitTick - enterTick < 11 ||
         exitTick > nextTargetTick - 12 ||
-        m.vy <= 135 ||
+        m.vy <= Math.max(68, 135 * Math.max(0.55, fallSpeedScale)) ||
         Math.hypot(m.vx, m.vy) > MAX_SPEED - 35 ||
-        endRailClear < 38 ||
+        endRailClear < Math.round(30 + 8 * Math.min(1, fallSpeedScale)) ||
         m.y < railGeom.bounds.maxY - 2 ||
         m.x < minBound - 20 ||
         m.x > maxBound + 20
@@ -753,7 +832,11 @@ function buildChainSculpture(
   yPerBeat: number,
   timbreOverride: MelodicInstrumentId | undefined,
   allowMidRails: boolean,
-  allowExtraMidRelays: boolean
+  allowExtraMidRelays: boolean,
+  effectiveGravity: number,
+  fallSpeedScale: number,
+  barSpacingScale: number,
+  multiChain: boolean
 ): {
   emitter: Emitter;
   bars: BarPiece[];
@@ -763,10 +846,22 @@ function buildChainSculpture(
   const beatPerTick = (song.bpm / 60) * FIXED_DT;
   const waypoints = buildContinuousWaypoints(chain, song.bpm, allowExtraMidRelays);
   const baseBarLen = Math.max(56, Math.min(96, chain.barLen || 64));
-  const xs = layoutZigzagX(chain, waypoints, baseBarLen * 0.5, cIdx, song.bpm);
+  const xs = layoutZigzagX(
+    chain,
+    waypoints,
+    baseBarLen * 0.5,
+    cIdx,
+    song.bpm,
+    barSpacingScale,
+    multiChain
+  );
   const pad = baseBarLen * 0.5 + 14;
-  const minBound = (chain.minX ?? Math.min(chain.startX, 90)) + pad * 0.5;
-  const maxBound = Math.max(minBound + 150, chain.maxX - pad * 0.5);
+  const { minBound, maxBound } = computeChainBounds(
+    chain,
+    pad,
+    barSpacingScale,
+    multiChain
+  );
 
   const railGeoms: RailGeometry[] = [];
   const firstNote = waypoints[0];
@@ -783,11 +878,24 @@ function buildChainSculpture(
     song.id,
     chain,
     cIdx,
+    -dir0,
+    note0TargetX,
+    note0TargetY,
+    phaseOffset,
+    song.loopBeats,
+    effectiveGravity,
+    fallSpeedScale
+  ) ?? buildLeadInDualRail(
+    song.id,
+    chain,
+    cIdx,
     dir0,
     note0TargetX,
     note0TargetY,
     phaseOffset,
-    song.loopBeats
+    song.loopBeats,
+    effectiveGravity,
+    fallSpeedScale
   );
 
   if (leadIn) {
@@ -795,7 +903,7 @@ function buildChainSculpture(
     initialRails.push(leadIn.rail);
     railGeoms.push(buildRailGeometry(leadIn.rail));
   } else {
-    const dropDist = 0.5 * SONG_GRAVITY * Math.pow(SONG_LEAD_IN_TICKS * FIXED_DT, 2);
+    const dropDist = 0.5 * effectiveGravity * Math.pow(SONG_LEAD_IN_TICKS * FIXED_DT, 2);
     emitter = {
       id: `song_em_${chain.id}`,
       x: note0TargetX,
@@ -812,7 +920,7 @@ function buildChainSculpture(
   }
 
   // Live physics-synchronized world + mid-flight snapshot for 100% bit-exact collision replay
-  const chainWorld = makeChainWorld(song, emitter, initialRails);
+  const chainWorld = makeChainWorld(song, emitter, initialRails, effectiveGravity);
   let curTick = emitTick + SONG_LEAD_IN_TICKS;
   const leadMidGap = 16;
   const preMidTick = Math.max(0, curTick - leadMidGap);
@@ -881,7 +989,10 @@ function buildChainSculpture(
           totalBridgeTicks,
           minBound,
           maxBound,
-          railGeoms
+          railGeoms,
+          effectiveGravity,
+          fallSpeedScale,
+          barSpacingScale
         );
         if (res) {
           const replayWorld = cloneWorldForProbe(midSnapshot);
@@ -940,7 +1051,10 @@ function buildChainSculpture(
           totalBridgeTicks,
           minBound,
           maxBound,
-          railGeoms
+          railGeoms,
+          effectiveGravity,
+          fallSpeedScale,
+          barSpacingScale
         );
         if (res) {
           const replayWorld = cloneWorldForProbe(midSnapshot);
@@ -980,7 +1094,7 @@ function buildChainSculpture(
       dtTicks = Math.max(8, nextTargetTick - curTick);
 
       const dtSec = dtTicks * FIXED_DT;
-      const arcDropBudget = 0.5 * SONG_GRAVITY * dtSec * dtSec;
+      const arcDropBudget = 0.5 * effectiveGravity * dtSec * dtSec;
       const dtBeat = nextNote.beat - note.beat;
       const isRapid16th = dtBeat <= 0.35;
       const corridorW = maxBound - minBound;
@@ -997,16 +1111,31 @@ function buildChainSculpture(
               : -1;
       const wantDir = i === 0 ? dir0 : -incomingDir;
       const roomWant = wantDir > 0 ? maxBound - curState.x : curState.x - minBound;
-      const useDir = roomWant >= 76 ? wantDir : -wantDir;
+      const minRoomWant = Math.round(76 * (0.8 + 0.2 * barSpacingScale));
+      const useDir = roomWant >= minRoomWant ? wantDir : -wantDir;
       sameDirStreak = i > 0 && useDir === incomingDir ? sameDirStreak + 1 : 0;
 
       const spanTable = [0.68, 0.98, 0.76, 0.92, 0.64, 0.86];
       const spanFactor = spanTable[(i + cIdx * 2) % spanTable.length];
-      const minLiveSpan = isRapid16th ? 46 : Math.min(98, corridorW * 0.36);
-      const maxLiveSpan = Math.max(48, Math.min(corridorW * 0.74, dtSec * 385));
+      const minLiveSpan = Math.max(
+        46,
+        isRapid16th
+          ? Math.round(46 * Math.min(1.2, Math.max(1, barSpacingScale)))
+          : Math.min(
+              Math.round(98 * Math.max(0.82, barSpacingScale)),
+              corridorW * (0.36 * Math.min(1.22, Math.max(0.86, barSpacingScale)))
+            )
+      );
+      const maxLiveSpan = Math.max(
+        minLiveSpan + 2,
+        Math.min(
+          corridorW * Math.min(0.84, 0.74 * (0.85 + 0.15 * barSpacingScale)),
+          dtSec * (385 * Math.min(1.18, 0.85 + 0.15 * barSpacingScale))
+        )
+      );
       const liveSpan = Math.max(
         minLiveSpan,
-        Math.min(maxLiveSpan, maxLiveSpan * spanFactor)
+        Math.min(maxLiveSpan, maxLiveSpan * spanFactor * barSpacingScale)
       );
       const wallInset = ((i * 23 + cIdx * 11) % 36) + 4;
       nextX = Math.max(
@@ -1035,32 +1164,56 @@ function buildChainSculpture(
         halfLen = Math.min(halfLen, 26);
       }
 
+      const dyStretch = 0.55 + 0.45 * barSpacingScale;
       const staggerPhase = (i + cIdx) % 3;
       let targetDy: number;
       if (isRapid16th) {
-        targetDy = staggerPhase === 1 ? 26 : 20;
+        targetDy = Math.round((staggerPhase === 1 ? 26 : 20) * barSpacingScale);
       } else if (i === 0) {
-        targetDy = Math.max(42, Math.min(82, Math.round(arcDropBudget * 0.64)));
+        targetDy = Math.max(
+          Math.round(42 * dyStretch),
+          Math.min(Math.round(82 * dyStretch), Math.round(arcDropBudget * 0.64 * dyStretch))
+        );
       } else if (useDir === incomingDir) {
-        targetDy = Math.max(40, Math.min(68, Math.round(arcDropBudget * 0.7)));
+        targetDy = Math.max(
+          Math.round(40 * dyStretch),
+          Math.min(Math.round(68 * dyStretch), Math.round(arcDropBudget * 0.7 * dyStretch))
+        );
       } else if (barsSinceRail === 0) {
-        targetDy = Math.max(42, Math.min(88, Math.round(arcDropBudget * 0.78)));
+        targetDy = Math.max(
+          Math.round(42 * dyStretch),
+          Math.min(Math.round(88 * dyStretch), Math.round(arcDropBudget * 0.78 * dyStretch))
+        );
       } else if (dtBeat < 0.82) {
         const ratio = staggerPhase === 0 ? 0.76 : staggerPhase === 1 ? 0.9 : 0.82;
-        targetDy = Math.max(38, Math.min(74, Math.round(arcDropBudget * ratio)));
+        targetDy = Math.max(
+          Math.round(38 * dyStretch),
+          Math.min(Math.round(74 * dyStretch), Math.round(arcDropBudget * ratio * dyStretch))
+        );
       } else {
         // Longer beat intervals: graceful upward parabolic arch with safe apex clearance
-        const maxUpSpeed = 125;
+        const maxUpSpeed = Math.round(
+          145 / Math.max(0.68, Math.min(1.2, barSpacingScale))
+        );
         const minApexSafeDy = Math.round(arcDropBudget - maxUpSpeed * dtSec);
-        const desiredLongDy = Math.round(arcDropBudget * (staggerPhase === 1 ? 0.82 : 0.7));
-        targetDy = Math.max(58, minApexSafeDy, Math.min(156, desiredLongDy));
+        const desiredLongDy = Math.round(
+          arcDropBudget * (staggerPhase === 1 ? 0.82 : 0.7) * barSpacingScale
+        );
+        targetDy = Math.max(
+          Math.round(48 * barSpacingScale),
+          minApexSafeDy,
+          Math.min(Math.round(165 * barSpacingScale), desiredLongDy)
+        );
       }
 
-      const maxPhysicalDy = Math.floor(arcDropBudget + Math.max(-20, curState.vy - 135) * dtSec);
-      if (maxPhysicalDy > 26) {
+      const maxPhysicalDy = Math.floor(arcDropBudget + Math.max(-25, curState.vy - 125) * dtSec);
+      const floorDy = isRapid16th
+        ? Math.max(13, Math.round(18 * Math.min(1, barSpacingScale)))
+        : Math.max(24, Math.round(36 * Math.min(1, barSpacingScale)));
+      if (maxPhysicalDy > floorDy) {
         targetDy = Math.min(targetDy, maxPhysicalDy);
       }
-      targetDy = Math.max(isRapid16th ? 20 : 38, targetDy);
+      targetDy = Math.max(floorDy, targetDy);
 
       nextY = curState.y + targetDy;
     } else {
@@ -1076,7 +1229,8 @@ function buildChainSculpture(
       curState,
       nextX,
       nextY,
-      Math.max(2, dtTicks * SUB_STEPS - 1)
+      Math.max(2, dtTicks * SUB_STEPS - 1),
+      effectiveGravity
     );
 
     const replayWorld = cloneWorldForProbe(midSnapshot);
@@ -1136,7 +1290,8 @@ function buildChainSculpture(
         for (let k = 1; k <= maxBackSteps; k++) {
           const dtBack = k * SUB_DT;
           const px = curState.x - curState.vx * dtBack;
-          const py = curState.y - curState.vy * dtBack + 0.5 * SONG_GRAVITY * dtBack * dtBack;
+          const py =
+            curState.y - curState.vy * dtBack + 0.5 * effectiveGravity * dtBack * dtBack;
           const cp = closestPointOnSegment(px, py, cand.ax, cand.ay, cand.bx, cand.by);
           if ((px - cp.cx) ** 2 + (py - cp.cy) ** 2 < minDistSq) {
             clipsEarly = true;
@@ -1215,11 +1370,12 @@ function verifySingleChainSculpture(
     bars: BarPiece[];
     bumpers: BumperPiece[];
     rails: TransferRailPiece[];
-  }
+  },
+  effectiveGravity: number
 ): boolean {
   const testWorld: WorldState = {
     bpm: song.bpm,
-    gravity: SONG_GRAVITY,
+    gravity: effectiveGravity,
     scaleId: song.scaleId,
     bars: sculpt.bars.map((b) => ({ ...b })),
     bumpers: sculpt.bumpers.map((b) => ({ ...b })),
@@ -1255,67 +1411,86 @@ function verifySingleChainSculpture(
 
 export function sculptMarbleSong(
   song: MarbleSongDef,
-  timbreOverride?: MelodicInstrumentId
+  timbreOrOptions?: MelodicInstrumentId | SongSculptOptions
 ): WorldState {
+  const opts: SongSculptOptions =
+    typeof timbreOrOptions === "string"
+      ? { timbreOverride: timbreOrOptions }
+      : (timbreOrOptions ?? {});
+  const defaults = getSongMotionSettings();
+  const fallSpeedScale = clampFallSpeedScale(
+    opts.fallSpeedScale ?? defaults.fallSpeedScale
+  );
+  const barSpacingScale = clampBarSpacingScale(
+    opts.barSpacingScale ?? defaults.barSpacingScale
+  );
+  const effectiveGravity = round2(SONG_GRAVITY * fallSpeedScale);
+  const timbreOverride = opts.timbreOverride;
+
   const emitters: Emitter[] = [];
   const bars: BarPiece[] = [];
   const bumpers: BumperPiece[] = [];
   const rails: TransferRailPiece[] = [];
-  const yPerBeat = Math.max(42, song.chains[0]?.dropPerHit ?? 46);
+  const activeChains = song.chains.filter((c) => c.notes.length > 0);
+  const multiChain = activeChains.length > 1;
   const masterTopY = Math.max(225, (song.chains[0]?.startY ?? 132) + 95);
+  const spacingFactors =
+    Math.abs(barSpacingScale - 1) < 1e-3 ? [1] : [1, 0.75, 0.5, 0.25, 0];
+  const modePairs: Array<[boolean, boolean]> = [
+    [true, true],
+    [true, false],
+    [false, true],
+    [false, false],
+  ];
 
   for (let cIdx = 0; cIdx < song.chains.length; cIdx++) {
     const chain = song.chains[cIdx];
     if (chain.notes.length === 0) continue;
 
-    let chosen = buildChainSculpture(
-      song,
-      chain,
-      cIdx,
-      masterTopY,
-      yPerBeat,
-      timbreOverride,
-      true,
-      true
-    );
-
-    if (!verifySingleChainSculpture(song, chosen)) {
-      const midRailsOnly = buildChainSculpture(
-        song,
-        chain,
-        cIdx,
-        masterTopY,
-        yPerBeat,
-        timbreOverride,
-        true,
-        false
+    let chosen: ReturnType<typeof buildChainSculpture> | null = null;
+    outer: for (const factor of spacingFactors) {
+      const chainSpacing = 1 + (barSpacingScale - 1) * factor;
+      const chainYPerBeat = Math.max(
+        28,
+        (song.chains[0]?.dropPerHit ?? 46) * chainSpacing
       );
-      if (verifySingleChainSculpture(song, midRailsOnly)) {
-        chosen = midRailsOnly;
-      } else {
-        const noMidRails = buildChainSculpture(
+      for (const [midRails, extraRelays] of modePairs) {
+        const cand = buildChainSculpture(
           song,
           chain,
           cIdx,
           masterTopY,
-          yPerBeat,
+          chainYPerBeat,
           timbreOverride,
-          false,
-          true
+          midRails,
+          extraRelays,
+          effectiveGravity,
+          fallSpeedScale,
+          chainSpacing,
+          multiChain
         );
-        chosen = verifySingleChainSculpture(song, noMidRails)
-          ? noMidRails
-          : buildChainSculpture(
-            song,
-            chain,
-            cIdx,
-            masterTopY,
-            yPerBeat,
-            timbreOverride,
-            false,
-            false
-          );
+        if (verifySingleChainSculpture(song, cand, effectiveGravity)) {
+          chosen = cand;
+          break outer;
+        }
       }
+    }
+
+    if (!chosen) {
+      chosen = buildChainSculpture(
+        song,
+        chain,
+        cIdx,
+        masterTopY,
+        Math.max(28, song.chains[0]?.dropPerHit ?? 46),
+        timbreOverride,
+        false,
+        false,
+        effectiveGravity,
+        fallSpeedScale,
+        1,
+        multiChain
+      );
     }
 
     emitters.push(chosen.emitter);
@@ -1326,7 +1501,7 @@ export function sculptMarbleSong(
 
   return {
     bpm: song.bpm,
-    gravity: SONG_GRAVITY,
+    gravity: effectiveGravity,
     scaleId: song.scaleId,
     bars,
     bumpers,

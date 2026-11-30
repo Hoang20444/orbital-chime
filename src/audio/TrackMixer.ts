@@ -4,6 +4,15 @@ export type TrackId =
   | "ceramic"
   | "bass"
   | "piano"
+  | "feltPiano"
+  | "harp"
+  | "kalimba"
+  | "celesta"
+  | "guitar"
+  | "vibraphone"
+  | "electricPiano"
+  | "strings"
+  | "koto"
   | "musicBox"
   | "synthLead"
   | "subBass"
@@ -22,6 +31,15 @@ const DEFAULT_TRACKS: Record<TrackId, TrackConfig> = {
   ceramic: { volume: 0.90, reverbSend: 0.30, delaySend: 0.16 },
   bass: { volume: 0.95, reverbSend: 0.08, delaySend: 0.04 },
   piano: { volume: 0.92, reverbSend: 0.26, delaySend: 0.12 },
+  feltPiano: { volume: 0.94, reverbSend: 0.34, delaySend: 0.14 },
+  harp: { volume: 0.90, reverbSend: 0.36, delaySend: 0.20 },
+  kalimba: { volume: 0.92, reverbSend: 0.28, delaySend: 0.18 },
+  celesta: { volume: 0.86, reverbSend: 0.36, delaySend: 0.22 },
+  guitar: { volume: 0.90, reverbSend: 0.24, delaySend: 0.15 },
+  vibraphone: { volume: 0.88, reverbSend: 0.34, delaySend: 0.18 },
+  electricPiano: { volume: 0.88, reverbSend: 0.26, delaySend: 0.18 },
+  strings: { volume: 0.84, reverbSend: 0.38, delaySend: 0.16 },
+  koto: { volume: 0.90, reverbSend: 0.28, delaySend: 0.18 },
   musicBox: { volume: 0.85, reverbSend: 0.34, delaySend: 0.22 },
   synthLead: { volume: 0.80, reverbSend: 0.22, delaySend: 0.24 },
   subBass: { volume: 0.94, reverbSend: 0.02, delaySend: 0.0001 },

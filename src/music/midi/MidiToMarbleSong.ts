@@ -254,6 +254,7 @@ export function convertDraftToMarbleSong(draft: CustomSongDraft): MarbleSongDef 
     titleEn: draft.title || "Custom Song",
     titleVi: draft.title || "Bài nhạc tự tạo",
     composer: "Player Studio",
+    category: "piano",
     subtitleEn: `${bpm} BPM · ${loopBeats} beats`,
     subtitleVi: `${bpm} BPM · ${loopBeats} phách`,
     bpm,

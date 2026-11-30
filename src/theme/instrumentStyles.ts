@@ -143,10 +143,10 @@ export const DEFAULT_INSTRUMENT_STYLE: InstrumentStyleSelection = {
 export const BAR_SHAPE_OPTIONS: readonly StyleOptionMeta<BarShapeId>[] = [
   {
     id: "wall_shelf",
-    nameEn: "Floating Wall Shelf",
-    nameVi: "Kệ Gắn Tường",
-    descEn: "Cantilevered architectural ledge with dual wall brackets & glowing under-shelf LED strip",
-    descVi: "Kệ phẳng gắn tường nổi khối kèm 2 tay đỡ kim loại & dải đèn LED hắt sáng mặt dưới",
+    nameEn: "Cantilevered Paddle",
+    nameVi: "Thanh Nhạc Chĩa Nổi",
+    descEn: "Anchored to the wall on one end and cantilevered outward on a sleek dark boom with dual risers",
+    descVi: "Gắn 1 đầu vào tường, chĩa nổi về phía đối diện trên trục đỡ kim loại tối màu như bàn phím không trung",
     swatches: ["#7C58D6", "#DFB972", "#283044"],
     accentHex: "#A786F8",
   },

@@ -14,6 +14,7 @@ import {
 } from "./worldShared3d.ts";
 import { buildExtraDioramaForWorld } from "./worldDioramas3dExtra.ts";
 import { buildDiverseDioramaForWorld } from "./worldDioramasDiverse3d.ts";
+import { applyWorldDetailBudget } from "./worldComposition.ts";
 
 export type { WorldDiorama3D } from "./worldShared3d.ts";
 
@@ -179,10 +180,16 @@ function createSakuraSanctuary(quality: GraphicsQuality): WorldDiorama3D {
       [525, 174, -89, 32],
     ]
   );
+  // Keep the blossom canopy as a corner frame; shrink its mass and open the center sightline.
+  boughL.scale.set(0.65, 0.65, 1);
+  boughL.position.set(-195, 80, 0);
+  boughR.scale.set(0.65, 0.65, 1);
+  boughR.position.set(195, 80, 0);
   group.add(boughL, boughR);
 
   // True world-space cupped 3D Sakura Petals (3d-falling-leaves: front/back shading + boundary fade)
-  const petalCount = quality === "low" ? 44 : 108;
+  // Keep the blossom drift atmospheric so it frames the marble instead of filling the playfield.
+  const petalCount = quality === "low" ? 36 : 76;
   const leafSystem = createWorldSpaceLeafSystem({
     kind: "sakura",
     count: petalCount,
@@ -340,7 +347,7 @@ function createVinylMemories(quality: GraphicsQuality): WorldDiorama3D {
   }
 
   // Warm dust motes orbiting inside analog light
-  const dustCount = quality === "low" ? 20 : 44;
+  const dustCount = quality === "low" ? 14 : 30;
   const dustMat = new THREE.MeshBasicMaterial({
     color: 0xffd59e,
     transparent: true,
@@ -542,7 +549,7 @@ function createAbyssalBloom(quality: GraphicsQuality): WorldDiorama3D {
   }
 
   // Rising sea bubbles & bioluminescent plankton
-  const bubbleCount = quality === "low" ? 36 : 84;
+  const bubbleCount = quality === "low" ? 28 : 60;
   const bubbleMat = new THREE.MeshBasicMaterial({
     color: 0x8ef5ff,
     transparent: true,
@@ -620,10 +627,14 @@ export function buildDioramaForWorld(
   id: BackgroundThemeId,
   quality: GraphicsQuality
 ): WorldDiorama3D {
-  if (id === "sakura_sanctuary") return createSakuraSanctuary(quality);
-  if (id === "vinyl_memories") return createVinylMemories(quality);
-  if (id === "abyssal_bloom") return createAbyssalBloom(quality);
-  const diverse = buildDiverseDioramaForWorld(id, quality);
-  if (diverse) return diverse;
-  return buildExtraDioramaForWorld(id, quality);
+  const diorama =
+    id === "sakura_sanctuary"
+      ? createSakuraSanctuary(quality)
+      : id === "vinyl_memories"
+        ? createVinylMemories(quality)
+        : id === "abyssal_bloom"
+          ? createAbyssalBloom(quality)
+          : buildDiverseDioramaForWorld(id, quality) ?? buildExtraDioramaForWorld(id, quality);
+  applyWorldDetailBudget(diorama.group, id);
+  return diorama;
 }

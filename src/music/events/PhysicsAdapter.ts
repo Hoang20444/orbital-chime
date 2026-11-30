@@ -1,4 +1,5 @@
 import { GRAVITY, MARBLE_RADIUS } from "../../engine/physics.ts";
+import { getSongMotionSettings } from "../../engine/physicsTuning.ts";
 import type { BarPiece, Marble, WorldState } from "../../engine/types.ts";
 import { MATERIALS } from "../../theme/tokens.ts";
 import type { GeneratedSong, MusicalEvent } from "./MusicalEvent.ts";
@@ -70,6 +71,7 @@ export function buildKineticStageForSong(song: GeneratedSong): {
   });
 
   const kickBumperId = "song_kick_bmp";
+  const stageGravity = Math.round(GRAVITY * getSongMotionSettings().fallSpeedScale * 10) / 10;
 
   const world: WorldState = {
     bars,
@@ -104,6 +106,7 @@ export function buildKineticStageForSong(song: GeneratedSong): {
     ripples: [],
     popups: [],
     bpm: song.bpm,
+    gravity: stageGravity,
     scaleId: song.scaleId,
     beatClock: 0,
     nextMarbleId: 1,
@@ -131,6 +134,7 @@ export function computeCueMarbleLaunch(opts: {
   marbleId: number;
   silentCue?: boolean;
   arcSide?: number; // -1..1 horizontal drift
+  gravity?: number;
 }): Marble {
   const lead = opts.leadSec ?? CUE_LEAD_SEC;
   const contactY = opts.targetY - (MARBLE_RADIUS + opts.targetHalfThickness);
@@ -138,7 +142,10 @@ export function computeCueMarbleLaunch(opts: {
   const sx = opts.targetX + (opts.arcSide ?? 0) * 24;
 
   const vx = (opts.targetX - sx) / lead;
-  const vy = (contactY - sy - 0.5 * GRAVITY * lead * lead) / lead;
+  const effectiveGravity =
+    opts.gravity ??
+    Math.round(GRAVITY * getSongMotionSettings().fallSpeedScale * 10) / 10;
+  const vy = (contactY - sy - 0.5 * effectiveGravity * lead * lead) / lead;
 
   return {
     id: opts.marbleId,

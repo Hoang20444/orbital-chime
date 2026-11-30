@@ -238,7 +238,7 @@ function createNeonAfterglow(quality: GraphicsQuality): WorldDiorama3D {
   group.add(trackMesh1, trackMesh2);
 
   // Instanced racing light-packets traveling along the glowing tracks
-  const packetCount = quality === "high" ? 28 : 14;
+  const packetCount = quality === "high" ? 18 : 10;
   const packetGeo = new THREE.BoxGeometry(36, 4.5, 4.5);
   const packetMat = new THREE.MeshBasicMaterial({
     color: 0xffffff,
@@ -275,10 +275,11 @@ function createNeonAfterglow(quality: GraphicsQuality): WorldDiorama3D {
     backdropMaterial,
     setOpacity,
     update(dt, clock, fx, fyThree, audioEnergy, reactive) {
-      const energy = Math.max(audioEnergy, reactive?.energy ?? 0);
+      // Let the rail instruments own the beat; the skyline only breathes behind them.
+      const energy = Math.max(audioEnergy, reactive?.energy ?? 0) * 0.28;
       if (reactive && reactive.hitSerial !== lastHitSerial) {
         lastHitSerial = reactive.hitSerial;
-        surgeBoost = Math.min(1.6, surgeBoost + 0.75);
+        surgeBoost = Math.min(0.72, surgeBoost + 0.34);
       }
       surgeBoost *= Math.exp(-dt * 3.4);
 
@@ -296,8 +297,8 @@ function createNeonAfterglow(quality: GraphicsQuality): WorldDiorama3D {
       holoRight.position.y = 105 + Math.cos(clock * 1.15) * 8;
 
       // Pulse track glow and accelerate packets on collision
-      trackMat1.opacity = 0.36 + energy * 0.42;
-      trackMat2.opacity = 0.36 + energy * 0.42;
+      trackMat1.opacity = 0.25 + energy * 0.22;
+      trackMat2.opacity = 0.25 + energy * 0.22;
 
       for (let i = 0; i < packetCount; i++) {
         const s = packetSeeds[i];
@@ -459,7 +460,7 @@ function createClockworkGarden(quality: GraphicsQuality): WorldDiorama3D {
   group.add(pipeL, pipeR);
 
   // Instanced warm rising steam puffs venting from pipes on collisions
-  const steamCount = quality === "high" ? 36 : 18;
+  const steamCount = quality === "high" ? 24 : 12;
   const steamGeo = new THREE.IcosahedronGeometry(14, 1);
   const steamMat = new THREE.MeshBasicMaterial({
     color: 0xf4dec0,
@@ -732,7 +733,7 @@ function createFloatingKyoto(quality: GraphicsQuality): WorldDiorama3D {
   }
 
   // World-space cupped 3D cherry blossom petals lifted by Zen updraft gusts on note hits (3d-falling-leaves)
-  const petalCount = quality === "high" ? 84 : 38;
+  const petalCount = quality === "high" ? 60 : 28;
   const leafSystem = createWorldSpaceLeafSystem({
     kind: "sakura",
     count: petalCount,
@@ -826,11 +827,11 @@ function createKaleidoscope(quality: GraphicsQuality): WorldDiorama3D {
   const frameGroup = new THREE.Group();
   frameGroup.position.set(0, 0, -305);
 
-  const outerCount = quality === "high" ? 16 : 12;
+  const outerCount = quality === "high" ? 12 : 8;
   const outerGeo = new THREE.OctahedronGeometry(34, 0);
   const outerInst = new THREE.InstancedMesh(outerGeo, ringMatOuter, outerCount);
 
-  const midCount = quality === "high" ? 12 : 8;
+  const midCount = quality === "high" ? 8 : 6;
   const midGeo = new THREE.TetrahedronGeometry(26, 0);
   const midInst = new THREE.InstancedMesh(midGeo, ringMatInner, midCount);
 
@@ -902,19 +903,20 @@ function createKaleidoscope(quality: GraphicsQuality): WorldDiorama3D {
     backdropMaterial,
     setOpacity,
     update(dt, clock, fx, fyThree, audioEnergy, reactive) {
-      const energy = Math.max(audioEnergy, reactive?.energy ?? 0);
+      // The marble and bars already carry the rhythmic pulse; keep the kaleidoscope restrained.
+      const energy = Math.max(audioEnergy, reactive?.energy ?? 0) * 0.24;
       if (reactive && reactive.hitSerial !== lastHitSerial) {
         lastHitSerial = reactive.hitSerial;
-        spinKick = Math.min(2.2, spinKick + 0.85 + reactive.lastPitch01 * 0.6);
-        hueAccum += 0.25 + reactive.lastPitch01 * 0.45;
+        spinKick = Math.min(0.82, spinKick + 0.3 + reactive.lastPitch01 * 0.18);
+        hueAccum += 0.08 + reactive.lastPitch01 * 0.12;
       }
       spinKick *= Math.exp(-dt * 2.8);
-      spinAccum += dt * (0.16 + spinKick * 0.65);
+      spinAccum += dt * (0.1 + spinKick * 0.22);
 
       backdropMaterial.uniforms.uTime.value = clock;
       backdropMaterial.uniforms.uEnergy.value = energy;
-      backdropMaterial.uniforms.uHueShift.value = hueAccum + clock * 0.12;
-      backdropMaterial.uniforms.uSpin.value = spinAccum * 0.65;
+      backdropMaterial.uniforms.uHueShift.value = hueAccum + clock * 0.035;
+      backdropMaterial.uniforms.uSpin.value = spinAccum * 0.38;
 
       group.position.set(fx, fyThree, 0);
 
@@ -922,11 +924,11 @@ function createKaleidoscope(quality: GraphicsQuality): WorldDiorama3D {
       midGroup.rotation.z = -spinAccum * 0.88;
       frameGroup.rotation.z = spinAccum * 0.32;
 
-      const breathe = 1 + energy * 0.08 + Math.sin(clock * 1.4) * 0.025;
+      const breathe = 1 + energy * 0.035 + Math.sin(clock * 1.4) * 0.018;
       outerGroup.scale.setScalar(breathe);
-      midGroup.scale.setScalar(1 + energy * 0.12);
-      wireMat1.opacity = 0.28 + energy * 0.42;
-      wireMat2.opacity = 0.26 + energy * 0.4;
+      midGroup.scale.setScalar(1 + energy * 0.05);
+      wireMat1.opacity = 0.22 + energy * 0.2;
+      wireMat2.opacity = 0.2 + energy * 0.18;
     },
     dispose() {
       disposeObjectDeep(group);
@@ -969,7 +971,7 @@ function createLastOrbit(quality: GraphicsQuality): WorldDiorama3D {
   group.add(planetGroup);
 
   // Instanced crisp deep-space starfield
-  const starCount = quality === "high" ? 120 : 60;
+  const starCount = quality === "high" ? 90 : 42;
   const starGeo = new THREE.OctahedronGeometry(2.2, 0);
   const starMat = new THREE.MeshBasicMaterial({ color: 0xdff2ff, toneMapped: false });
   const starInst = new THREE.InstancedMesh(starGeo, starMat, starCount);
@@ -1061,7 +1063,7 @@ function createLastOrbit(quality: GraphicsQuality): WorldDiorama3D {
   group.add(stationRight);
 
   // Instanced zero-G floating hull debris nudged by musical impacts
-  const debrisCount = quality === "high" ? 36 : 18;
+  const debrisCount = quality === "high" ? 20 : 10;
   const debrisGeo = new THREE.DodecahedronGeometry(10, 0);
   const debrisInst = new THREE.InstancedMesh(debrisGeo, hullMat, debrisCount);
   const debrisSeeds = Array.from({ length: debrisCount }, (_, i) => {
@@ -1266,7 +1268,7 @@ function createCandyDimension(quality: GraphicsQuality): WorldDiorama3D {
   );
 
   // Instanced playful floating sugar-confetti cubes & sprinkles that pop upward on collisions
-  const confettiCount = quality === "high" ? 54 : 26;
+  const confettiCount = quality === "high" ? 28 : 14;
   const confettiGeo = new THREE.OctahedronGeometry(7, 0);
   const confettiMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
@@ -1305,7 +1307,8 @@ function createCandyDimension(quality: GraphicsQuality): WorldDiorama3D {
     backdropMaterial,
     setOpacity,
     update(dt, clock, fx, fyThree, audioEnergy, reactive) {
-      const energy = Math.max(audioEnergy, reactive?.energy ?? 0);
+      // Keep the candy props as a quiet accent around the note-making action.
+      const energy = Math.max(audioEnergy, reactive?.energy ?? 0) * 0.26;
       if (reactive && reactive.hitSerial !== lastHitSerial) {
         lastHitSerial = reactive.hitSerial;
         bouncePhase = 0;
@@ -1318,12 +1321,12 @@ function createCandyDimension(quality: GraphicsQuality): WorldDiorama3D {
       // Damped harmonic squash-and-stretch on every note bounce!
       const springWave =
         bouncePhase < 2.2
-          ? Math.sin(bouncePhase * 15.5) * Math.exp(-bouncePhase * 2.8) * 0.22
+          ? Math.sin(bouncePhase * 15.5) * Math.exp(-bouncePhase * 2.8) * 0.14
           : 0;
 
       for (const bp of bouncyProps) {
-        const idle = Math.sin(clock * 1.9 + bp.phase) * 0.035;
-        const squashY = 1 + springWave + idle + energy * 0.06;
+        const idle = Math.sin(clock * 1.9 + bp.phase) * 0.02;
+        const squashY = 1 + springWave + idle + energy * 0.03;
         const squashXZ = 1 / Math.sqrt(Math.max(0.7, squashY));
         bp.mesh.scale.set(squashXZ, squashY, squashXZ);
         bp.mesh.position.y = bp.baseY + Math.max(0, springWave * 36);
@@ -1332,7 +1335,7 @@ function createCandyDimension(quality: GraphicsQuality): WorldDiorama3D {
       popR.rotation.z = -Math.sin(clock * 1.05 + 1) * 0.09;
 
       // Confetti pops happily upward on bounce
-      const popBoost = bouncePhase < 0.6 ? 115 * (1 - bouncePhase / 0.6) : 0;
+      const popBoost = bouncePhase < 0.6 ? 58 * (1 - bouncePhase / 0.6) : 0;
       for (let i = 0; i < confettiCount; i++) {
         const c = confettiSeeds[i];
         c.y += (c.vy + popBoost) * dt;
@@ -1343,7 +1346,7 @@ function createCandyDimension(quality: GraphicsQuality): WorldDiorama3D {
           c.z
         );
         dummy.rotation.set(clock * 1.4 + c.phase, clock * 1.1, c.phase);
-        dummy.scale.setScalar(c.scale * (1 + energy * 0.22));
+        dummy.scale.setScalar(c.scale * (1 + energy * 0.1));
         dummy.updateMatrix();
         confettiInst.setMatrixAt(i, dummy.matrix);
       }

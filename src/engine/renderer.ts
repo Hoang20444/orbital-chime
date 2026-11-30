@@ -1,6 +1,7 @@
 import { lengthToNote } from "../audio/scales.ts";
 import { backgroundThemeManager, type ThemeTransitionState } from "../theme/BackgroundThemeManager.ts";
 import { drawWorldAnimated2D } from "../theme/worlds/worldPainters2d.ts";
+import { drawWorldFocusWash2D } from "../theme/worlds/worldComposition.ts";
 import { FONTS, MATERIALS, STAGE_H, STAGE_W, TOKENS } from "../theme/tokens.ts";
 import {
   drawIridescentPrism,
@@ -429,6 +430,14 @@ export function renderWorld(
     themeState.toTheme.id,
     nowMs,
     themeState.quality === "low"
+  );
+  drawWorldFocusWash2D(
+    ctx,
+    cssWidth,
+    cssHeight,
+    themeState.fromTheme.id,
+    themeState.toTheme.id,
+    themeState.blend
   );
   drawThemeVignette2D(ctx, cssWidth, cssHeight, themeState);
 

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import type { MelodicInstrumentId } from "../audio/instruments/types.ts";
 import { LEVELS } from "../data/levels.ts";
 import { SANDBOX_PRESETS } from "../data/presets.ts";
 import type { ScaleId, WorldState } from "../engine/types.ts";
@@ -29,7 +30,11 @@ interface TopBarProps {
   activeSongId: string | null;
   isPlaying: boolean;
   customSongs: CustomSongDraft[];
-  onLoadSongWorld: (world: WorldState, songId: string) => void;
+  onLoadSongWorld: (
+    world: WorldState,
+    songId: string,
+    timbre?: MelodicInstrumentId
+  ) => void;
   onOpenStudio: (draft?: CustomSongDraft | null) => void;
   onDeleteCustomSong: (id: string) => void;
   galleryOpen: boolean;
