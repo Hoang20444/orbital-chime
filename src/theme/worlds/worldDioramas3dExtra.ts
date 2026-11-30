@@ -1,5 +1,11 @@
 import * as THREE from "three";
 import type { BackgroundThemeId, GraphicsQuality } from "../backgroundThemes.ts";
+import { createWashiPaperMaterial } from "../../engine/craftPbrShaders.ts";
+import {
+  buildModularTower,
+  createWorldSpaceLeafSystem,
+  type ModularWindowSlot,
+} from "./worldAtmosphereShaders3d.ts";
 import { createStainedGlassRoseShader, createSunDiscShader } from "./worldShaders3d.ts";
 import {
   createBackdropMaterial,
@@ -559,76 +565,28 @@ function createAmberForest(quality: GraphicsQuality): WorldDiorama3D {
   const backdropMaterial = createBackdropMaterial("amber_forest");
   const shaderMats = [backdropMaterial];
 
-  // Silhouette woodland trunks flanking left & right edges
+  // Silhouette woodland trunks flanking left & right edges (crepuscular sky rays shine between them!)
   const trunkMat = new THREE.MeshStandardMaterial({ color: 0x2b170c, roughness: 0.92 });
   for (const tx of [-680, -545, -430, 460, 580, 710]) {
-    const t = new THREE.Mesh(new THREE.CylinderGeometry(18, 28, 1200, 8), trunkMat);
+    const t = new THREE.Mesh(new THREE.CylinderGeometry(18, 28, 1200, 10), trunkMat);
     t.position.set(tx, -80, -180 - Math.abs(tx) * 0.08);
     group.add(t);
   }
 
-  // Diagonal golden forest sun shafts (3d-sky-rays style)
-  for (let i = 0; i < 4; i++) {
-    const rayMat = new THREE.MeshBasicMaterial({
-      color: 0xffc668,
-      transparent: true,
-      opacity: 0.085,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    rayMat.userData.__keepTransparent = true;
-    const beam = new THREE.Mesh(new THREE.PlaneGeometry(165, 1180), rayMat);
-    beam.position.set(-280 + i * 210, 0, -210 - i * 10);
-    beam.rotation.z = -0.32;
-    group.add(beam);
-  }
-
-  // Instanced tumbling autumn maple & ginkgo leaves (3d-falling-leaves tumble-slip math)
-  const leafCount = quality === "low" ? 42 : 90;
-  const leafShape = new THREE.Shape();
-  leafShape.moveTo(0, -8);
-  leafShape.lineTo(6.5, -2);
-  leafShape.lineTo(3, 1);
-  leafShape.lineTo(7, 6);
-  leafShape.lineTo(0, 8.5);
-  leafShape.lineTo(-7, 6);
-  leafShape.lineTo(-3, 1);
-  leafShape.lineTo(-6.5, -2);
-  leafShape.closePath();
-
-  const leafMat = new THREE.MeshLambertMaterial({
-    color: 0xffffff,
-    side: THREE.DoubleSide,
-    emissive: new THREE.Color(0x56240c),
-    emissiveIntensity: 0.28,
-    transparent: true,
-    opacity: 0.94,
+  // True world-space cupped 3D maple leaves (3d-falling-leaves: front/back shading + soft wrap fade)
+  const leafCount = quality === "low" ? 44 : 104;
+  const leafSystem = createWorldSpaceLeafSystem({
+    kind: "maple",
+    count: leafCount,
+    palette: [0xe86424, 0xf2a838, 0xc83a22, 0xd88228],
+    backTintHex: 0xa45e36,
+    sunTransmitHex: 0xffb85c,
+    seed: 909,
+    windX: 12,
+    fallSpeedRange: [24, 48],
+    scaleRange: [0.76, 1.36],
   });
-  leafMat.userData.__keepTransparent = true;
-  const leafInst = new THREE.InstancedMesh(new THREE.ShapeGeometry(leafShape), leafMat, leafCount);
-  leafInst.frustumCulled = false;
-
-  const rand = makeSeededRandom(909);
-  const palette = [0xe86424, 0xf2a838, 0xc83a22, 0xd88228];
-  const col = new THREE.Color();
-  const seeds = Array.from({ length: leafCount }, (_, i) => {
-    col.setHex(palette[i % palette.length]);
-    leafInst.setColorAt(i, col);
-    return {
-      x: (rand() - 0.5) * 1550,
-      y: (rand() - 0.5) * 900 - 80,
-      z: -62 - rand() * 110,
-      phase: rand() * Math.PI * 2,
-      omega: 1.5 + rand() * 2.1,
-      roll: 0.8 + rand() * 1.4,
-      fall: 24 + rand() * 26,
-      slip: 30 + rand() * 32,
-      scale: 0.72 + rand() * 0.6,
-    };
-  });
-  if (leafInst.instanceColor) leafInst.instanceColor.needsUpdate = true;
-  group.add(leafInst);
-  const dummy = new THREE.Object3D();
+  group.add(leafSystem.mesh);
 
   const setOp = makeOpacityController(group, shaderMats);
   return {
@@ -639,23 +597,10 @@ function createAmberForest(quality: GraphicsQuality): WorldDiorama3D {
     update(dt, clock, fx, fyThree) {
       backdropMaterial.uniforms.uTime.value = clock;
       group.position.set(fx, fyThree, 0);
-
-      for (let i = 0; i < leafCount; i++) {
-        const p = seeds[i];
-        p.y -= p.fall * dt;
-        if (p.y < -520) p.y = 390;
-        const angle = p.phase + p.omega * clock;
-        const sideOffset = -(p.slip / p.omega) * Math.cos(angle) + clock * 10;
-        const wrappedX = (((p.x + sideOffset + 800) % 1600) + 1600) % 1600 - 800;
-        dummy.position.set(wrappedX, p.y, p.z);
-        dummy.rotation.set(angle, p.phase + p.roll * clock, Math.sin(angle) * 0.65);
-        dummy.scale.setScalar(p.scale);
-        dummy.updateMatrix();
-        leafInst.setMatrixAt(i, dummy.matrix);
-      }
-      leafInst.instanceMatrix.needsUpdate = true;
+      leafSystem.update(dt, clock, fx, fyThree);
     },
     dispose() {
+      leafSystem.dispose();
       disposeObjectDeep(group);
       backdropMaterial.dispose();
     },
@@ -765,67 +710,110 @@ function createPaperDreams(_quality: GraphicsQuality): WorldDiorama3D {
   const backdropMaterial = createBackdropMaterial("paper_dreams");
   const shaderMats = [backdropMaterial];
 
-  // Stacked fibrous matte cut-paper hills with full skirts down to y=-1100
-  const layerSpecs: Array<[number, number, number, number, number]> = [
-    [-460, -430, -280, 0xddd0bd, 1300],
-    [450, -455, -240, 0xd4c2aa, 1350],
-    [-120, -490, -195, 0xc3b099, 1600],
-    [220, -545, -155, 0x567f8c, 1800],
+  // Stacked multi-layer washi cut-paper hills with organic torn deckle contours & backlit fibres (3d-paper-material)
+  const layerSpecs: Array<[number, number, number, number, number, number]> = [
+    [-460, -430, -280, 0xe4d8c4, 1300, 11.1],
+    [450, -455, -240, 0xdac8b0, 1350, 22.3],
+    [-120, -490, -195, 0xcab69d, 1600, 33.7],
+    [220, -545, -155, 0x5c8592, 1800, 44.9],
   ];
-  for (const [lx, ly, lz, hex, w] of layerSpecs) {
-    const hillMat = new THREE.MeshStandardMaterial({ color: hex, roughness: 0.94, metalness: 0.0 });
-    const shadowMat = new THREE.MeshBasicMaterial({ color: 0x624d3b, transparent: true, opacity: 0.18 });
+  for (const [lx, ly, lz, hex, w, seed] of layerSpecs) {
+    const rand = makeSeededRandom(Math.floor(seed * 100));
+    const frontMat = createWashiPaperMaterial({
+      tintHex: hex,
+      backLightHex: 0xffe4b8,
+      translucency: 0.28,
+      edgeToast: 0.34,
+      seed,
+    });
+    const backTint = new THREE.Color(hex).multiplyScalar(0.86).getHex();
+    const edgeLayerMat = createWashiPaperMaterial({
+      tintHex: backTint,
+      backLightHex: 0xffd7a4,
+      translucency: 0.14,
+      edgeToast: 0.18,
+      seed: seed + 1.7,
+    });
+    const shadowMat = new THREE.MeshBasicMaterial({ color: 0x564231, transparent: true, opacity: 0.2 });
     shadowMat.userData.__keepTransparent = true;
 
+    // Multi-segment organic torn deckle hill contour (runs straight, turns, runs again — never a CSS wave)
     const hw = 2400;
-    const peakH = w * 0.12;
+    const peakH = w * 0.125;
+    const segs = 44;
     const sh = new THREE.Shape();
     sh.moveTo(-hw, -1100);
-    sh.lineTo(-hw, ly - peakH * 0.35);
-    sh.quadraticCurveTo(0, ly + peakH, hw, ly - peakH * 0.35);
+    let tearDrift = 0;
+    for (let s = 0; s <= segs; s++) {
+      const f = s / segs;
+      const x = -hw + f * hw * 2;
+      const u = f * 2 - 1;
+      const hillBaseY = ly + peakH * (1 - u * u) - peakH * 0.35;
+      tearDrift = tearDrift * 0.65 + (rand() - 0.5) * 14;
+      sh.lineTo(x, hillBaseY + tearDrift);
+    }
     sh.lineTo(hw, -1100);
     sh.closePath();
-    const hillGeo = new THREE.ShapeGeometry(sh, 32);
+    const hillGeo = new THREE.ShapeGeometry(sh, 1);
 
-    const hill = new THREE.Mesh(hillGeo, hillMat);
-    hill.position.set(lx, 0, lz);
-
+    // 3-layer offset paper thickness + cast shadow against backdrop (3d-paper-material)
     const drop = new THREE.Mesh(hillGeo, shadowMat);
-    drop.position.set(lx + 10, 8, lz - 2);
-    group.add(drop, hill);
+    drop.position.set(lx + 11, 8, lz - 5);
+    const layerBack = new THREE.Mesh(hillGeo, edgeLayerMat);
+    layerBack.position.set(lx, 1.8, lz - 2.6);
+    const layerMid = new THREE.Mesh(hillGeo, edgeLayerMat);
+    layerMid.position.set(lx, 0.9, lz - 1.3);
+    const hill = new THREE.Mesh(hillGeo, frontMat);
+    hill.position.set(lx, 0, lz);
+    group.add(drop, layerBack, layerMid, hill);
   }
 
-  // Paper sun hung on fine twine top-right
+  // Hand-torn backlit washi sun hung on fine twine top-right
   const sunRig = new THREE.Group();
   sunRig.position.set(490, 155, -150);
   const twine = new THREE.Mesh(new THREE.BoxGeometry(2, 260, 1), new THREE.MeshBasicMaterial({ color: 0x9b8672 }));
   twine.position.y = 130;
-  const sunPaper = new THREE.Mesh(
-    new THREE.CylinderGeometry(58, 58, 4, 28),
-    new THREE.MeshStandardMaterial({ color: 0xdf7a58, roughness: 0.92 })
-  );
+  const sunPaperMat = createWashiPaperMaterial({
+    tintHex: 0xe68460,
+    backLightHex: 0xffd090,
+    translucency: 0.52,
+    edgeToast: 0.22,
+    seed: 77.4,
+  });
+  const sunPaper = new THREE.Mesh(new THREE.CylinderGeometry(58, 58, 4.5, 32), sunPaperMat);
   sunPaper.rotation.x = Math.PI / 2;
   sunRig.add(twine, sunPaper);
   group.add(sunRig);
 
-  // Two gentle folded paper origami bird silhouettes swaying calmly
-  const makeBird = (bx: number, by: number, bz: number, hex: number) => {
+  // Folded multi-layer washi origami birds with backlit fibre glow
+  const makeBird = (bx: number, by: number, bz: number, hex: number, seed: number) => {
     const bg = new THREE.Group();
-    const mat = new THREE.MeshStandardMaterial({ color: hex, roughness: 0.9, side: THREE.DoubleSide });
+    const mat = createWashiPaperMaterial({
+      tintHex: hex,
+      backLightHex: 0xfff0d4,
+      translucency: 0.36,
+      edgeToast: 0.16,
+      seed,
+      side: THREE.DoubleSide,
+    });
     const wingShape = new THREE.Shape();
     wingShape.moveTo(-26, 4);
     wingShape.lineTo(0, -10);
     wingShape.lineTo(26, 4);
     wingShape.lineTo(0, 14);
     wingShape.closePath();
-    bg.add(new THREE.Mesh(new THREE.ShapeGeometry(wingShape), mat));
+    const wingGeo = new THREE.ShapeGeometry(wingShape);
+    const front = new THREE.Mesh(wingGeo, mat);
+    const back = new THREE.Mesh(wingGeo, mat);
+    back.position.z = -1.1;
+    bg.add(front, back);
     bg.position.set(bx, by, bz);
     bg.rotation.set(0.35, 0, 0.12);
     group.add(bg);
     return { mesh: bg, baseX: bx, baseY: by };
   };
-  const bird1 = makeBird(-420, 145, -135, 0xfaf5eb);
-  const bird2 = makeBird(-320, 95, -155, 0xeadbc8);
+  const bird1 = makeBird(-420, 145, -135, 0xfaf5eb, 91.2);
+  const bird2 = makeBird(-320, 95, -155, 0xeadbc8, 95.8);
 
   const setOp = makeOpacityController(group, shaderMats);
   return {
@@ -944,36 +932,84 @@ function createUpsideDownCity(quality: GraphicsQuality): WorldDiorama3D {
   const backdropMaterial = createBackdropMaterial("upside_down_city");
   const shaderMats = [backdropMaterial];
 
-  const towerMat = new THREE.MeshStandardMaterial({ color: 0x263246, roughness: 0.72, metalness: 0.25 });
-  const winMat = new THREE.MeshBasicMaterial({
-    color: 0xeeb878,
+  const towerMat = new THREE.MeshStandardMaterial({ color: 0x243044, roughness: 0.72, metalness: 0.28 });
+  const corniceMat = new THREE.MeshStandardMaterial({ color: 0x1a2334, roughness: 0.64, metalness: 0.36 });
+  const winWarmMat = new THREE.MeshBasicMaterial({
+    color: 0xf4c482,
     transparent: true,
-    opacity: 0.72,
+    opacity: 0.82,
     toneMapped: false,
   });
-  winMat.userData.__keepTransparent = true;
+  const winCoolMat = new THREE.MeshBasicMaterial({
+    color: 0x9cd2f6,
+    transparent: true,
+    opacity: 0.68,
+    toneMapped: false,
+  });
+  winWarmMat.userData.__keepTransparent = true;
+  winCoolMat.userData.__keepTransparent = true;
 
-  // Inverted skyscraper silhouettes hanging down from sky zenith (3d-modular-buildings style)
-  const hangSpecs: Array<[number, number, number, number]> = [
-    [-600, 145, -210, 260],
-    [-465, 195, -185, 220],
-    [-335, 120, -230, 310],
-    [380, 175, -195, 245],
-    [515, 130, -215, 290],
-    [655, 200, -185, 210],
+  // Inverted modular skyscrapers hanging from zenith (3d-modular-buildings: plinth, pilasters, bays, stepped crowns)
+  const hangSpecs: Array<[number, number, number, number, number]> = [
+    [-600, 108, -210, 285, 1301],
+    [-465, 128, -185, 240, 1302],
+    [-335, 92, -230, 325, 1303],
+    [380, 118, -195, 260, 1304],
+    [515, 98, -215, 305, 1305],
+    [655, 124, -185, 230, 1306],
   ];
-  for (const [bx, bw, bz, bh] of hangSpecs) {
-    const b = new THREE.Mesh(new THREE.BoxGeometry(bw * 0.45, bh, 70), towerMat);
-    b.position.set(bx, 340 - bh * 0.5, bz);
-    const spire = new THREE.Mesh(new THREE.ConeGeometry(12, 48, 4), towerMat);
-    spire.rotation.z = Math.PI;
-    spire.position.set(bx, 340 - bh - 24, bz);
-    group.add(b, spire);
-
-    const wPanel = new THREE.Mesh(new THREE.PlaneGeometry(bw * 0.28, bh * 0.65), winMat);
-    wPanel.position.set(bx, 340 - bh * 0.45, bz + 36);
-    group.add(wPanel);
+  const winSlots: ModularWindowSlot[] = [];
+  for (let idx = 0; idx < hangSpecs.length; idx++) {
+    const [bx, bw, bz, bh, seed] = hangSpecs[idx];
+    const { group: tGroup } = buildModularTower(
+      {
+        x: bx,
+        baseY: 365,
+        z: bz,
+        width: bw,
+        height: bh,
+        depth: 74,
+        inverted: true,
+        seed,
+        accentIsPrimary: idx % 2 === 0,
+      },
+      {
+        bodyMat: towerMat,
+        trimMat: corniceMat,
+        corniceMat,
+        accentMatA: winWarmMat,
+        accentMatB: winCoolMat,
+      },
+      winSlots
+    );
+    group.add(tGroup);
   }
+
+  // Instanced seeded illuminated bay windows (2 draw calls total)
+  const winGeo = new THREE.PlaneGeometry(1, 1);
+  const warmWins = winSlots.filter((w) => w.isPrimaryAccent);
+  const coolWins = winSlots.filter((w) => !w.isPrimaryAccent);
+  const wDummy = new THREE.Object3D();
+  const warmWinInst = new THREE.InstancedMesh(winGeo, winWarmMat, Math.max(1, warmWins.length));
+  warmWins.forEach((w, i) => {
+    wDummy.position.set(w.x, w.y, w.z);
+    wDummy.rotation.set(0, 0, 0);
+    wDummy.scale.set(w.w, w.h, 1);
+    wDummy.updateMatrix();
+    warmWinInst.setMatrixAt(i, wDummy.matrix);
+  });
+  warmWinInst.instanceMatrix.needsUpdate = true;
+  const coolWinInst = new THREE.InstancedMesh(winGeo, winCoolMat, Math.max(1, coolWins.length));
+  coolWins.forEach((w, i) => {
+    wDummy.position.set(w.x, w.y, w.z);
+    wDummy.rotation.set(0, 0, 0);
+    wDummy.scale.set(w.w, w.h, 1);
+    wDummy.updateMatrix();
+    coolWinInst.setMatrixAt(i, wDummy.matrix);
+  });
+  coolWinInst.instanceMatrix.needsUpdate = true;
+  group.add(warmWinInst, coolWinInst);
+  const winMat = winWarmMat;
 
   // Lower right-side-up distant mirrored spires + floating gravity blocks
   const floatBlocks: Array<{ mesh: THREE.Mesh; baseY: number; phase: number }> = [];

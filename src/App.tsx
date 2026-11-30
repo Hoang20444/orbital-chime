@@ -259,6 +259,11 @@ export const App: React.FC = () => {
   const [is3d, setIs3d] = useState(true);
   const is3dRef = useRef(is3d);
   is3dRef.current = is3d;
+  const reducedMotionRef = useRef<boolean>(
+    typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
   const [cameraViewMode, setCameraViewMode] = useState<"perspective" | "front">("perspective");
   const cameraViewModeRef = useRef(cameraViewMode);
   cameraViewModeRef.current = cameraViewMode;
@@ -327,6 +332,21 @@ export const App: React.FC = () => {
       setActiveStyleAccentHex(instrumentStyleManager.getActiveAccentHex());
       setActiveBarStyle(instrumentStyleManager.getActiveSelection().barStyle);
     });
+  }, []);
+
+  // Subscribe to OS prefers-reduced-motion preference and propagate to 3D renderer
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const syncReduced = () => {
+      reducedMotionRef.current = mq.matches;
+      renderer3dRef.current?.setReducedMotion(mq.matches);
+    };
+    syncReduced();
+    mq.addEventListener?.("change", syncReduced);
+    return () => {
+      mq.removeEventListener?.("change", syncReduced);
+    };
   }, []);
 
   // Load Sandbox or Marble Song hash if present on initial mount
@@ -830,16 +850,29 @@ export const App: React.FC = () => {
     handleUndo,
   ]);
 
-  // Main 120Hz Physics + HiDPI Render Loop
+  // Main 120Hz Physics + HiDPI Render Loop (with visibility pause & clock reset)
   useEffect(() => {
     let cancelNextFrame: (() => void) | null = null;
     let disposed = false;
+    let pausedByHidden = typeof document !== "undefined" && document.hidden;
     let lastTime = performance.now();
     let accumulator = 0;
+    let contextLostFallbackTimer: number | null = null;
+
+    const scheduleNext = () => {
+      if (disposed || pausedByHidden) return;
+      const activeR3d = is3dRef.current ? renderer3dRef.current : null;
+      if (activeR3d && activeR3d.isSoftwareGl) {
+        cancelNextFrame = activeR3d.afterDraw(() => frameLoop(performance.now()));
+      } else {
+        const rafId = requestAnimationFrame(frameLoop);
+        cancelNextFrame = () => cancelAnimationFrame(rafId);
+      }
+    };
 
     const frameLoop = (now: number) => {
-      if (disposed) return;
-      const rawDt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
+      if (disposed || pausedByHidden) return;
+      const rawDt = Math.min(1 / 30, Math.max(0, (now - lastTime) / 1000));
       lastTime = now;
       accumulator += rawDt * simSpeedRef.current;
 
@@ -1123,7 +1156,19 @@ export const App: React.FC = () => {
         if (is3dRef.current && canvas3dRef.current) {
           if (!renderer3dRef.current) {
             try {
-              renderer3dRef.current = new OrbitalRenderer3D(canvas3dRef.current);
+              renderer3dRef.current = new OrbitalRenderer3D(canvas3dRef.current, () => {
+                // Gracefully fall back to 2D canvas if WebGL context does not auto-restore
+                if (contextLostFallbackTimer !== null) {
+                  window.clearTimeout(contextLostFallbackTimer);
+                }
+                contextLostFallbackTimer = window.setTimeout(() => {
+                  if (!disposed && is3dRef.current) {
+                    is3dRef.current = false;
+                    setIs3d(false);
+                  }
+                }, 1500);
+              });
+              renderer3dRef.current.setReducedMotion(reducedMotionRef.current);
             } catch {
               is3dRef.current = false;
               setIs3d(false);
@@ -1131,6 +1176,7 @@ export const App: React.FC = () => {
           }
           const r3d = renderer3dRef.current;
           if (r3d) {
+            r3d.setReducedMotion(reducedMotionRef.current);
             r3d.setCameraViewMode(cameraViewModeRef.current);
             r3d.resize(rect.width, rect.height);
             r3d.render(world, cam, interpAlpha, selectedIdRef.current, reactive);
@@ -1149,20 +1195,36 @@ export const App: React.FC = () => {
         }
       }
 
-      const activeR3d = is3dRef.current ? renderer3dRef.current : null;
-      if (activeR3d && activeR3d.isSoftwareGl) {
-        cancelNextFrame = activeR3d.afterDraw(() => frameLoop(performance.now()));
-      } else {
-        const rafId = requestAnimationFrame(frameLoop);
-        cancelNextFrame = () => cancelAnimationFrame(rafId);
-      }
+      scheduleNext();
     };
 
-    const initialRaf = requestAnimationFrame(frameLoop);
-    cancelNextFrame = () => cancelAnimationFrame(initialRaf);
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        pausedByHidden = true;
+        cancelNextFrame?.();
+        cancelNextFrame = null;
+      } else {
+        pausedByHidden = false;
+        lastTime = performance.now();
+        accumulator = 0;
+        renderer3dRef.current?.resetClock();
+        scheduleNext();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
+    if (!pausedByHidden) {
+      const initialRaf = requestAnimationFrame(frameLoop);
+      cancelNextFrame = () => cancelAnimationFrame(initialRaf);
+    }
+
     return () => {
       disposed = true;
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       cancelNextFrame?.();
+      if (contextLostFallbackTimer !== null) {
+        window.clearTimeout(contextLostFallbackTimer);
+      }
       if (renderer3dRef.current) {
         renderer3dRef.current.dispose();
         renderer3dRef.current = null;
@@ -1777,25 +1839,7 @@ export const App: React.FC = () => {
         })()}
 
       {mode === "puzzle" && (
-        <div
-          style={{
-            position: "fixed",
-            top: 62,
-            left: "50%",
-            transform: "translateX(-50%)",
-            zIndex: 10,
-            fontSize: 12,
-            color: "var(--ink-soft)",
-            fontWeight: 500,
-            backgroundColor: "rgba(25, 30, 48, 0.78)",
-            backdropFilter: "blur(12px)",
-            border: "1px solid var(--border-strong)",
-            borderRadius: 999,
-            padding: "3px 12px",
-            pointerEvents: "none",
-            whiteSpace: "nowrap",
-          }}
-        >
+        <div className="hud-subtitle-pill">
           {locale === "vi" ? currentLevel.subtitleVi : currentLevel.subtitleEn}
         </div>
       )}
@@ -1833,19 +1877,9 @@ export const App: React.FC = () => {
       {/* Signature World Mechanic HUD Pill (bottom-left above DockBar, zero TopBar overlap) */}
       {activeMechanic.isSignature && (
         <div
+          className="hud-world-pill"
           style={{
-            position: "fixed",
-            bottom: 84,
-            left: 16,
-            zIndex: 18,
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            padding: "5px 10px",
-            backgroundColor: "rgba(18, 22, 38, 0.9)",
             border: `1px solid ${activeMechanic.pulseColorHex}77`,
-            borderRadius: 12,
-            boxShadow: "0 8px 24px rgba(10, 12, 22, 0.45)",
           }}
         >
           <span
@@ -1908,24 +1942,8 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {/* Camera HUD: Follow Ball & Mouse-Wheel Zoom */}
-      <div
-        style={{
-          position: "fixed",
-          top: 66,
-          right: 14,
-          zIndex: 18,
-          display: "flex",
-          alignItems: "center",
-          gap: 6,
-          padding: "5px 8px",
-          backgroundColor: "rgba(25, 30, 48, 0.78)",
-          backdropFilter: "blur(14px)",
-          border: "1px solid var(--border-strong)",
-          borderRadius: 12,
-          boxShadow: "0 8px 24px rgba(10, 12, 22, 0.4)",
-        }}
-      >
+      {/* Camera HUD: Follow Ball & Mouse-Wheel Zoom — dynamically positioned below measured TopBar */}
+      <div className="hud-camera-bar">
         <button
           type="button"
           onClick={() => {

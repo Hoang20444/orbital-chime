@@ -1,11 +1,15 @@
 import * as THREE from "three";
 import type { BackgroundThemeId, GraphicsQuality } from "../backgroundThemes.ts";
-import { createAbyssalGodRayShader, createSakuraWaterShader, createVinylDiscShader } from "./worldShaders3d.ts";
+import { createSakuraWaterShader, createVinylDiscShader } from "./worldShaders3d.ts";
+import {
+  applyUnderwaterDappleShader,
+  createVolumetricUnderwaterShader,
+  createWorldSpaceLeafSystem,
+} from "./worldAtmosphereShaders3d.ts";
 import {
   createBackdropMaterial,
   disposeObjectDeep,
   makeOpacityController,
-  makeSeededRandom,
   type WorldDiorama3D,
 } from "./worldShared3d.ts";
 import { buildExtraDioramaForWorld } from "./worldDioramas3dExtra.ts";
@@ -177,51 +181,21 @@ function createSakuraSanctuary(quality: GraphicsQuality): WorldDiorama3D {
   );
   group.add(boughL, boughR);
 
-  // Instanced 3D Sakura Petals (coupled tumble & drift per 3d-falling-leaves skill)
-  const petalCount = quality === "low" ? 44 : 96;
-  const petalShape = new THREE.Shape();
-  petalShape.moveTo(0, -6.5);
-  petalShape.quadraticCurveTo(5.2, -1.5, 3.8, 5.2);
-  petalShape.lineTo(0, 2.8);
-  petalShape.lineTo(-3.8, 5.2);
-  petalShape.quadraticCurveTo(-5.2, -1.5, 0, -6.5);
-  const petalInst = new THREE.InstancedMesh(
-    new THREE.ShapeGeometry(petalShape),
-    new THREE.MeshLambertMaterial({
-      color: 0xffffff,
-      side: THREE.DoubleSide,
-      emissive: new THREE.Color(0x582538),
-      emissiveIntensity: 0.25,
-      transparent: true,
-      opacity: 0.92,
-    }),
-    petalCount
-  );
-  petalInst.material.userData.__keepTransparent = true;
-  petalInst.frustumCulled = false;
+  // True world-space cupped 3D Sakura Petals (3d-falling-leaves: front/back shading + boundary fade)
+  const petalCount = quality === "low" ? 44 : 108;
+  const leafSystem = createWorldSpaceLeafSystem({
+    kind: "sakura",
+    count: petalCount,
+    palette: [0xf9dbe5, 0xf3acc3, 0xfcecf1, 0xee95b3],
+    backTintHex: 0xd8bed0,
+    sunTransmitHex: 0xffd0dc,
+    seed: 4219,
+    windX: 16,
+    fallSpeedRange: [22, 44],
+    scaleRange: [0.76, 1.42],
+  });
+  group.add(leafSystem.mesh);
 
-  const rand = makeSeededRandom(4219);
-  const seeds = Array.from({ length: petalCount }, () => ({
-    x: (rand() - 0.5) * 1550,
-    y: (rand() - 0.5) * 900 - 80,
-    z: -62 - rand() * 90,
-    phase: rand() * Math.PI * 2,
-    omega: 1.4 + rand() * 1.9,
-    rollRate: 0.9 + rand() * 1.3,
-    fallSpeed: 22 + rand() * 24,
-    slip: 26 + rand() * 28,
-    scale: 0.72 + rand() * 0.65,
-  }));
-  const tmpCol = new THREE.Color();
-  const palette = [0xf9dbe5, 0xf3acc3, 0xfcecf1, 0xee95b3];
-  for (let i = 0; i < petalCount; i++) {
-    tmpCol.setHex(palette[i % palette.length]);
-    petalInst.setColorAt(i, tmpCol);
-  }
-  if (petalInst.instanceColor) petalInst.instanceColor.needsUpdate = true;
-  group.add(petalInst);
-
-  const dummy = new THREE.Object3D();
   const setOp = makeOpacityController(group, shaderMats);
 
   return {
@@ -242,22 +216,10 @@ function createSakuraSanctuary(quality: GraphicsQuality): WorldDiorama3D {
         (core.material as THREE.MeshBasicMaterial).color.setRGB(flicker, 0.83 * flicker, 0.56 * flicker);
       });
 
-      for (let i = 0; i < petalCount; i++) {
-        const p = seeds[i];
-        p.y -= p.fallSpeed * dt;
-        if (p.y < -520) p.y = 380;
-        const angle = p.phase + p.omega * clock;
-        const sideOffset = -(p.slip / p.omega) * Math.cos(angle) + clock * 14;
-        const wrappedX = (((p.x + sideOffset + 800) % 1600) + 1600) % 1600 - 800;
-        dummy.position.set(wrappedX, p.y, p.z);
-        dummy.rotation.set(angle, p.phase + p.rollRate * clock, Math.sin(angle) * 0.55);
-        dummy.scale.setScalar(p.scale);
-        dummy.updateMatrix();
-        petalInst.setMatrixAt(i, dummy.matrix);
-      }
-      petalInst.instanceMatrix.needsUpdate = true;
+      leafSystem.update(dt, clock, fx, fyThree);
     },
     dispose() {
+      leafSystem.dispose();
       disposeObjectDeep(group);
       backdropMaterial.dispose();
     },
@@ -443,18 +405,12 @@ function createVinylMemories(quality: GraphicsQuality): WorldDiorama3D {
 function createAbyssalBloom(quality: GraphicsQuality): WorldDiorama3D {
   const group = new THREE.Group();
   const backdropMaterial = createBackdropMaterial("abyssal_bloom");
-  const godRayMat = createAbyssalGodRayShader();
-  const godRayMat2 = createAbyssalGodRayShader();
-  godRayMat.userData.__keepTransparent = true;
-  godRayMat2.userData.__keepTransparent = true;
-  const shaderMats = [backdropMaterial, godRayMat, godRayMat2];
-
-  const rayPlane1 = new THREE.Mesh(new THREE.PlaneGeometry(2200, 1200), godRayMat);
-  rayPlane1.position.set(40, 20, -210);
-  const rayPlane2 = new THREE.Mesh(new THREE.PlaneGeometry(2100, 1100), godRayMat2);
-  rayPlane2.position.set(110, 60, -290);
-  rayPlane2.rotation.z = -0.06;
-  group.add(rayPlane1, rayPlane2);
+  const waterSunDir = new THREE.Vector3(-0.28, 0.36, -0.88).normalize();
+  const volumetricWaterMat = createVolumetricUnderwaterShader(waterSunDir);
+  volumetricWaterMat.userData.__keepTransparent = true;
+  const sharedDappleTime = { value: 0 };
+  const sharedDappleSun = { value: waterSunDir };
+  const shaderMats = [backdropMaterial, volumetricWaterMat];
 
   // Abyssal rocky ocean floor resting cleanly along bottom border of screen
   const rockMat = new THREE.MeshStandardMaterial({ color: 0x071828, roughness: 0.92, metalness: 0.05 });
@@ -471,17 +427,18 @@ function createAbyssalBloom(quality: GraphicsQuality): WorldDiorama3D {
     group.add(mound);
   }
 
-  // Bioluminescent branching Coral Fans anchored cleanly along trench floor
+  // Bioluminescent branching Coral Fans with synchronized underwater caustic dapple
   const coralColors = [0x26e6d0, 0xff6ea8, 0x46b8ff];
   const makeCoralCluster = (cx: number, cy: number, cz: number, colorHex: number) => {
     const cg = new THREE.Group();
     const mat = new THREE.MeshStandardMaterial({
       color: colorHex,
       emissive: new THREE.Color(colorHex),
-      emissiveIntensity: 0.68,
+      emissiveIntensity: 0.56,
       roughness: 0.4,
-      metalness: 0.1,
+      metalness: 0.08,
     });
+    applyUnderwaterDappleShader(mat, sharedDappleTime, sharedDappleSun);
     for (const ang of [-0.48, -0.15, 0.22, 0.52]) {
       const curve = new THREE.CatmullRomCurve3([
         new THREE.Vector3(0, 0, 0),
@@ -528,15 +485,16 @@ function createAbyssalBloom(quality: GraphicsQuality): WorldDiorama3D {
     const bellMat = new THREE.MeshPhysicalMaterial({
       color: hex,
       emissive: new THREE.Color(hex),
-      emissiveIntensity: 0.62,
-      roughness: 0.15,
-      metalness: 0.05,
-      clearcoat: 0.9,
+      emissiveIntensity: 0.48,
+      roughness: 0.16,
+      metalness: 0.04,
+      clearcoat: 0.85,
       transparent: true,
-      opacity: 0.56,
+      opacity: 0.58,
       side: THREE.DoubleSide,
     });
     bellMat.userData.__keepTransparent = true;
+    applyUnderwaterDappleShader(bellMat, sharedDappleTime, sharedDappleSun);
     const bell = new THREE.Mesh(
       new THREE.SphereGeometry(jr, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.56),
       bellMat
@@ -610,11 +568,17 @@ function createAbyssalBloom(quality: GraphicsQuality): WorldDiorama3D {
     id: "abyssal_bloom",
     group,
     backdropMaterial,
+    skyOverlayMaterial: volumetricWaterMat,
     setOpacity: setOp,
-    update(dt, clock, fx, fyThree) {
+    update(dt, clock, fx, fyThree, _audioEnergy, _reactive, camera) {
       backdropMaterial.uniforms.uTime.value = clock;
-      godRayMat.uniforms.uTime.value = clock;
-      godRayMat2.uniforms.uTime.value = clock * 0.82 + 2.1;
+      volumetricWaterMat.uniforms.uTime.value = clock;
+      sharedDappleTime.value = clock;
+      if (camera) {
+        volumetricWaterMat.uniforms.uCameraWorld.value.copy(camera.matrixWorld);
+        volumetricWaterMat.uniforms.uInverseProjection.value.copy(camera.projectionMatrixInverse);
+        volumetricWaterMat.uniforms.uCameraPosition.value.copy(camera.position);
+      }
       group.position.set(fx, fyThree, 0);
 
       for (const jf of jellies) {
@@ -647,6 +611,7 @@ function createAbyssalBloom(quality: GraphicsQuality): WorldDiorama3D {
     dispose() {
       disposeObjectDeep(group);
       backdropMaterial.dispose();
+      volumetricWaterMat.dispose();
     },
   };
 }

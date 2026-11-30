@@ -99,6 +99,7 @@ export type Strings = {
   styleRestoreHint: string;
   styleTabs: {
     collections: string;
+    barShapes: string;
     bars: string;
     balls: string;
     trails: string;
@@ -210,7 +211,8 @@ export const I18N: Record<Locale, Strings> = {
     styleRestoreHint: "Close without applying to restore your saved style",
     styleTabs: {
       collections: "Collections",
-      bars: "Bars",
+      barShapes: "Bar Shapes",
+      bars: "Materials",
       balls: "Balls",
       trails: "Trails",
       impacts: "Impacts",
@@ -319,7 +321,8 @@ export const I18N: Record<Locale, Strings> = {
     styleRestoreHint: "Đóng mà không áp dụng để giữ nguyên kiểu dáng đã lưu",
     styleTabs: {
       collections: "Bộ sưu tập",
-      bars: "Thanh nhạc",
+      barShapes: "Hình dáng",
+      bars: "Chất liệu",
       balls: "Bóng",
       trails: "Vệt bay",
       impacts: "Va chạm",

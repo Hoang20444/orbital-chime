@@ -20,6 +20,11 @@ import {
   makeSeededRandom,
   type WorldDiorama3D,
 } from "./worldShared3d.ts";
+import {
+  buildModularTower,
+  createWorldSpaceLeafSystem,
+  type ModularWindowSlot,
+} from "./worldAtmosphereShaders3d.ts";
 
 /* ================================================================== */
 /*  Helper: Extruded Mechanical Gear with Teeth, Rim, Spokes & Hub    */
@@ -97,13 +102,16 @@ function createNeonAfterglow(quality: GraphicsQuality): WorldDiorama3D {
   holoMatR.userData.__keepTransparent = true;
   const shaderMats = [backdropMaterial, holoMatL, holoMatR];
 
-  const rand = makeSeededRandom(1707);
-
-  // Layered neon skyline architecture framing left & right edges (clear center playfield)
+  // Layered modular cyberpunk skyline architecture (3d-modular-buildings: podium, pilasters, spandrels, crowns)
   const towerMat = new THREE.MeshStandardMaterial({
     color: 0x130d24,
     roughness: 0.52,
     metalness: 0.45,
+  });
+  const corniceMat = new THREE.MeshStandardMaterial({
+    color: 0x1c1434,
+    roughness: 0.44,
+    metalness: 0.58,
   });
   const trimCyanMat = new THREE.MeshBasicMaterial({
     color: 0x35f0ff,
@@ -128,80 +136,46 @@ function createNeonAfterglow(quality: GraphicsQuality): WorldDiorama3D {
     [655, 112, 460, 72, -245, false],
   ];
 
-  const windowPositions: Array<{ x: number; y: number; z: number; sx: number; sy: number; cyan: boolean }> = [];
+  const windowSlots: ModularWindowSlot[] = [];
   const spireTips: THREE.Mesh[] = [];
   const baseFloorY = -580;
 
-  for (const [tx, tw, th0, td, tz, isCyan] of towerSpecs) {
-    const th = th0 + 135;
-    const bldg = new THREE.Mesh(new THREE.BoxGeometry(tw, th, td), towerMat);
-    bldg.position.set(tx, baseFloorY + th * 0.5, tz);
-    group.add(bldg);
-
-    // Stepped penthouse crown + neon edge strip
-    const crownH = 26 + rand() * 24;
-    const crown = new THREE.Mesh(
-      new THREE.BoxGeometry(tw * 0.66, crownH, td * 0.68),
-      towerMat
+  towerSpecs.forEach(([tx, tw, th0, td, tz, isCyan], idx) => {
+    const { group: tGroup, beacon } = buildModularTower(
+      {
+        x: tx,
+        baseY: baseFloorY,
+        z: tz,
+        width: tw,
+        height: th0 + 135,
+        depth: td,
+        seed: 1710 + idx * 37,
+        accentIsPrimary: isCyan,
+      },
+      {
+        bodyMat: towerMat,
+        trimMat: corniceMat,
+        corniceMat,
+        accentMatA: trimCyanMat,
+        accentMatB: trimPinkMat,
+      },
+      windowSlots
     );
-    crown.position.set(tx, baseFloorY + th + crownH * 0.5, tz);
-    group.add(crown);
+    group.add(tGroup);
+    if (beacon) spireTips.push(beacon);
+  });
 
-    const trimStrip = new THREE.Mesh(
-      new THREE.BoxGeometry(tw + 2, 4, 4),
-      isCyan ? trimCyanMat : trimPinkMat
-    );
-    trimStrip.position.set(tx, baseFloorY + th - 6, tz + td * 0.5 + 1);
-    group.add(trimStrip);
-
-    // Rooftop antenna spire on taller towers
-    if (th > 350) {
-      const spire = new THREE.Mesh(
-        new THREE.CylinderGeometry(1.5, 4, 72, 6),
-        towerMat
-      );
-      spire.position.set(tx, baseFloorY + th + crownH + 36, tz);
-      group.add(spire);
-      const beacon = new THREE.Mesh(
-        new THREE.SphereGeometry(5.5, 8, 8),
-        isCyan ? trimCyanMat : trimPinkMat
-      );
-      beacon.position.set(tx, baseFloorY + th + crownH + 74, tz);
-      spireTips.push(beacon);
-      group.add(beacon);
-    }
-
-    // Collect instanced glowing windows
-    const cols = Math.max(2, Math.floor(tw / 22));
-    const rows = Math.max(4, Math.floor(th / 30));
-    for (let r = 1; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        if (rand() < 0.42) continue;
-        const wx = tx - tw * 0.36 + (cols > 1 ? (c / (cols - 1)) * tw * 0.72 : 0);
-        const wy = baseFloorY + 24 + r * 28;
-        windowPositions.push({
-          x: wx,
-          y: wy,
-          z: tz + td * 0.5 + 1.5,
-          sx: 10,
-          sy: 6,
-          cyan: (r + c) % 3 === 0 ? !isCyan : isCyan,
-        });
-      }
-    }
-  }
-
-  // Instanced glowing skyscraper windows (2 draw calls total: cyan + magenta)
+  // Instanced deterministic recessed skyscraper window bays (2 draw calls total: cyan + magenta)
   const winGeo = new THREE.PlaneGeometry(1, 1);
-  const cyanWins = windowPositions.filter((w) => w.cyan);
-  const pinkWins = windowPositions.filter((w) => !w.cyan);
+  const cyanWins = windowSlots.filter((w) => w.isPrimaryAccent);
+  const pinkWins = windowSlots.filter((w) => !w.isPrimaryAccent);
   const dummy = new THREE.Object3D();
 
   const cyanWinInst = new THREE.InstancedMesh(winGeo, trimCyanMat, Math.max(1, cyanWins.length));
   cyanWins.forEach((w, i) => {
     dummy.position.set(w.x, w.y, w.z);
     dummy.rotation.set(0, 0, 0);
-    dummy.scale.set(w.sx, w.sy, 1);
+    dummy.scale.set(w.w, w.h * 0.62, 1);
     dummy.updateMatrix();
     cyanWinInst.setMatrixAt(i, dummy.matrix);
   });
@@ -211,7 +185,7 @@ function createNeonAfterglow(quality: GraphicsQuality): WorldDiorama3D {
   pinkWins.forEach((w, i) => {
     dummy.position.set(w.x, w.y, w.z);
     dummy.rotation.set(0, 0, 0);
-    dummy.scale.set(w.sx, w.sy, 1);
+    dummy.scale.set(w.w, w.h * 0.62, 1);
     dummy.updateMatrix();
     pinkWinInst.setMatrixAt(i, dummy.matrix);
   });
@@ -757,32 +731,20 @@ function createFloatingKyoto(quality: GraphicsQuality): WorldDiorama3D {
     lanterns.push({ pivot, phase: rand() * Math.PI * 2 });
   }
 
-  // Instanced drifting cherry blossom petals lifted by Zen updraft gusts on note hits
-  const petalCount = quality === "high" ? 72 : 34;
-  const petalShape = new THREE.Shape();
-  petalShape.moveTo(0, -6);
-  petalShape.quadraticCurveTo(6, 0, 0, 7);
-  petalShape.quadraticCurveTo(-6, 0, 0, -6);
-  const petalGeo = new THREE.ShapeGeometry(petalShape, 5);
-  const petalMat = new THREE.MeshBasicMaterial({
-    color: 0xffb8d2,
-    transparent: true,
-    opacity: 0.85,
-    side: THREE.DoubleSide,
+  // World-space cupped 3D cherry blossom petals lifted by Zen updraft gusts on note hits (3d-falling-leaves)
+  const petalCount = quality === "high" ? 84 : 38;
+  const leafSystem = createWorldSpaceLeafSystem({
+    kind: "sakura",
+    count: petalCount,
+    palette: [0xffbed6, 0xf89ec0, 0xffe4ee, 0xeb8ab0],
+    backTintHex: 0xc29cb8,
+    sunTransmitHex: 0xffd0b6,
+    seed: 1909,
+    windX: 20,
+    fallSpeedRange: [15, 32],
+    scaleRange: [0.8, 1.55],
   });
-  petalMat.userData.__keepTransparent = true;
-  const petalInst = new THREE.InstancedMesh(petalGeo, petalMat, petalCount);
-  const petalSeeds = Array.from({ length: petalCount }, () => ({
-    x: (rand() - 0.5) * 1450,
-    y: (rand() - 0.5) * 840,
-    z: -105 - rand() * 210,
-    vx: 16 + rand() * 22,
-    vy: -14 - rand() * 16,
-    phase: rand() * Math.PI * 2,
-    scale: 0.8 + rand() * 0.95,
-  }));
-  const dummy = new THREE.Object3D();
-  group.add(petalInst);
+  group.add(leafSystem.mesh);
 
   const setOpacity = makeOpacityController(group, shaderMats);
   let lastHitSerial = 0;
@@ -822,27 +784,10 @@ function createFloatingKyoto(quality: GraphicsQuality): WorldDiorama3D {
         l.pivot.rotation.z = Math.sin(clock * 1.15 + l.phase) * (0.09 + updraftGust * 0.08);
       }
 
-      // Sakura petals drift and swirl upward on note-triggered Zen gusts
-      for (let i = 0; i < petalCount; i++) {
-        const p = petalSeeds[i];
-        p.x += (p.vx + Math.sin(clock * 0.9 + p.phase) * 18) * dt;
-        p.y += (p.vy + updraftGust * 78) * dt;
-        if (p.x > 760) p.x = -760;
-        if (p.y < -440) p.y = 430;
-        if (p.y > 440) p.y = -420;
-        dummy.position.set(p.x, p.y, p.z);
-        dummy.rotation.set(
-          clock * 1.1 + p.phase,
-          clock * 1.4 + p.phase,
-          Math.sin(clock + p.phase) * 0.8
-        );
-        dummy.scale.setScalar(p.scale);
-        dummy.updateMatrix();
-        petalInst.setMatrixAt(i, dummy.matrix);
-      }
-      petalInst.instanceMatrix.needsUpdate = true;
+      leafSystem.update(dt, clock, fx, fyThree, updraftGust);
     },
     dispose() {
+      leafSystem.dispose();
       disposeObjectDeep(group);
       backdropMaterial.dispose();
     },

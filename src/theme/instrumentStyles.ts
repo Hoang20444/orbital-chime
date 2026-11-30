@@ -1,5 +1,13 @@
 import type { MaterialType } from "../engine/types.ts";
 
+export type BarShapeId =
+  | "wall_shelf"
+  | "piano_key"
+  | "neon_plinth"
+  | "resonator_xylo"
+  | "crystal_prism"
+  | "slender_bar";
+
 export type BarStyleId =
   | "murano_crystal"
   | "artisan_marimba"
@@ -44,6 +52,7 @@ export type PbrTextureKind =
   | "jade";
 
 export interface InstrumentStyleSelection {
+  barShape: BarShapeId;
   barStyle: BarStyleId;
   ballStyle: BallStyleId;
   trailStyle: TrailStyleId;
@@ -123,6 +132,7 @@ export interface HardwareVisualSpec {
 }
 
 export const DEFAULT_INSTRUMENT_STYLE: InstrumentStyleSelection = {
+  barShape: "wall_shelf",
   barStyle: "murano_crystal",
   ballStyle: "obsidian_chrome",
   trailStyle: "silk_ribbon",
@@ -130,13 +140,70 @@ export const DEFAULT_INSTRUMENT_STYLE: InstrumentStyleSelection = {
   hardwareStyle: "atelier_brass",
 };
 
+export const BAR_SHAPE_OPTIONS: readonly StyleOptionMeta<BarShapeId>[] = [
+  {
+    id: "wall_shelf",
+    nameEn: "Floating Wall Shelf",
+    nameVi: "Kệ Gắn Tường",
+    descEn: "Cantilevered architectural ledge with dual wall brackets & glowing under-shelf LED strip",
+    descVi: "Kệ phẳng gắn tường nổi khối kèm 2 tay đỡ kim loại & dải đèn LED hắt sáng mặt dưới",
+    swatches: ["#7C58D6", "#DFB972", "#283044"],
+    accentHex: "#A786F8",
+  },
+  {
+    id: "piano_key",
+    nameEn: "Piano Key Block",
+    nameVi: "Phím Đàn Piano",
+    descEn: "Cantilevered acoustic key block with dark chassis base that visibly depresses on impact",
+    descVi: "Khối phím đàn vươn nổi kèm đế chìm tối màu, nhấn nhún xuống rõ rệt khi bóng rơi chạm",
+    swatches: ["#EAE6EE", "#3E92E8", "#1A2030"],
+    accentHex: "#62AEFA",
+  },
+  {
+    id: "neon_plinth",
+    nameEn: "Architectural Lightbox",
+    nameVi: "Bệ Hộp Đèn",
+    descEn: "Dark matte metal cradle framing a full-length luminous acrylic diffuser light-bar",
+    descVi: "Khung kim loại tối màu ôm trọn lõi hộp đèn phát sáng rực rỡ hắt màu ra nền phía sau",
+    swatches: ["#F07EAC", "#52A4FA", "#1C2132"],
+    accentHex: "#F07EAC",
+  },
+  {
+    id: "resonator_xylo",
+    nameEn: "Resonator Xylophone",
+    nameVi: "Mộc Cầm Ống Cộng Hưởng",
+    descEn: "Beveled acoustic tone plank over felt cushions with staggered metallic organ pipes below",
+    descVi: "Tấm phím phẳng vát cạnh trên gối đệm kèm dàn ống cộng hưởng kim loại bậc thang bên dưới",
+    swatches: ["#C8955E", "#DFB972", "#624432"],
+    accentHex: "#E0AE6E",
+  },
+  {
+    id: "crystal_prism",
+    nameEn: "Beveled Crystal Slab",
+    nameVi: "Khối Pha Lê Vát Cạnh",
+    descEn: "Sharp faceted architectural prism slab with flat strike top & machined side clamps",
+    descVi: "Thanh pha lê đa diện vát cạnh sắc sảo, mặt gõ phẳng & kẹp giữ hiện đại hai đầu",
+    swatches: ["#44D49A", "#A786F8", "#E6F4FF"],
+    accentHex: "#5AD8A8",
+  },
+  {
+    id: "slender_bar",
+    nameEn: "Classic Slender Bar",
+    nameVi: "Thanh Mảnh Cổ Điển",
+    descEn: "Minimalist straight slender rounded percussion bar with refined turned end ferrules",
+    descVi: "Thanh nhạc thẳng mảnh bo tròn cổ điển với cổ đồng tiện gọn và giọt sương pha lê",
+    swatches: ["#B8D8F8", "#DFB972", "#7C58D6"],
+    accentHex: "#B8D8F8",
+  },
+];
+
 export const BAR_STYLE_OPTIONS: readonly StyleOptionMeta<BarStyleId>[] = [
   {
     id: "murano_crystal",
     nameEn: "Murano Blown Glass",
     nameVi: "Pha Lê Giọt Sương",
-    descEn: "Silky smooth curved glass chimes with turned gold ferrules & glass dewdrops",
-    descVi: "Thanh thủy tinh thổi uốn mượt, cổ đồng tiện tròn & giọt sương pha lê mềm mại",
+    descEn: "Sleek straight blown-glass chimes with slim gold ferrules & glass dewdrops",
+    descVi: "Thanh pha lê thẳng thon gọn, cổ đồng mảnh tiện tròn & giọt sương pha lê",
     swatches: ["#7C58D6", "#3E92E8", "#E6B86A"],
     accentHex: "#9F7EF2",
   },
@@ -144,8 +211,8 @@ export const BAR_STYLE_OPTIONS: readonly StyleOptionMeta<BarStyleId>[] = [
     id: "artisan_marimba",
     nameEn: "Artisan Tonewood",
     nameVi: "Gỗ Marimba Thủ Công",
-    descEn: "Hand-rubbed cathedral-grained walnut, maple & rosewood acoustic tone bars",
-    descVi: "Thanh gỗ óc chó, thích & cẩm lai vân tự nhiên, phủ dầu mờ mịn & chốt đồng chìm",
+    descEn: "Slender straight cathedral-grained walnut, maple & rosewood acoustic tone bars",
+    descVi: "Thanh gỗ thẳng thon gọn vân óc chó, thích & cẩm lai phủ dầu mờ & chốt đồng",
     swatches: ["#9C6338", "#C8955E", "#5A331C"],
     accentHex: "#D4A060",
   },
@@ -153,8 +220,8 @@ export const BAR_STYLE_OPTIONS: readonly StyleOptionMeta<BarStyleId>[] = [
     id: "celadon_porcelain",
     nameEn: "Celadon Porcelain",
     nameVi: "Gốm Sứ Thanh Ngọc",
-    descEn: "Kiln-fired organic ceramic arcs with soft mineral craquelure & gilded rims",
-    descVi: "Thanh sứ nung bo tròn mềm mại, men rạn ngọc bích tự nhiên & viền vàng mảnh",
+    descEn: "Slim kiln-fired straight ceramic bars with soft mineral craquelure & gilded tips",
+    descVi: "Thanh sứ nung thẳng thon gọn, men rạn ngọc bích tự nhiên & viền vàng mảnh",
     swatches: ["#7BB8A2", "#6F96C9", "#DFB7A8"],
     accentHex: "#7FC4AC",
   },
@@ -162,8 +229,8 @@ export const BAR_STYLE_OPTIONS: readonly StyleOptionMeta<BarStyleId>[] = [
     id: "sculpted_brass",
     nameEn: "Brushed Atelier Brass",
     nameVi: "Đồng Phay Nghệ Nhân",
-    descEn: "Anisotropic hairline-brushed gold, copper & titanium aerodynamic resonator blades",
-    descVi: "Lưỡi cộng hưởng kim loại phay xước mịn (vàng, đồng đỏ, titan) liền mạch",
+    descEn: "Slim hairline-brushed gold, copper & titanium straight resonator blades",
+    descVi: "Thanh cộng hưởng kim loại thẳng thon phay xước mịn (vàng, đồng đỏ, titan)",
     swatches: ["#D9B268", "#CE7E60", "#A6B2C4"],
     accentHex: "#DFB86C",
   },
@@ -171,8 +238,8 @@ export const BAR_STYLE_OPTIONS: readonly StyleOptionMeta<BarStyleId>[] = [
     id: "kintsugi_stone",
     nameEn: "Kintsugi River Stone",
     nameVi: "Đá Kintsugi Vàng",
-    descEn: "Velvety water-worn slate, jade & alabaster bars laced with luminous gold seams",
-    descVi: "Đá cuội tự nhiên mịn lì khắc đường ghép vàng Kintsugi bừng sáng khi gõ",
+    descEn: "Slender velvety slate, jade & alabaster bars laced with luminous gold seams",
+    descVi: "Thanh đá cuội thẳng thon mịn lì khắc đường ghép vàng Kintsugi bừng sáng khi gõ",
     swatches: ["#3B4352", "#E2B969", "#4A7868"],
     accentHex: "#E2B969",
   },
@@ -180,8 +247,8 @@ export const BAR_STYLE_OPTIONS: readonly StyleOptionMeta<BarStyleId>[] = [
     id: "aurora_ribbon",
     nameEn: "Frosted Opal Silk",
     nameVi: "Lụa Thạch Anh Mờ",
-    descEn: "Satin frosted quartz ribbons with delicate pearlescent iridescence & pearl tips",
-    descVi: "Dải thạch anh mờ ánh ngọc trai dịu nhẹ, bo tròn không góc cạnh & hạt châu hai đầu",
+    descEn: "Ultra-slim frosted quartz straight ribbons with pearlescent glow & pearl tips",
+    descVi: "Dải thạch anh mờ thẳng mảnh ánh ngọc trai dịu nhẹ & hạt châu hai đầu",
     swatches: ["#B8D8F8", "#D9B8F5", "#F4C6D8"],
     accentHex: "#C6DCFA",
   },
@@ -380,6 +447,7 @@ export const STYLE_COLLECTIONS: readonly StyleCollectionPreset[] = [
     swatches: ["#7C58D6", "#3E92E8", "#E6B86A", "#B8CCFA"],
     accentHex: "#A786F8",
     selection: {
+      barShape: "wall_shelf",
       barStyle: "murano_crystal",
       ballStyle: "obsidian_chrome",
       trailStyle: "silk_ribbon",
@@ -391,11 +459,12 @@ export const STYLE_COLLECTIONS: readonly StyleCollectionPreset[] = [
     id: "luthier_wood",
     nameEn: "Artisan Luthier",
     nameVi: "Xưởng Gỗ Marimba",
-    descEn: "Oiled walnut & maple tonewoods, brushed gold mallet ball & warm embers",
-    descVi: "Gỗ óc chó & thích phủ dầu mịn, cầu đồng phay & ánh sáng vàng ấm",
+    descEn: "Resonator xylophone pipes, oiled walnut tonewoods, brass orb & warm glow",
+    descVi: "Mộc cầm ống cộng hưởng gỗ óc chó, cầu đồng phay & ánh sáng vàng ấm",
     swatches: ["#9C6338", "#C8955E", "#E5BE70", "#FFB85C"],
     accentHex: "#E0AE6E",
     selection: {
+      barShape: "resonator_xylo",
       barStyle: "artisan_marimba",
       ballStyle: "brushed_gold",
       trailStyle: "gold_calligraphy",
@@ -407,11 +476,12 @@ export const STYLE_COLLECTIONS: readonly StyleCollectionPreset[] = [
     id: "celadon_kiln",
     nameEn: "Celadon Kiln",
     nameVi: "Gốm Sứ Thanh Ngọc",
-    descEn: "Smooth glazed porcelain bars, veined jade stone orb & silky dew ripples",
-    descVi: "Thanh sứ men rạn bo mềm, viên ngọc bích tự nhiên & gợn sóng giọt sương",
+    descEn: "Cantilevered porcelain piano keys, veined jade orb & silky dew ripples",
+    descVi: "Phím đàn gốm thanh ngọc nổi khối, viên ngọc bích & gợn sóng giọt sương",
     swatches: ["#7BB8A2", "#6F96C9", "#3EA882", "#A8E6FF"],
     accentHex: "#82CEB4",
     selection: {
+      barShape: "piano_key",
       barStyle: "celadon_porcelain",
       ballStyle: "jade_marble",
       trailStyle: "stardust_mist",
@@ -423,11 +493,12 @@ export const STYLE_COLLECTIONS: readonly StyleCollectionPreset[] = [
     id: "kintsugi_gold",
     nameEn: "Kintsugi Sanctuary",
     nameVi: "Kintsugi Hoàng Kim",
-    descEn: "Velvety river-stone bars with glowing gold seams & obsidian-gold hardware",
-    descVi: "Đá cuội mịn ghép vàng Kintsugi, bi sứ đen vân vàng & khung hắc diện thạch",
+    descEn: "Faceted river-stone prism slabs with glowing gold seams & obsidian hardware",
+    descVi: "Khối đá vát cạnh ghép vàng Kintsugi, bi sứ đen vân vàng & khung hắc diện thạch",
     swatches: ["#343C4A", "#E5BC6A", "#4A7868", "#FFB85C"],
     accentHex: "#ECC472",
     selection: {
+      barShape: "crystal_prism",
       barStyle: "kintsugi_stone",
       ballStyle: "kintsugi_pearl",
       trailStyle: "gold_calligraphy",
@@ -438,12 +509,13 @@ export const STYLE_COLLECTIONS: readonly StyleCollectionPreset[] = [
   {
     id: "symphony_brass",
     nameEn: "Symphony Brass",
-    nameVi: "Đồng Phay Giao Hưởng",
-    descEn: "Hairline-brushed metallic blades, chrome orb & twin harmonic wake",
-    descVi: "Thanh đồng & titan phay xước nghệ nhân, bi bạc gương & sóng đôi hòa âm",
+    nameVi: "Đồng Phay Hộp Đèn",
+    descEn: "Architectural brushed-brass lightboxes, chrome orb & twin harmonic wake",
+    descVi: "Bệ hộp đèn đồng phay nghệ nhân, bi bạc gương & sóng đôi hòa âm",
     swatches: ["#D9B268", "#CE7E60", "#A6B2C4", "#A8E0FA"],
     accentHex: "#E2BE74",
     selection: {
+      barShape: "neon_plinth",
       barStyle: "sculpted_brass",
       ballStyle: "obsidian_chrome",
       trailStyle: "prism_wake",
@@ -455,11 +527,12 @@ export const STYLE_COLLECTIONS: readonly StyleCollectionPreset[] = [
     id: "moonlight_opal",
     nameEn: "Moonlight Opal",
     nameVi: "Lụa Ánh Trăng",
-    descEn: "Frosted iridescent quartz ribbons, moonstone orb & serene Zen ripples",
-    descVi: "Dải thạch anh mờ ánh ngọc trai, cầu đá mặt trăng & sóng âm thiền tĩnh",
+    descEn: "Classic slender iridescent quartz chimes, moonstone orb & serene ripples",
+    descVi: "Thanh thạch anh mờ cổ điển ánh ngọc trai, cầu đá mặt trăng & sóng âm dịu",
     swatches: ["#B8D8F8", "#D9B8F5", "#E2ECFA", "#F4C6D8"],
     accentHex: "#C6DCFA",
     selection: {
+      barShape: "slender_bar",
       barStyle: "aurora_ribbon",
       ballStyle: "celestial_opal",
       trailStyle: "stardust_mist",
@@ -484,7 +557,7 @@ export const BAR_STYLE_SPECS: Record<BarStyleId, BarStyleVisualSpec> = {
     envMapIntensity: 1.65,
     hasDewdropCharm: true,
     hasEndFerrule: true,
-    archRatio: 0.115,
+    archRatio: 0,
     tones: [
       { id: "amethyst", baseHex: 0x6f4ed4, litHex: 0xd8c4ff, emissiveHex: 0x9b72ff, coreHex: 0xfff0d4, collarHex: 0xdfb972, css: "#A786F8", topCss: "#A886F6", midCss: "#6F4ED4", botCss: "#43288C", edgeCss: "#2A1762", rgb: "167, 134, 248" },
       { id: "amber", baseHex: 0xd89030, litHex: 0xffe4a4, emissiveHex: 0xffb640, coreHex: 0xfff5d4, collarHex: 0xdfb972, css: "#F2BC52", topCss: "#F2C062", midCss: "#D89030", botCss: "#8C5214", edgeCss: "#5E350A", rgb: "242, 188, 82" },
@@ -508,7 +581,7 @@ export const BAR_STYLE_SPECS: Record<BarStyleId, BarStyleVisualSpec> = {
     envMapIntensity: 0.92,
     hasDewdropCharm: false,
     hasEndFerrule: true,
-    archRatio: 0.045,
+    archRatio: 0,
     tones: [
       { id: "rosewood", baseHex: 0x8a4832, litHex: 0xdfa082, emissiveHex: 0xd87e4c, coreHex: 0xffe8c6, collarHex: 0xd9b472, css: "#D48862", topCss: "#A85E44", midCss: "#8A4832", botCss: "#5A2B1C", edgeCss: "#3B1B10", rgb: "212, 136, 98" },
       { id: "honey_maple", baseHex: 0xc89558, litHex: 0xffe2b0, emissiveHex: 0xf0b562, coreHex: 0xfff2d2, collarHex: 0xd9b472, css: "#E8BA7A", topCss: "#DCAC6E", midCss: "#C89558", botCss: "#8C6030", edgeCss: "#5E3E1C", rgb: "232, 186, 122" },
@@ -532,7 +605,7 @@ export const BAR_STYLE_SPECS: Record<BarStyleId, BarStyleVisualSpec> = {
     envMapIntensity: 1.25,
     hasDewdropCharm: false,
     hasEndFerrule: true,
-    archRatio: 0.085,
+    archRatio: 0,
     tones: [
       { id: "celadon", baseHex: 0x6ea894, litHex: 0xc2f2e0, emissiveHex: 0x7ad6b6, coreHex: 0xf0fff8, collarHex: 0xdfc082, css: "#8CD4BC", topCss: "#8CC2AE", midCss: "#6EA894", botCss: "#447362", edgeCss: "#2B4D41", rgb: "140, 212, 188" },
       { id: "sakura_glaze", baseHex: 0xd6a0a8, litHex: 0xffe2e6, emissiveHex: 0xf2a8b6, coreHex: 0xfff4f6, collarHex: 0xe2ba8c, css: "#EABAC2", topCss: "#E8BAC2", midCss: "#D6A0A8", botCss: "#96646C", edgeCss: "#643F46", rgb: "234, 186, 194" },
@@ -545,18 +618,18 @@ export const BAR_STYLE_SPECS: Record<BarStyleId, BarStyleVisualSpec> = {
   sculpted_brass: {
     id: "sculpted_brass",
     textureKind: "brushed_metal",
-    roughness: 0.24,
-    metalness: 0.94,
-    clearcoat: 0.36,
+    roughness: 0.23,
+    metalness: 1.0,
+    clearcoat: 0.0,
     clearcoatRoughness: 0.16,
     iridescence: 0.0,
     opacity: 1.0,
     ior: 1.5,
-    bumpScale: 0.24,
-    envMapIntensity: 1.38,
+    bumpScale: 0.18,
+    envMapIntensity: 1.08,
     hasDewdropCharm: false,
     hasEndFerrule: true,
-    archRatio: 0.068,
+    archRatio: 0,
     tones: [
       { id: "champagne_gold", baseHex: 0xdcb668, litHex: 0xfff0be, emissiveHex: 0xf5c868, coreHex: 0xfff7dc, collarHex: 0xc49c52, css: "#EBC87C", topCss: "#EED08E", midCss: "#DCB668", botCss: "#947434", edgeCss: "#604A1E", rgb: "235, 200, 124" },
       { id: "rose_copper", baseHex: 0xd4866c, litHex: 0xffd2be, emissiveHex: 0xf29e80, coreHex: 0xffede4, collarHex: 0xbd7258, css: "#E89E84", topCss: "#E8A68E", midCss: "#D4866C", botCss: "#8E4E3A", edgeCss: "#5E3224", rgb: "232, 158, 132" },
@@ -580,7 +653,7 @@ export const BAR_STYLE_SPECS: Record<BarStyleId, BarStyleVisualSpec> = {
     envMapIntensity: 1.28,
     hasDewdropCharm: false,
     hasEndFerrule: true,
-    archRatio: 0.072,
+    archRatio: 0,
     tones: [
       { id: "basalt_gold", baseHex: 0x4b5568, litHex: 0xf4cf7e, emissiveHex: 0xf5b94c, coreHex: 0xfff0c4, collarHex: 0xe4bc68, css: "#E8C06E", topCss: "#626E84", midCss: "#4B5568", botCss: "#2A303E", edgeCss: "#181C26", rgb: "232, 192, 110" },
       { id: "river_jade", baseHex: 0x457c6e, litHex: 0xd6f2c8, emissiveHex: 0xeac268, coreHex: 0xfff2cc, collarHex: 0xe4bc68, css: "#76B89A", topCss: "#5E9A8A", midCss: "#457C6E", botCss: "#274C42", edgeCss: "#17302A", rgb: "118, 184, 154" },
@@ -604,7 +677,7 @@ export const BAR_STYLE_SPECS: Record<BarStyleId, BarStyleVisualSpec> = {
     envMapIntensity: 1.32,
     hasDewdropCharm: true,
     hasEndFerrule: false,
-    archRatio: 0.095,
+    archRatio: 0,
     tones: [
       { id: "opal_lavender", baseHex: 0xb69ce8, litHex: 0xf0e4ff, emissiveHex: 0xcbaeff, coreHex: 0xffffff, collarHex: 0xdce4f4, css: "#CCB4FA", topCss: "#D4C2F8", midCss: "#B69CE8", botCss: "#7B62AE", edgeCss: "#503D7A", rgb: "204, 180, 250" },
       { id: "opal_peach", baseHex: 0xe6b29a, litHex: 0xfff0e6, emissiveHex: 0xf8c6aa, coreHex: 0xffffff, collarHex: 0xead6b8, css: "#F5C6AE", topCss: "#F4CEBC", midCss: "#E6B29A", botCss: "#A8745E", edgeCss: "#724A3A", rgb: "245, 198, 174" },
@@ -727,6 +800,10 @@ export function getStyledBarTone(
   return tones[idx];
 }
 
+export function isValidBarShape(id: string | null | undefined): id is BarShapeId {
+  return !!id && BAR_SHAPE_OPTIONS.some((o) => o.id === id);
+}
+
 export function isValidBarStyle(id: string | null | undefined): id is BarStyleId {
   return !!id && id in BAR_STYLE_SPECS;
 }
@@ -762,6 +839,8 @@ export function parseStyleSelectionFromHash(
     if (col) next = { ...col.selection };
   }
 
+  const shape = params.get("barShape");
+  if (isValidBarShape(shape)) next.barShape = shape;
   const bs = params.get("barStyle");
   if (isValidBarStyle(bs)) next.barStyle = bs;
   const ball = params.get("ballStyle");
@@ -781,6 +860,7 @@ export function findMatchingCollectionId(
   for (const col of STYLE_COLLECTIONS) {
     const s = col.selection;
     if (
+      s.barShape === sel.barShape &&
       s.barStyle === sel.barStyle &&
       s.ballStyle === sel.ballStyle &&
       s.trailStyle === sel.trailStyle &&
@@ -793,7 +873,7 @@ export function findMatchingCollectionId(
   return null;
 }
 
-const STORAGE_KEY = "orbital_chime_instrument_style_v1";
+const STORAGE_KEY = "orbital_chime_instrument_style_v2";
 
 export class InstrumentStyleManager {
   private applied: InstrumentStyleSelection;
@@ -812,6 +892,7 @@ export class InstrumentStyleManager {
         const raw = localStorage.getItem(STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw) as Partial<InstrumentStyleSelection>;
+          if (isValidBarShape(parsed.barShape)) base.barShape = parsed.barShape;
           if (isValidBarStyle(parsed.barStyle)) base.barStyle = parsed.barStyle;
           if (isValidBallStyle(parsed.ballStyle)) base.ballStyle = parsed.ballStyle;
           if (isValidTrailStyle(parsed.trailStyle)) base.trailStyle = parsed.trailStyle;

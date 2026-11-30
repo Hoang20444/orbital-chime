@@ -4,6 +4,7 @@ import {
   HARDWARE_STYLE_SPECS,
   getStyledBarTone,
   instrumentStyleManager,
+  type BarShapeId,
   type InstrumentStyleSelection,
 } from "../theme/instrumentStyles.ts";
 import type {
@@ -28,7 +29,8 @@ function hexToRgba(hex: number, alpha: number): string {
 }
 
 /**
- * Traces the gently arched, smoothly sculpted percussion instrument silhouette.
+ * Traces a strictly straight, sleek, slender percussion bar silhouette with
+ * clean rounded shoulders (zero vertical arch or bend curvature).
  */
 export function traceOrganicBarPath(
   ctx: CanvasRenderingContext2D,
@@ -36,29 +38,32 @@ export function traceOrganicBarPath(
   halfThick: number,
   bendY: number,
   pad = 0,
-  archRatio = 0.115
+  _archRatio = 0,
+  barShape: BarShapeId = "slender_bar"
 ): void {
   const hl = Math.max(12, halfLen + pad);
-  const ht = Math.max(4.4, halfThick * 1.12 + pad);
-  const arch = Math.min(13.0, Math.max(2.6, hl * archRatio * 1.12));
-  const endR = Math.min(hl * 0.24, ht * 1.15);
-  const shoulderX = Math.max(6, hl - endR);
-  const ctrlX = shoulderX * 0.5;
-
-  // Smile-bow curve (ends lifted upward in 2D y-down coords, center cradles gently downward)
-  const endCenterY = -arch * 0.72;
-  const midCenterY = arch * 0.28 + bendY * 0.55;
-  const endTopY = endCenterY - ht * 0.92;
-  const midTopY = midCenterY - ht * 1.04;
-  const endBotY = endCenterY + ht * 0.92;
-  const midBotY = midCenterY + ht * 1.1;
+  const ht = Math.max(2.3, halfThick * 0.56 + pad);
+  const yOff = bendY * 0.35;
 
   ctx.beginPath();
-  ctx.moveTo(-shoulderX, endTopY);
-  ctx.bezierCurveTo(-ctrlX, midTopY, ctrlX, midTopY, shoulderX, endTopY);
-  ctx.quadraticCurveTo(hl + 1.4, endCenterY, shoulderX, endBotY);
-  ctx.bezierCurveTo(ctrlX, midBotY, -ctrlX, midBotY, -shoulderX, endBotY);
-  ctx.quadraticCurveTo(-(hl + 1.4), endCenterY, -shoulderX, endTopY);
+  if (barShape === "crystal_prism") {
+    // Strictly straight flat top + faceted angled prism bottom
+    const inset = Math.min(8, hl * 0.12);
+    ctx.moveTo(-hl, yOff - ht);
+    ctx.lineTo(hl, yOff - ht);
+    ctx.lineTo(hl, yOff + ht * 0.15);
+    ctx.lineTo(hl - inset, yOff + ht * 1.15);
+    ctx.lineTo(-hl + inset, yOff + ht * 1.15);
+    ctx.lineTo(-hl, yOff + ht * 0.15);
+  } else if (barShape === "wall_shelf" || barShape === "piano_key" || barShape === "neon_plinth") {
+    const r = barShape === "neon_plinth" ? 2.4 : 2.0;
+    ctx.roundRect(-hl, yOff - ht, hl * 2, ht * 2, r);
+  } else if (barShape === "resonator_xylo") {
+    ctx.roundRect(-hl, yOff - ht, hl * 2, ht * 1.85, 2.6);
+  } else {
+    const r = Math.min(ht * 0.96, hl * 0.22);
+    ctx.roundRect(-hl, yOff - ht, hl * 2, ht * 2, r);
+  }
   ctx.closePath();
 }
 
@@ -86,6 +91,7 @@ export function drawOrganicInstrumentBar(
 ): void {
   const style = styleOverride ?? instrumentStyleManager.getActiveSelection();
   const barStyle = style.barStyle;
+  const barShape = style.barShape ?? "wall_shelf";
   const spec = BAR_STYLE_SPECS[barStyle];
   const tone = getStyledBarTone(bar.id, bar.material, barStyle);
 
@@ -100,7 +106,7 @@ export function drawOrganicInstrumentBar(
   const len = Math.hypot(rawDx, rawDy);
   if (len < 2) return;
 
-  // Normalize visual orientation so smile curve always faces upward and charms hang downward
+  // Normalize visual orientation so attachments and resonator pipes hang downward
   const flipped = rawDx < 0;
   const dx = flipped ? -rawDx : rawDx;
   const dy = flipped ? -rawDy : rawDy;
@@ -117,35 +123,121 @@ export function drawOrganicInstrumentBar(
   const localPerpY = Math.cos(angle);
   const bendY = flex * (hnx * localPerpX + hny * localPerpY);
 
-  // Strictly unlit at idle; illuminates smoothly ONLY on this bar's collision
+  // Strictly unlit at idle; illuminates strongly on collision (both bar & wide background wash)
   const rawGlow = bar.silent ? 0 : Math.max(0, bar.glow ?? 0);
-  const hitGlow = rawGlow > 0.01 ? Math.pow(rawGlow, 0.72) : 0;
+  const hitGlow = rawGlow > 0.01 ? Math.pow(rawGlow, 0.66) : 0;
 
   const cosA = Math.cos(angle);
   const sinA = Math.sin(angle);
-  const elev = isSelected ? 1.2 : 0;
-  const shX = (3.0 + elev) * cosA + (6.0 + elev) * sinA;
-  const shY = -(3.0 + elev) * sinA + (6.0 + elev) * cosA;
-  const bevX = 2.2 * sinA;
-  const bevY = 2.2 * cosA;
+  const elev = isSelected ? 2.2 : 0;
+  const shX = (5.0 + elev) * cosA + (9.5 + elev) * sinA;
+  const shY = -(5.0 + elev) * sinA + (9.5 + elev) * cosA;
+  const bevX = 1.6 * sinA;
+  const bevY = 1.6 * cosA;
+  const slimHt = Math.max(2.3, halfThick * 0.56);
+  const yOff = bendY * 0.35;
 
   ctx.save();
   ctx.translate(midX, midY);
   ctx.rotate(angle);
 
-  // Layer 1: Soft directional cast shadow
+  // Layer 0: Gentle colored background light-wash spill on impact
+  if (!bar.silent && hitGlow > 0.03) {
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    const washR = Math.max(68, halfLen * 1.55);
+    const bgWash = ctx.createRadialGradient(0, yOff + 3, 2, 0, yOff + 3, washR);
+    bgWash.addColorStop(0, `rgba(${tone.rgb}, ${(hitGlow * 0.24).toFixed(3)})`);
+    bgWash.addColorStop(0.45, `rgba(${tone.rgb}, ${(hitGlow * 0.1).toFixed(3)})`);
+    bgWash.addColorStop(1, `rgba(${tone.rgb}, 0)`);
+    ctx.fillStyle = bgWash;
+    ctx.beginPath();
+    ctx.ellipse(0, yOff + 3, washR * 1.12, washR * 0.68, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Layer 1: Crisp directional wall cast shadow
   ctx.save();
-  ctx.translate(shX, shY);
-  ctx.fillStyle = "rgba(14, 18, 28, 0.22)";
-  traceOrganicBarPath(ctx, halfLen, halfThick, bendY * 0.85, 1.4, spec.archRatio);
+  ctx.translate(shX * 0.78, shY * 0.78);
+  ctx.fillStyle = "rgba(6, 10, 20, 0.34)";
+  traceOrganicBarPath(ctx, halfLen, halfThick * 0.74, bendY * 0.85, 1.6, spec.archRatio, barShape);
   ctx.fill();
   ctx.restore();
+
+  // Petite architectural sub-structures beneath the thin main bar
+  if (barShape === "wall_shelf") {
+    const bSpan = Math.max(10, halfLen * 0.62);
+    [-bSpan, bSpan].forEach((bx) => {
+      ctx.save();
+      ctx.fillStyle = "rgba(8, 12, 22, 0.28)";
+      ctx.beginPath();
+      ctx.moveTo(bx + 1.5, yOff + slimHt + 1.2);
+      ctx.lineTo(bx + 3.8, yOff + slimHt + 7.2);
+      ctx.lineTo(bx - 0.8, yOff + slimHt + 7.2);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = collarCss;
+      ctx.strokeStyle = "rgba(20, 16, 12, 0.45)";
+      ctx.lineWidth = 0.65;
+      ctx.beginPath();
+      ctx.moveTo(bx - 1.8, yOff + slimHt - 0.3);
+      ctx.lineTo(bx + 1.8, yOff + slimHt - 0.3);
+      ctx.lineTo(bx + 1.1, yOff + slimHt + 6.2);
+      ctx.lineTo(bx - 1.1, yOff + slimHt + 6.2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    });
+    // Slim under-shelf LED diffuser glow strip
+    if (!bar.silent) {
+      ctx.save();
+      ctx.fillStyle = hitGlow > 0.05 ? tone.topCss : `rgba(${tone.rgb}, 0.32)`;
+      if (hitGlow > 0.05) {
+        ctx.shadowColor = tone.css;
+        ctx.shadowBlur = 7 * hitGlow;
+      }
+      ctx.fillRect(-halfLen + 8, yOff + slimHt - 0.3, (halfLen - 8) * 2, 1.4);
+      ctx.restore();
+    }
+  } else if (barShape === "piano_key") {
+    ctx.save();
+    ctx.fillStyle = "#191E2D";
+    ctx.strokeStyle = "rgba(255,255,255,0.12)";
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    ctx.roundRect(-halfLen + 3, yOff + slimHt - 0.6, (halfLen - 3) * 2, 3.2, 1.4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  } else if (barShape === "resonator_xylo") {
+    const count = Math.max(4, Math.min(7, Math.round(len / 26)));
+    const pSpan = Math.max(14, len * 0.66);
+    for (let i = 0; i < count; i++) {
+      const f = count === 1 ? 0.5 : i / (count - 1);
+      const px = (f - 0.5) * pSpan;
+      const pLen = 5.5 + (1 - f * 0.5) * 6 + Math.sin(f * Math.PI) * 1.8;
+      ctx.fillStyle = collarCss;
+      ctx.strokeStyle = "rgba(20, 16, 12, 0.45)";
+      ctx.lineWidth = 0.6;
+      ctx.beginPath();
+      ctx.roundRect(px - 1.4, yOff + slimHt, 2.8, pLen, 1.0);
+      ctx.fill();
+      ctx.stroke();
+      if (!bar.silent && hitGlow > 0.04) {
+        ctx.fillStyle = tone.topCss;
+        ctx.fillRect(px - 1.5, yOff + slimHt + pLen - 1.5, 3.0, 1.4);
+      }
+    }
+  }
 
   // Layer 2: Smooth sculpted lower thickness depth
   ctx.save();
   ctx.translate(bevX, bevY);
   ctx.fillStyle = edgeStop;
-  traceOrganicBarPath(ctx, halfLen, halfThick, bendY, 0, spec.archRatio);
+  traceOrganicBarPath(ctx, halfLen, halfThick, bendY, 0, spec.archRatio, barShape);
   ctx.fill();
   ctx.restore();
 
@@ -155,7 +247,7 @@ export function drawOrganicInstrumentBar(
   bodyGrad.addColorStop(0.52, midStop);
   bodyGrad.addColorStop(1, botStop);
   ctx.fillStyle = bodyGrad;
-  traceOrganicBarPath(ctx, halfLen, halfThick, bendY, 0, spec.archRatio);
+  traceOrganicBarPath(ctx, halfLen, halfThick, bendY, 0, spec.archRatio, barShape);
   ctx.fill();
 
   // Layer 4: Style-authentic organic surface craft (zero harsh polygons) & localized collision glow
@@ -163,109 +255,84 @@ export function drawOrganicInstrumentBar(
   ctx.clip();
 
   if (!bar.silent) {
+    const slimHt = Math.max(3.1, halfThick * 0.74);
+    const yOff = bendY * 0.35;
     if (barStyle === "artisan_marimba") {
-      // Smooth longitudinal cathedral wood-grain curves
+      // Straight longitudinal wood grain along the slender bar
       ctx.strokeStyle = "rgba(42, 22, 10, 0.22)";
-      ctx.lineWidth = 1.05;
-      for (let g = -2; g <= 2; g++) {
-        const oy = g * (halfThick * 0.42);
+      ctx.lineWidth = 0.95;
+      for (let g = -1; g <= 1; g++) {
+        const oy = yOff + g * (slimHt * 0.44);
         ctx.beginPath();
-        ctx.moveTo(-halfLen, oy - 2);
+        ctx.moveTo(-halfLen, oy);
         ctx.bezierCurveTo(
           -halfLen * 0.35,
-          oy + (g % 2 === 0 ? 2.4 : -2.2) + bendY * 0.4,
+          oy + (g % 2 === 0 ? 1.1 : -1.0),
           halfLen * 0.35,
-          oy + (g % 2 === 0 ? -1.8 : 2.1) + bendY * 0.4,
+          oy + (g % 2 === 0 ? -0.9 : 1.0),
           halfLen,
-          oy - 1.5
+          oy
         );
         ctx.stroke();
       }
-      // Warm hand-rubbed satin oil highlight
       ctx.strokeStyle = "rgba(255, 238, 206, 0.22)";
-      ctx.lineWidth = 1.8;
+      ctx.lineWidth = 1.25;
       ctx.beginPath();
-      ctx.moveTo(-halfLen * 0.82, -halfThick * 0.6);
-      ctx.quadraticCurveTo(0, halfThick * 0.1 + bendY * 0.45, halfLen * 0.82, -halfThick * 0.6);
+      ctx.moveTo(-halfLen * 0.86, yOff - slimHt * 0.52);
+      ctx.lineTo(halfLen * 0.86, yOff - slimHt * 0.52);
       ctx.stroke();
     } else if (barStyle === "sculpted_brass") {
-      // Fine anisotropic brushed hairline sheen
       const sheen = ctx.createLinearGradient(-halfLen, 0, halfLen, 0);
       sheen.addColorStop(0, "rgba(255, 255, 255, 0.04)");
       sheen.addColorStop(0.28, "rgba(255, 248, 232, 0.28)");
-      sheen.addColorStop(0.5, "rgba(24, 18, 12, 0.12)");
+      sheen.addColorStop(0.5, "rgba(24, 18, 12, 0.14)");
       sheen.addColorStop(0.74, "rgba(255, 248, 232, 0.24)");
       sheen.addColorStop(1, "rgba(255, 255, 255, 0.05)");
       ctx.fillStyle = sheen;
-      ctx.fillRect(-halfLen - 2, -halfThick * 2.5, (halfLen + 2) * 2, halfThick * 5);
+      ctx.fillRect(-halfLen - 2, yOff - slimHt * 2, (halfLen + 2) * 2, slimHt * 4);
 
-      ctx.strokeStyle = "rgba(255, 252, 242, 0.34)";
-      ctx.lineWidth = 1.25;
+      ctx.strokeStyle = "rgba(255, 252, 242, 0.38)";
+      ctx.lineWidth = 1.05;
       ctx.beginPath();
-      ctx.moveTo(-halfLen * 0.88, -halfThick * 0.62);
-      ctx.quadraticCurveTo(0, halfThick * 0.12 + bendY * 0.45, halfLen * 0.88, -halfThick * 0.62);
+      ctx.moveTo(-halfLen * 0.9, yOff - slimHt * 0.52);
+      ctx.lineTo(halfLen * 0.9, yOff - slimHt * 0.52);
       ctx.stroke();
     } else if (barStyle === "kintsugi_stone") {
-      // Delicate golden kintsugi repair veins winding across matte river stone
       ctx.strokeStyle = hitGlow > 0.04 ? "rgba(255, 230, 152, 0.92)" : "rgba(232, 192, 108, 0.68)";
-      ctx.lineWidth = hitGlow > 0.04 ? 1.65 : 1.15;
+      ctx.lineWidth = hitGlow > 0.04 ? 1.45 : 1.05;
       ctx.lineCap = "round";
       ctx.beginPath();
-      ctx.moveTo(-halfLen * 0.52, -halfThick * 1.4);
-      ctx.bezierCurveTo(
-        -halfLen * 0.32,
-        -halfThick * 0.1,
-        -halfLen * 0.24,
-        halfThick * 0.7,
-        -halfLen * 0.04,
-        halfThick * 1.4
-      );
-      ctx.moveTo(halfLen * 0.14, -halfThick * 1.4);
-      ctx.bezierCurveTo(
-        halfLen * 0.26,
-        halfThick * 0.1,
-        halfLen * 0.36,
-        -halfThick * 0.2,
-        halfLen * 0.56,
-        halfThick * 1.4
-      );
+      ctx.moveTo(-halfLen * 0.52, yOff - slimHt);
+      ctx.bezierCurveTo(-halfLen * 0.32, yOff - slimHt * 0.1, -halfLen * 0.24, yOff + slimHt * 0.5, -halfLen * 0.04, yOff + slimHt);
+      ctx.moveTo(halfLen * 0.14, yOff - slimHt);
+      ctx.bezierCurveTo(halfLen * 0.26, yOff + slimHt * 0.1, halfLen * 0.36, yOff - slimHt * 0.2, halfLen * 0.56, yOff + slimHt);
       ctx.stroke();
     } else if (barStyle === "celadon_porcelain") {
-      // Soft kiln glaze softbox reflection & hairline mineral craquelure
       ctx.strokeStyle = "rgba(255, 255, 255, 0.46)";
-      ctx.lineWidth = 2.0;
+      ctx.lineWidth = 1.45;
       ctx.lineCap = "round";
       ctx.beginPath();
-      ctx.moveTo(-halfLen * 0.78, -halfThick * 0.65);
-      ctx.quadraticCurveTo(0, halfThick * 0.18 + bendY * 0.45, halfLen * 0.78, -halfThick * 0.65);
-      ctx.stroke();
-
-      ctx.strokeStyle = "rgba(255, 250, 238, 0.16)";
-      ctx.lineWidth = 0.75;
-      ctx.beginPath();
-      ctx.moveTo(-halfLen * 0.2, -halfThick);
-      ctx.lineTo(-halfLen * 0.08, halfThick * 0.1);
-      ctx.lineTo(halfLen * 0.18, halfThick * 0.8);
+      ctx.moveTo(-halfLen * 0.84, yOff - slimHt * 0.52);
+      ctx.lineTo(halfLen * 0.84, yOff - slimHt * 0.52);
       ctx.stroke();
     } else {
-      // Murano blown glass & Frosted Opal Silk: silky continuous specular band (no sharp triangles)
-      const silkBand = ctx.createLinearGradient(0, -halfThick * 1.4, 0, halfThick * 1.2);
-      silkBand.addColorStop(0, "rgba(255, 255, 255, 0.38)");
+      const silkBand = ctx.createLinearGradient(0, yOff - slimHt, 0, yOff + slimHt);
+      silkBand.addColorStop(0, "rgba(255, 255, 255, 0.40)");
       silkBand.addColorStop(0.32, "rgba(255, 255, 255, 0.06)");
       silkBand.addColorStop(0.78, "rgba(255, 255, 255, 0.0)");
       silkBand.addColorStop(1, "rgba(255, 255, 255, 0.16)");
       ctx.fillStyle = silkBand;
-      ctx.fillRect(-halfLen - 2, -halfThick * 2.5, (halfLen + 2) * 2, halfThick * 5);
+      ctx.fillRect(-halfLen - 2, yOff - slimHt * 2, (halfLen + 2) * 2, slimHt * 4);
 
       ctx.strokeStyle =
         barStyle === "aurora_ribbon"
           ? "rgba(255, 250, 255, 0.56)"
-          : "rgba(255, 255, 255, 0.5)";
-      ctx.lineWidth = 1.75;
+          : "rgba(255, 255, 255, 0.52)";
+      ctx.lineWidth = 1.35;
       ctx.lineCap = "round";
       ctx.beginPath();
-      ctx.moveTo(-halfLen * 0.82, -halfThick * 0.72);
-      ctx.quadraticCurveTo(0, halfThick * 0.22 + bendY * 0.5, halfLen * 0.82, -halfThick * 0.72);
+      ctx.moveTo(-halfLen * 0.86, yOff - slimHt * 0.55);
+      ctx.lineTo(halfLen * 0.86, yOff - slimHt * 0.55);
       ctx.stroke();
     }
   }
@@ -273,24 +340,24 @@ export function drawOrganicInstrumentBar(
   // Localized internal illumination strictly on collision
   if (hitGlow > 0.02 && !bar.silent) {
     ctx.save();
-    ctx.globalAlpha = Math.min(0.68, hitGlow * 0.68);
-    ctx.fillStyle = tone.css;
-    traceOrganicBarPath(ctx, halfLen, halfThick, bendY, 0, spec.archRatio);
+    ctx.globalAlpha = Math.min(0.84, hitGlow * 0.84);
+    ctx.fillStyle = tone.topCss;
+    traceOrganicBarPath(ctx, halfLen, halfThick, bendY, 0, spec.archRatio, barShape);
     ctx.fill();
 
-    const coreGrad = ctx.createRadialGradient(0, bendY * 0.2, 1, 0, bendY * 0.2, halfLen * 0.85);
+    const coreGrad = ctx.createRadialGradient(0, bendY * 0.2, 1, 0, bendY * 0.2, halfLen * 0.88);
     if (style.impactStyle === "water_caustic") {
-      coreGrad.addColorStop(0, `rgba(242, 252, 255, ${(hitGlow * 0.85).toFixed(3)})`);
-      coreGrad.addColorStop(0.45, `rgba(${tone.rgb}, ${(hitGlow * 0.5).toFixed(3)})`);
+      coreGrad.addColorStop(0, `rgba(242, 252, 255, ${(hitGlow * 0.92).toFixed(3)})`);
+      coreGrad.addColorStop(0.45, `rgba(${tone.rgb}, ${(hitGlow * 0.56).toFixed(3)})`);
     } else if (style.impactStyle === "kintsugi_bloom") {
-      coreGrad.addColorStop(0, `rgba(255, 240, 186, ${(hitGlow * 0.92).toFixed(3)})`);
-      coreGrad.addColorStop(0.45, `rgba(255, 182, 78, ${(hitGlow * 0.52).toFixed(3)})`);
+      coreGrad.addColorStop(0, `rgba(255, 240, 186, ${(hitGlow * 0.96).toFixed(3)})`);
+      coreGrad.addColorStop(0.45, `rgba(255, 182, 78, ${(hitGlow * 0.56).toFixed(3)})`);
     } else if (style.impactStyle === "zen_whisper") {
-      coreGrad.addColorStop(0, `rgba(250, 252, 255, ${(hitGlow * 0.68).toFixed(3)})`);
-      coreGrad.addColorStop(0.45, `rgba(${tone.rgb}, ${(hitGlow * 0.34).toFixed(3)})`);
+      coreGrad.addColorStop(0, `rgba(250, 252, 255, ${(hitGlow * 0.72).toFixed(3)})`);
+      coreGrad.addColorStop(0.45, `rgba(${tone.rgb}, ${(hitGlow * 0.38).toFixed(3)})`);
     } else {
-      coreGrad.addColorStop(0, `rgba(255, 246, 210, ${(hitGlow * 0.88).toFixed(3)})`);
-      coreGrad.addColorStop(0.45, `rgba(255, 214, 136, ${(hitGlow * 0.44).toFixed(3)})`);
+      coreGrad.addColorStop(0, `rgba(255, 248, 220, ${(hitGlow * 0.94).toFixed(3)})`);
+      coreGrad.addColorStop(0.45, `rgba(255, 218, 148, ${(hitGlow * 0.5).toFixed(3)})`);
     }
     coreGrad.addColorStop(1, `rgba(${tone.rgb}, 0)`);
     ctx.globalAlpha = 1;
@@ -298,90 +365,117 @@ export function drawOrganicInstrumentBar(
     ctx.fillRect(-halfLen - 2, -halfThick * 2.5, (halfLen + 2) * 2, halfThick * 5);
     ctx.restore();
   }
+
+  // Lightbox luminous center diffuser band inside neon_plinth
+  if (barShape === "neon_plinth" && !bar.silent) {
+    ctx.fillStyle = hitGlow > 0.04 ? "#FFF8EA" : `rgba(${tone.rgb}, 0.85)`;
+    ctx.fillRect(-halfLen + 6, yOff - 1.3, (halfLen - 6) * 2, 2.8);
+  }
   ctx.restore();
 
   // Outer refined smooth rim
   ctx.save();
   if (hitGlow > 0.04 && !bar.silent) {
-    ctx.shadowColor = style.impactStyle === "water_caustic" ? tone.css : "#FFE3A3";
-    ctx.shadowBlur = 13 * hitGlow;
+    ctx.shadowColor = style.impactStyle === "water_caustic" ? tone.css : tone.topCss;
+    ctx.shadowBlur = 18 * hitGlow;
   }
   ctx.strokeStyle = isSelected
     ? "#F0D29C"
     : hitGlow > 0.06
       ? style.impactStyle === "water_caustic"
         ? tone.topCss
-        : "#FFE6B0"
+        : "#FFE8B8"
       : barStyle === "artisan_marimba"
         ? "rgba(255, 232, 198, 0.28)"
         : "rgba(255, 255, 255, 0.42)";
   ctx.lineWidth = isSelected ? 2.0 : 1.15;
-  traceOrganicBarPath(ctx, halfLen, halfThick, bendY, 0, spec.archRatio);
+  traceOrganicBarPath(ctx, halfLen, halfThick, bendY, 0, spec.archRatio, barShape);
   ctx.stroke();
   ctx.restore();
 
-  // End fittings tailored cleanly to each bar craft style (ZERO protruding spikes)
-  const arch = Math.min(13.0, Math.max(2.6, halfLen * spec.archRatio * 1.12));
-  const collarX = Math.max(10, halfLen - 5.2);
-  const archEndY = -arch * 0.72;
-  const endTilt = Math.atan2(2 * arch, Math.max(14, halfLen)) * 0.62;
+  // Shape-appropriate end hardware (no round nails on shelves/piano keys/lightboxes/prisms!)
+  const collarX = Math.max(10, halfLen - 4.4);
 
-  if (barStyle === "artisan_marimba") {
-    // Concert marimba flush brass acoustic node pins at nodal points (22% from ends)
+  if (barShape === "neon_plinth") {
+    [-halfLen + 3, halfLen - 3].forEach((cx) => {
+      ctx.fillStyle = "#1D2233";
+      ctx.strokeStyle = "rgba(255,255,255,0.18)";
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.roundRect(cx - 3.2, yOff - slimHt - 1.1, 6.4, (slimHt + 1.1) * 2, 1.4);
+      ctx.fill();
+      ctx.stroke();
+    });
+  } else if (barShape === "crystal_prism") {
+    [-halfLen + 4, halfLen - 4].forEach((cx) => {
+      ctx.fillStyle = collarCss;
+      ctx.strokeStyle = "rgba(28, 22, 14, 0.5)";
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.roundRect(cx - 2.2, yOff - slimHt - 0.8, 4.4, slimHt * 2.2, 1.2);
+      ctx.fill();
+      ctx.stroke();
+    });
+  } else if (barShape === "wall_shelf" || barShape === "piano_key" || barShape === "resonator_xylo") {
+    if (barShape === "resonator_xylo") {
+      const nodeX = halfLen * 0.56;
+      [-nodeX, nodeX].forEach((nx) => {
+        ctx.fillStyle = collarCss;
+        ctx.beginPath();
+        ctx.arc(nx, yOff - slimHt * 0.2, 2.0, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    }
+  } else if (barStyle === "artisan_marimba") {
     const nodeX = halfLen * 0.56;
-    const nodeY = arch * 0.08 + bendY * 0.25;
     [-nodeX, nodeX].forEach((nx) => {
       ctx.fillStyle = collarCss;
       ctx.strokeStyle = "rgba(42, 24, 10, 0.55)";
-      ctx.lineWidth = 0.85;
+      ctx.lineWidth = 0.8;
       ctx.beginPath();
-      ctx.arc(nx, nodeY, 3.0, 0, Math.PI * 2);
+      ctx.arc(nx, yOff, 2.3, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     });
   } else if (!spec.hasEndFerrule) {
-    // Frosted Opal Silk: small smooth pearl tip beads + optional blown-glass dewdrop
     [-collarX, collarX].forEach((px) => {
       ctx.fillStyle = "#F4F6FC";
       ctx.strokeStyle = "rgba(180, 196, 224, 0.65)";
-      ctx.lineWidth = 0.8;
+      ctx.lineWidth = 0.75;
       ctx.beginPath();
-      ctx.arc(px, archEndY, 3.4, 0, Math.PI * 2);
+      ctx.arc(px, yOff, 2.6, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
       if (spec.hasDewdropCharm && !bar.silent) {
-        drawSmoothDewdrop2D(ctx, px, archEndY + halfThick * 1.15 + 3.2, collarCss, tone.topCss);
+        drawSmoothDewdrop2D(ctx, px, yOff + slimHt + 2.4, collarCss, tone.topCss);
       }
     });
   } else {
-    // Turned rounded ferrule collar + flush smooth cabochon dome + smooth dewdrop (only if spec allows)
     [-collarX, collarX].forEach((px, idx) => {
       const dir = idx === 0 ? -1 : 1;
       ctx.save();
-      ctx.translate(px, archEndY);
-      ctx.rotate(dir * -endTilt);
-      const ferH = halfThick * 1.12 + 0.8;
+      ctx.translate(px, yOff);
+      const ferH = slimHt + 0.65;
       ctx.fillStyle = collarCss;
       ctx.strokeStyle = "rgba(38, 26, 12, 0.5)";
-      ctx.lineWidth = 0.9;
+      ctx.lineWidth = 0.8;
       ctx.beginPath();
-      ctx.roundRect(-3.4, -ferH, 6.8, ferH * 2, 3.2);
+      ctx.roundRect(-2.6, -ferH, 5.2, ferH * 2, 2.4);
       ctx.fill();
       ctx.stroke();
 
-      // Smooth flush cabochon jewel (rounded dome, no diamond spike)
       ctx.fillStyle = bar.locked ? TOKENS.paper : tone.topCss;
       ctx.strokeStyle = "rgba(255,255,255,0.6)";
-      ctx.lineWidth = 0.75;
+      ctx.lineWidth = 0.7;
       ctx.beginPath();
-      ctx.arc(dir * 3.4, 0, 2.7, 0, Math.PI * 2);
+      ctx.arc(dir * 2.6, 0, 2.0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       ctx.restore();
 
       if (spec.hasDewdropCharm && !bar.silent) {
-        drawSmoothDewdrop2D(ctx, px, archEndY + halfThick * 1.15 + 3.2, collarCss, tone.topCss);
+        drawSmoothDewdrop2D(ctx, px, yOff + slimHt + 2.4, collarCss, tone.topCss);
       }
     });
   }
@@ -447,31 +541,28 @@ function drawSmoothDewdrop2D(
   ringCss: string,
   glassCss: string
 ): void {
-  // Fine jump-ring
   ctx.strokeStyle = ringCss;
-  ctx.lineWidth = 1.15;
+  ctx.lineWidth = 1.0;
   ctx.beginPath();
-  ctx.arc(x, topY, 2.0, 0, Math.PI * 2);
+  ctx.arc(x, topY, 1.5, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Smooth blown-glass teardrop silhouette (no sharp diamond corners)
-  const dropTop = topY + 1.8;
-  const dropBot = dropTop + 12.6;
+  const dropTop = topY + 1.4;
+  const dropBot = dropTop + 9.2;
   ctx.fillStyle = glassCss;
   ctx.strokeStyle = "rgba(255, 255, 255, 0.52)";
-  ctx.lineWidth = 0.75;
+  ctx.lineWidth = 0.65;
   ctx.beginPath();
   ctx.moveTo(x, dropTop);
-  ctx.bezierCurveTo(x + 4.0, dropTop + 4.8, x + 4.2, dropBot - 0.8, x, dropBot);
-  ctx.bezierCurveTo(x - 4.2, dropBot - 0.8, x - 4.0, dropTop + 4.8, x, dropTop);
+  ctx.bezierCurveTo(x + 2.9, dropTop + 3.5, x + 3.1, dropBot - 0.6, x, dropBot);
+  ctx.bezierCurveTo(x - 3.1, dropBot - 0.6, x - 2.9, dropTop + 3.5, x, dropTop);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
 
-  // Soft curved specular glint
   ctx.fillStyle = "rgba(255, 255, 255, 0.45)";
   ctx.beginPath();
-  ctx.ellipse(x - 1.1, dropTop + 7.2, 1.0, 2.2, -0.22, 0, Math.PI * 2);
+  ctx.ellipse(x - 0.8, dropTop + 5.2, 0.75, 1.6, -0.22, 0, Math.PI * 2);
   ctx.fill();
 }
 

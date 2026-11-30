@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { LEVELS } from "../data/levels.ts";
 import { SANDBOX_PRESETS } from "../data/presets.ts";
 import type { ScaleId, WorldState } from "../engine/types.ts";
@@ -86,6 +86,7 @@ export const TopBar: React.FC<TopBarProps> = ({
     () => rhythmEngine.transport.getStatus() === "playing"
   );
   const songPlaying = Boolean(activeSongId && isPlaying);
+  const headerRef = useRef<HTMLElement | null>(null);
   const currentLevel = LEVELS[levelIndex] ?? LEVELS[0];
 
   useEffect(() => {
@@ -96,6 +97,24 @@ export const TopBar: React.FC<TopBarProps> = ({
     });
     return () => {
       u1();
+    };
+  }, []);
+
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el) return;
+    const syncHeight = () => {
+      const rect = el.getBoundingClientRect();
+      const bottomPx = Math.max(48, Math.ceil(rect.bottom));
+      document.documentElement.style.setProperty("--topbar-height", `${bottomPx}px`);
+    };
+    syncHeight();
+    const ro = new ResizeObserver(syncHeight);
+    ro.observe(el);
+    window.addEventListener("resize", syncHeight);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", syncHeight);
     };
   }, []);
 
@@ -111,42 +130,16 @@ export const TopBar: React.FC<TopBarProps> = ({
   });
 
   return (
-    <header
-      style={{
-        position: "fixed",
-        top: 10,
-        left: 12,
-        right: 12,
-        zIndex: 20,
-        display: "flex",
-        flexWrap: "wrap",
-        alignItems: "center",
-        justifyContent: "space-between",
-        gap: 8,
-        pointerEvents: "none",
-      }}
-    >
+    <header ref={headerRef} className="topbar-shell">
       {/* Left: Brand & Mode hierarchy */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 8,
-          pointerEvents: "auto",
-          flexWrap: "wrap",
-        }}
-      >
+      <div className="topbar-group">
         <div
+          className="hud-surface"
           style={{
             display: "flex",
             alignItems: "center",
             gap: 8,
-            backgroundColor: "var(--tray)",
-            backdropFilter: "blur(14px)",
-            border: "1px solid var(--border-strong)",
-            borderRadius: 11,
             padding: "5px 11px",
-            boxShadow: "0 6px 18px rgba(10, 12, 22, 0.32)",
           }}
         >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
@@ -159,15 +152,11 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
 
         <div
+          className="hud-surface"
           style={{
             display: "flex",
-            backgroundColor: "rgba(25, 30, 48, 0.78)",
-            backdropFilter: "blur(14px)",
-            border: "1px solid var(--border-strong)",
-            borderRadius: 11,
             padding: 3,
             gap: 2,
-            boxShadow: "0 6px 18px rgba(10, 12, 22, 0.32)",
           }}
         >
           <button
@@ -386,27 +375,14 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       {/* Right: Scale + BPM Hardware Readout Well, Language, Sound Toggle, Audio Bench */}
-      <div
-        style={{
-          position: "relative",
-          display: "flex",
-          alignItems: "center",
-          gap: 7,
-          pointerEvents: "auto",
-          flexWrap: "wrap",
-        }}
-      >
+      <div className="topbar-group" style={{ position: "relative" }}>
         <div
+          className="hud-surface"
           style={{
             display: "flex",
             alignItems: "center",
             gap: 6,
-            backgroundColor: "var(--tray)",
-            backdropFilter: "blur(14px)",
-            border: "1px solid var(--border-strong)",
-            borderRadius: 11,
             padding: "3px 8px",
-            boxShadow: "0 6px 18px rgba(10, 12, 22, 0.32)",
           }}
         >
           <select

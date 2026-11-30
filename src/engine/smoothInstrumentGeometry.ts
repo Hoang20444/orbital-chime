@@ -1,37 +1,35 @@
 import * as THREE from "three";
-import { BAR_STYLE_SPECS, type BarStyleId } from "../theme/instrumentStyles.ts";
+import type { BarStyleId } from "../theme/instrumentStyles.ts";
 
 /**
- * Computes graceful vertical arch amplitude tailored to each smooth bar style.
+ * All music bars are strictly straight (zero vertical curvature/arch) across
+ * every craft style, guaranteeing exact visual-to-physics alignment along the
+ * linear striking surface and a crisp, refined silhouette.
  */
-export function computeSmoothBarArchAmp(halfLen: number, style: BarStyleId): number {
-  const ratio = BAR_STYLE_SPECS[style]?.archRatio ?? 0.1;
-  return Math.min(13.5, Math.max(3.2, halfLen * ratio));
+export function computeSmoothBarArchAmp(_halfLen: number, _style: BarStyleId): number {
+  return 0;
 }
 
-export function computeSmoothBarArchY(u: number, halfLen: number, style: BarStyleId): number {
-  const amp = computeSmoothBarArchAmp(halfLen, style);
-  return amp * (u * u - 0.3);
+export function computeSmoothBarArchY(_u: number, _halfLen: number, _style: BarStyleId): number {
+  return 0;
 }
 
-export function computeSmoothBarArchSlope(u: number, halfLen: number, style: BarStyleId): number {
-  const amp = computeSmoothBarArchAmp(halfLen, style);
-  return Math.atan2(2 * amp * u, Math.max(14, halfLen));
+export function computeSmoothBarArchSlope(_u: number, _halfLen: number, _style: BarStyleId): number {
+  return 0;
 }
 
 /**
- * Signed power helper for silky superellipse cross-sections (zero sharp boxy corners).
+ * Signed power helper for sleek superellipse / precision-chamfered cross-sections.
  */
 function spow(v: number, exp: number): number {
   return Math.sign(v) * Math.pow(Math.abs(v), exp);
 }
 
 /**
- * Builds a silky-smooth, seamlessly rounded procedural 3D music bar mesh
- * tailored to each BarStyleId — using 32 longitudinal stations x 24 smooth
- * circumferential superellipse/teardrop points, smooth interpolated normals,
- * clean UVs for PBR texture mapping, and smoothly dome-capped rounded tips
- * (zero blocky boxes, zero sharp jagged facets or protruding edges).
+ * Builds a strictly straight, sleek, slender, smoothly beveled 3D music bar mesh
+ * tailored to each BarStyleId — zero arch/curvature, refined slim cross-section,
+ * clean continuous chamfer highlights along the arrises, smooth UVs for PBR maps,
+ * and subtly rounded end shoulders (zero boxy sharp edges or bloated profiles).
  */
 export function buildSmoothBarGeometry(
   halfLen: number,
@@ -40,25 +38,27 @@ export function buildSmoothBarGeometry(
   style: BarStyleId
 ): THREE.BufferGeometry {
   const hl = Math.max(14, halfLen);
-  const ht = Math.max(4.6, halfThick * 1.15);
-  const hz = Math.max(7.6, depth * 0.56);
+  // Sleek, slender proportions across all styles
+  const ht = Math.max(3.1, halfThick * 0.72);
+  const hz = Math.max(5.2, depth * 0.41);
 
-  const lengthSegs = 32;
+  const lengthSegs = 28;
   const radialSegs = 24;
 
-  // Cross-section superellipse exponent: 1.0 = pure organic ellipse/pill,
-  // 0.72 = soft rounded pillowed rectangle (concert marimba / porcelain),
-  // 0.85 = sleek aerodynamic foil (brushed brass)
+  // Precision-chamfered superellipse exponent: catches crisp continuous bevel highlights
+  // without looking like a sharp box or a puffy sausage
   const superExp =
     style === "artisan_marimba"
-      ? 0.68
-      : style === "celadon_porcelain"
-        ? 0.84
-        : style === "sculpted_brass"
-          ? 0.9
+      ? 0.56
+      : style === "sculpted_brass"
+        ? 0.62
+        : style === "celadon_porcelain"
+          ? 0.72
           : style === "kintsugi_stone"
-            ? 0.94
-            : 0.96; // murano_crystal & aurora_ribbon: silky organic oval
+            ? 0.76
+            : style === "aurora_ribbon"
+              ? 0.84
+              : 0.66; // murano_crystal: sleek precision-beveled crystal bar
 
   const positions: number[] = [];
   const uvs: number[] = [];
@@ -66,55 +66,46 @@ export function buildSmoothBarGeometry(
 
   const ringStride = radialSegs + 1;
 
-  // Build smooth loft stations from u = -1 to +1, with soft domed rounding right at the tips
   for (let i = 0; i <= lengthSegs; i++) {
     const t = i / lengthSegs;
-    // Slight cosine clustering near both ends makes rounded end shoulders extra smooth
+    // Cosine-weighted station density near both tips for silky micro-beveled ends
     const uLinear = t * 2 - 1;
-    const u = Math.sign(uLinear) * (0.72 * Math.abs(uLinear) + 0.28 * Math.pow(Math.abs(uLinear), 0.75));
+    const u =
+      Math.sign(uLinear) *
+      (0.76 * Math.abs(uLinear) + 0.24 * Math.pow(Math.abs(uLinear), 0.78));
     const absU = Math.abs(u);
-
     const x = u * hl;
-    const cy = computeSmoothBarArchY(u, hl, style);
-    const slope = computeSmoothBarArchSlope(u, hl, style);
-    const nx = -Math.sin(slope);
-    const ny = Math.cos(slope);
 
-    // Smooth tip rounding envelope (hemispherical taper in the last 8% so ends never look abruptly cut)
-    const tipZone = Math.max(0, (absU - 0.9) / 0.1);
-    const tipRound = tipZone > 0 ? Math.sqrt(Math.max(0.06, 1 - tipZone * tipZone * 0.94)) : 1.0;
+    // Subtle machined bevel rounding in the outer 7% of the bar length (keeps bar completely straight!)
+    const tipZone = Math.max(0, (absU - 0.93) / 0.07);
+    const tipRound =
+      tipZone > 0 ? Math.sqrt(Math.max(0.14, 1 - tipZone * tipZone * 0.86)) : 1.0;
 
-    // Style-specific organic silhouette contour along the bar length
+    // Subtle slender style refinements along a 100% straight horizontal spine
     let yScale = 1.0;
     let zScale = 1.0;
-    let bottomScoop = 0;
 
     if (style === "artisan_marimba") {
-      // Classic concert marimba: flat-crowned striking deck, smoothly carved underside acoustic arch
-      yScale = 1.05 - 0.18 * (1 - u * u);
-      zScale = 1.08 + 0.08 * (1 - u * u);
-      bottomScoop = 0.28 * (1 - u * u) * ht;
-    } else if (style === "murano_crystal") {
-      // Graceful hand-blown swell in the waist tapering delicately into turned gold ferrules
-      yScale = 1.12 - 0.22 * u * u;
-      zScale = 1.06 - 0.18 * u * u;
-    } else if (style === "celadon_porcelain") {
-      // Soft pillowed ceramic boat silhouette
-      yScale = 1.16 - 0.2 * u * u;
-      zScale = 1.12 - 0.16 * u * u;
+      yScale = 1.04;
+      zScale = 1.06;
     } else if (style === "sculpted_brass") {
-      // Sleek tapered aerodynamic resonator blade
-      yScale = 0.86 + 0.12 * (1 - u * u);
-      zScale = 1.18 - 0.14 * u * u;
+      // Ultra-sleek resonant metal blade
+      yScale = 0.82;
+      zScale = 1.04;
+    } else if (style === "aurora_ribbon") {
+      // Delicate slender frosted quartz ribbon
+      yScale = 0.84;
+      zScale = 0.96;
+    } else if (style === "celadon_porcelain") {
+      yScale = 0.98;
+      zScale = 1.02;
     } else if (style === "kintsugi_stone") {
-      // Natural water-worn river pebble gentle organic swell
-      const organicWave = 1 + 0.045 * Math.sin(u * Math.PI * 3.0);
-      yScale = (1.14 - 0.18 * u * u) * organicWave;
-      zScale = (1.1 - 0.12 * u * u) * organicWave;
+      yScale = 1.02;
+      zScale = 1.0;
     } else {
-      // aurora_ribbon: silky, slender pillowed crescent ribbon
-      yScale = 0.88 - 0.14 * u * u;
-      zScale = 1.04 - 0.12 * u * u;
+      // murano_crystal: crisp slender crystal percussion bar
+      yScale = 0.94;
+      zScale = 0.98;
     }
 
     const ry = ht * yScale * tipRound;
@@ -129,17 +120,12 @@ export function buildSmoothBarGeometry(
       let py = spow(sinT, superExp) * ry;
       const pz = spow(cosT, superExp) * rz;
 
-      // Smooth underside resonance carving for Artisan Marimba
-      if (bottomScoop > 0 && sinT < 0) {
-        py += bottomScoop * Math.abs(sinT);
-      }
-
-      // Gently flatter top striking crown on marimba/brass so the bouncing ball lands naturally
+      // Keep top striking surface cleanly flat & aligned with the straight physics segment
       if (sinT > 0 && (style === "artisan_marimba" || style === "sculpted_brass")) {
         py *= 0.94;
       }
 
-      positions.push(x + nx * py, cy + ny * py, pz);
+      positions.push(x, py, pz);
       uvs.push(t * Math.max(1.2, hl / 52), vFrac);
     }
   }
@@ -154,13 +140,13 @@ export function buildSmoothBarGeometry(
     }
   }
 
-  // Smooth end poles sealing the rounded tips cleanly
+  // Smooth flat-domed end caps sealing both ends cleanly
   const leftPoleIdx = positions.length / 3;
-  positions.push(-hl - 1.2, computeSmoothBarArchY(-1, hl, style), 0);
+  positions.push(-hl - 0.65, 0, 0);
   uvs.push(0, 0.5);
 
   const rightPoleIdx = positions.length / 3;
-  positions.push(hl + 1.2, computeSmoothBarArchY(1, hl, style), 0);
+  positions.push(hl + 0.65, 0, 0);
   uvs.push(1, 0.5);
 
   const lastRingStart = lengthSegs * ringStride;
@@ -178,85 +164,76 @@ export function buildSmoothBarGeometry(
 }
 
 /**
- * Curved inner luminous acoustic filament following the exact bar arch.
+ * Strictly straight slender inner luminous acoustic filament centered inside the bar.
  */
 export function buildSmoothCurvedCoreGeometry(
   halfLen: number,
-  style: BarStyleId
+  _style: BarStyleId
 ): THREE.BufferGeometry {
-  const hl = Math.max(10, halfLen * 0.8);
-  const pts: THREE.Vector3[] = [];
-  const steps = 14;
-  for (let i = 0; i <= steps; i++) {
-    const u = (i / steps) * 2 - 1;
-    pts.push(new THREE.Vector3(u * hl, computeSmoothBarArchY(u * 0.8, halfLen, style), 0));
-  }
-  const curve = new THREE.CatmullRomCurve3(pts);
-  return new THREE.TubeGeometry(curve, 24, 2.0, 12, false);
+  const len = Math.max(16, halfLen * 1.68);
+  const geo = new THREE.CylinderGeometry(1.15, 1.15, len, 12, 1, false);
+  geo.rotateZ(Math.PI * 0.5);
+  return geo;
 }
 
 /**
- * Smooth lathe-turned ferrule collar (unit height along Y, unit radius) with
- * softly crowned chamfered shoulders — hugs the bar taper seamlessly without
- * hard boxy cylinder edges.
+ * Compact, sleek lathe-turned ferrule collar (unit height along Y, unit radius)
+ * tailored to hug slender straight music bars without bulky protrusion.
  */
 export function buildTurnedFerruleGeometry(): THREE.LatheGeometry {
   const pts: THREE.Vector2[] = [
-    new THREE.Vector2(0.84, -0.52),
-    new THREE.Vector2(0.96, -0.44),
-    new THREE.Vector2(1.04, -0.26),
-    new THREE.Vector2(1.06, 0.0),
-    new THREE.Vector2(1.04, 0.26),
-    new THREE.Vector2(0.96, 0.44),
-    new THREE.Vector2(0.84, 0.52),
+    new THREE.Vector2(0.86, -0.5),
+    new THREE.Vector2(0.96, -0.42),
+    new THREE.Vector2(1.03, -0.22),
+    new THREE.Vector2(1.04, 0.0),
+    new THREE.Vector2(1.03, 0.22),
+    new THREE.Vector2(0.96, 0.42),
+    new THREE.Vector2(0.86, 0.5),
   ];
-  const geo = new THREE.LatheGeometry(pts, 32);
+  const geo = new THREE.LatheGeometry(pts, 28);
   geo.computeVertexNormals();
   return geo;
 }
 
 /**
- * Smooth lathe-turned cabochon end-cap jewel sitting flush inside the ferrule
- * (replaces sharp protruding octahedrons).
+ * Compact flush cabochon end-cap jewel sitting seamlessly at the tip of slender bars.
  */
 export function buildSmoothCabochonGeometry(): THREE.LatheGeometry {
   const pts: THREE.Vector2[] = [];
-  const steps = 12;
+  const steps = 10;
   for (let i = 0; i <= steps; i++) {
     const a = (i / steps) * Math.PI;
-    const r = Math.sin(a) * 3.4;
-    const y = -Math.cos(a) * 2.5;
+    const r = Math.sin(a) * 2.4;
+    const y = -Math.cos(a) * 1.7;
     pts.push(new THREE.Vector2(Math.max(0.02, r), y));
   }
-  const geo = new THREE.LatheGeometry(pts, 28);
+  const geo = new THREE.LatheGeometry(pts, 24);
   geo.computeVertexNormals();
   return geo;
 }
 
 /**
- * Smooth hand-blown glass dewdrop / teardrop charm (`LatheGeometry`, 28 radial segs)
- * that hangs gracefully beneath Murano Glass & Frosted Opal chimes.
+ * Petite hand-blown glass dewdrop charm proportioned cleanly for slender straight bars.
  */
 export function buildSmoothDewdropGeometry(): THREE.LatheGeometry {
   const pts: THREE.Vector2[] = [
-    new THREE.Vector2(0.02, 7.2),
-    new THREE.Vector2(0.95, 5.4),
-    new THREE.Vector2(2.05, 2.6),
-    new THREE.Vector2(3.35, -0.8),
-    new THREE.Vector2(3.85, -3.4),
-    new THREE.Vector2(3.45, -5.6),
-    new THREE.Vector2(2.25, -7.2),
-    new THREE.Vector2(0.95, -8.1),
-    new THREE.Vector2(0.02, -8.4),
+    new THREE.Vector2(0.02, 5.4),
+    new THREE.Vector2(0.72, 4.0),
+    new THREE.Vector2(1.55, 1.8),
+    new THREE.Vector2(2.45, -0.7),
+    new THREE.Vector2(2.8, -2.6),
+    new THREE.Vector2(2.48, -4.2),
+    new THREE.Vector2(1.6, -5.4),
+    new THREE.Vector2(0.68, -6.1),
+    new THREE.Vector2(0.02, -6.3),
   ];
-  const geo = new THREE.LatheGeometry(pts, 28);
+  const geo = new THREE.LatheGeometry(pts, 24);
   geo.computeVertexNormals();
   return geo;
 }
 
 /**
- * Smooth sculpted acoustic bumper cushion dome (`LatheGeometry`, unit radius)
- * replacing sharp cylinder/sphere intersections.
+ * Smooth sculpted acoustic bumper cushion dome (`LatheGeometry`, unit radius).
  */
 export function buildSmoothBumperDomeGeometry(radius: number): THREE.LatheGeometry {
   const pts: THREE.Vector2[] = [
@@ -292,8 +269,7 @@ export function buildSmoothBumperHousingGeometry(radius: number): THREE.LatheGeo
 }
 
 /**
- * Smooth organic biconvex optical lens / pebble prism for splitters
- * (replaces raw blocky low-poly octahedron).
+ * Smooth organic biconvex optical lens / pebble prism for splitters.
  */
 export function buildSmoothPrismLensGeometry(radius: number): THREE.LatheGeometry {
   const r = Math.max(6, radius);
@@ -302,7 +278,6 @@ export function buildSmoothPrismLensGeometry(radius: number): THREE.LatheGeometr
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
     const ang = (t - 0.5) * Math.PI;
-    // Softly pinched biconvex drop lens profile
     const rad = Math.pow(Math.max(0.001, Math.cos(ang)), 0.72) * r * 1.08;
     const y = Math.sin(ang) * r * 0.78;
     pts.push(new THREE.Vector2(Math.max(0.03, rad), y));

@@ -9,13 +9,16 @@ import {
 } from "../engine/materialsRenderer.ts";
 import {
   BALL_STYLE_OPTIONS,
+  BAR_SHAPE_OPTIONS,
   BAR_STYLE_OPTIONS,
   HARDWARE_STYLE_OPTIONS,
   IMPACT_STYLE_OPTIONS,
   STYLE_COLLECTIONS,
   TRAIL_STYLE_OPTIONS,
   findMatchingCollectionId,
+  getStyledBarTone,
   instrumentStyleManager,
+  type BarShapeId,
   type InstrumentStyleSelection,
   type StyleOptionMeta,
 } from "../theme/instrumentStyles.ts";
@@ -27,10 +30,18 @@ interface InstrumentStyleModalProps {
   locale: Locale;
 }
 
-type StudioTabId = "collections" | "bars" | "balls" | "trails" | "impacts" | "hardware";
+type StudioTabId =
+  | "collections"
+  | "barShapes"
+  | "bars"
+  | "balls"
+  | "trails"
+  | "impacts"
+  | "hardware";
 
 const TAB_ORDER: StudioTabId[] = [
   "collections",
+  "barShapes",
   "bars",
   "balls",
   "trails",
@@ -40,6 +51,7 @@ const TAB_ORDER: StudioTabId[] = [
 
 function selectionsEqual(a: InstrumentStyleSelection, b: InstrumentStyleSelection): boolean {
   return (
+    a.barShape === b.barShape &&
     a.barStyle === b.barStyle &&
     a.ballStyle === b.ballStyle &&
     a.trailStyle === b.trailStyle &&
@@ -47,6 +59,67 @@ function selectionsEqual(a: InstrumentStyleSelection, b: InstrumentStyleSelectio
     a.hardwareStyle === b.hardwareStyle
   );
 }
+
+const ShapeSilhouetteGlyph: React.FC<{ shape: BarShapeId; accent: string }> = ({
+  shape,
+  accent,
+}) => (
+  <svg
+    width="52"
+    height="22"
+    viewBox="0 0 52 22"
+    fill="none"
+    aria-hidden="true"
+    style={{ flexShrink: 0 }}
+  >
+    {shape === "wall_shelf" && (
+      <>
+        <rect x="4" y="4" width="44" height="5.5" rx="1.2" fill={accent} fillOpacity="0.88" />
+        <rect x="8" y="9.5" width="36" height="1.5" rx="0.6" fill="#FFFFFF" fillOpacity="0.7" />
+        <path d="M11 10H15L13.5 18H11V10Z" fill="#DFB972" />
+        <path d="M37 10H41V18H38.5L37 10Z" fill="#DFB972" />
+      </>
+    )}
+    {shape === "piano_key" && (
+      <>
+        <rect x="7" y="10" width="38" height="6" rx="1.2" fill="#23293E" stroke="#5A6484" strokeWidth="0.8" />
+        <rect x="4" y="4" width="44" height="7" rx="1.4" fill={accent} fillOpacity="0.92" />
+        <rect x="6" y="10.2" width="40" height="1.4" rx="0.6" fill="#FFFFFF" fillOpacity="0.65" />
+      </>
+    )}
+    {shape === "neon_plinth" && (
+      <>
+        <rect x="4" y="5" width="44" height="11" rx="2" fill="#1C2236" stroke="#4D587A" strokeWidth="1" />
+        <rect x="10" y="8" width="32" height="5" rx="1.2" fill={accent} />
+        <rect x="12" y="9.6" width="28" height="1.8" rx="0.8" fill="#FFFFFF" fillOpacity="0.82" />
+      </>
+    )}
+    {shape === "resonator_xylo" && (
+      <>
+        <rect x="4" y="3.5" width="44" height="5" rx="1.4" fill={accent} fillOpacity="0.9" />
+        <rect x="11" y="9.5" width="3.5" height="10.5" rx="1" fill="#DFB972" />
+        <rect x="18" y="9.5" width="3.5" height="9.2" rx="1" fill="#DFB972" />
+        <rect x="25" y="9.5" width="3.5" height="8" rx="1" fill="#DFB972" />
+        <rect x="32" y="9.5" width="3.5" height="6.8" rx="1" fill="#DFB972" />
+        <rect x="39" y="9.5" width="3.5" height="5.8" rx="1" fill="#DFB972" />
+      </>
+    )}
+    {shape === "crystal_prism" && (
+      <>
+        <path d="M7 5H45L45 9.5L40 15H12L7 9.5V5Z" fill={accent} fillOpacity="0.86" />
+        <rect x="4" y="4.5" width="3.5" height="10.5" rx="1" fill="#DFB972" />
+        <rect x="44.5" y="4.5" width="3.5" height="10.5" rx="1" fill="#DFB972" />
+      </>
+    )}
+    {shape === "slender_bar" && (
+      <>
+        <rect x="6" y="7.5" width="40" height="5" rx="2.5" fill={accent} fillOpacity="0.9" />
+        <circle cx="8" cy="10" r="2.6" fill="#DFB972" />
+        <circle cx="44" cy="10" r="2.6" fill="#DFB972" />
+      </>
+    )}
+  </svg>
+);
 
 export const InstrumentStyleModal: React.FC<InstrumentStyleModalProps> = ({
   open,
@@ -137,11 +210,29 @@ export const InstrumentStyleModal: React.FC<InstrumentStyleModalProps> = ({
 
       // Impact happens at u = 0.5 on center bar
       const impactAge = u >= 0.5 ? (u - 0.5) * 2.1 : 99;
-      const hitGlow = impactAge < 0.72 ? Math.max(0, 1 - impactAge / 0.72) : 0;
+      const hitGlow = impactAge < 0.78 ? Math.max(0, 1 - impactAge / 0.78) : 0;
       const flexAmt =
         impactAge < 0.55
-          ? Math.sin(impactAge * 26) * Math.exp(-impactAge * 6.5) * 4.5
+          ? Math.sin(impactAge * 24) * Math.exp(-impactAge * 5.8) * 6.5
           : 0;
+
+      // Dynamic background wall light spill illuminating the studio backdrop on hit
+      if (hitGlow > 0.02) {
+        const heroTone = getStyledBarTone("prev_bar_1", "marimba", activeSelection.barStyle);
+        const bgSpill = ctx.createRadialGradient(
+          w * 0.5,
+          92,
+          6,
+          w * 0.5,
+          92,
+          w * 0.44
+        );
+        bgSpill.addColorStop(0, `rgba(${heroTone.rgb}, ${(hitGlow * 0.28).toFixed(3)})`);
+        bgSpill.addColorStop(0.48, `rgba(${heroTone.rgb}, ${(hitGlow * 0.12).toFixed(3)})`);
+        bgSpill.addColorStop(1, `rgba(${heroTone.rgb}, 0)`);
+        ctx.fillStyle = bgSpill;
+        ctx.fillRect(0, 0, w, h);
+      }
 
       // Companion stage hardware on left & right (bumper + optical prism)
       drawOrganicBumper(
@@ -445,13 +536,13 @@ export const InstrumentStyleModal: React.FC<InstrumentStyleModalProps> = ({
   );
 
   const activeSummaryLabel = useMemo(() => {
+    const shapeMeta = BAR_SHAPE_OPTIONS.find((o) => o.id === activeSelection.barShape);
     const barMeta = BAR_STYLE_OPTIONS.find((o) => o.id === activeSelection.barStyle);
     const ballMeta = BALL_STYLE_OPTIONS.find((o) => o.id === activeSelection.ballStyle);
-    const trailMeta = TRAIL_STYLE_OPTIONS.find((o) => o.id === activeSelection.trailStyle);
+    const shapeName = shapeMeta ? (locale === "vi" ? shapeMeta.nameVi : shapeMeta.nameEn) : "";
     const barName = barMeta ? (locale === "vi" ? barMeta.nameVi : barMeta.nameEn) : "";
     const ballName = ballMeta ? (locale === "vi" ? ballMeta.nameVi : ballMeta.nameEn) : "";
-    const trailName = trailMeta ? (locale === "vi" ? trailMeta.nameVi : trailMeta.nameEn) : "";
-    return `${barName} · ${ballName} · ${trailName}`;
+    return `${shapeName} · ${barName} · ${ballName}`;
   }, [activeSelection, locale]);
 
   return (
@@ -723,6 +814,86 @@ export const InstrumentStyleModal: React.FC<InstrumentStyleModalProps> = ({
                       </span>
                     </div>
                     <div style={{ fontSize: 13.5, fontWeight: 600, color: "#F2EEF6" }}>
+                      {title}
+                    </div>
+                    <div style={{ fontSize: 11, lineHeight: 1.4, color: "#A49EB8" }}>
+                      {desc}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {tab === "barShapes" && (
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                gap: 10,
+              }}
+            >
+              {BAR_SHAPE_OPTIONS.map((opt) => {
+                const isSelected = opt.id === activeSelection.barShape;
+                const isApplied = opt.id === applied.barShape;
+                const title = locale === "vi" ? opt.nameVi : opt.nameEn;
+                const desc = locale === "vi" ? opt.descVi : opt.descEn;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => handlePreviewPatch({ barShape: opt.id })}
+                    style={{
+                      textAlign: "left",
+                      padding: "11px 12px",
+                      borderRadius: 11,
+                      cursor: "pointer",
+                      background: isSelected
+                        ? "rgba(42, 49, 74, 0.94)"
+                        : "rgba(23, 28, 46, 0.72)",
+                      border: isSelected
+                        ? `1.5px solid ${opt.accentHex}`
+                        : "1px solid rgba(181, 176, 189, 0.14)",
+                      boxShadow: isSelected
+                        ? `0 0 0 1px ${opt.accentHex}38, 0 8px 18px rgba(8, 10, 18, 0.44)`
+                        : "none",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 6,
+                      transition: "border-color 0.16s ease, background 0.16s ease",
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 8,
+                      }}
+                    >
+                      <ShapeSilhouetteGlyph shape={opt.id} accent={opt.accentHex} />
+                      <span
+                        style={{
+                          fontSize: 10.5,
+                          fontWeight: 600,
+                          color: isSelected
+                            ? opt.accentHex
+                            : isApplied
+                              ? "#B8C4D8"
+                              : "transparent",
+                        }}
+                      >
+                        {isSelected
+                          ? isApplied
+                            ? `✓ ${t.galleryActiveBadge}`
+                            : `● ${t.galleryPreviewBadge}`
+                          : isApplied
+                            ? `✓ ${t.galleryActiveBadge}`
+                            : "·"}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: "#F2EEF6" }}>
                       {title}
                     </div>
                     <div style={{ fontSize: 11, lineHeight: 1.4, color: "#A49EB8" }}>

@@ -170,26 +170,11 @@ export const DockBar: React.FC<DockBarProps> = ({
   };
 
   return (
-    <div
-      style={{
-        position: "fixed",
-        bottom: 10,
-        left: 12,
-        right: 12,
-        zIndex: 20,
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        gap: 7,
-        pointerEvents: "none",
-      }}
-    >
+    <div className="dock-shell">
       {showTip && (
         <div
+          className="hud-surface"
           style={{
-            backgroundColor: "rgba(25, 30, 48, 0.84)",
-            backdropFilter: "blur(12px)",
-            border: "1px solid var(--border-strong)",
             borderRadius: 999,
             padding: "4px 14px",
             fontSize: 12,
@@ -201,23 +186,7 @@ export const DockBar: React.FC<DockBarProps> = ({
         </div>
       )}
 
-      <div
-        style={{
-          pointerEvents: "auto",
-          display: "flex",
-          flexWrap: "wrap",
-          alignItems: "flex-end",
-          justifyContent: "center",
-          gap: 8,
-          backgroundColor: "var(--tray)",
-          backdropFilter: "blur(16px)",
-          border: "1px solid var(--border-strong)",
-          borderRadius: 14,
-          padding: "6px 9px",
-          boxShadow: "0 12px 32px rgba(10, 12, 22, 0.48)",
-          maxWidth: "100%",
-        }}
-      >
+      <div className="dock-tray">
         {/* Play / Pause */}
         <div className="hw-tip-wrap" style={{ alignSelf: "center" }}>
           <button

@@ -7,6 +7,8 @@ export interface WorldDiorama3D {
   id: BackgroundThemeId;
   group: THREE.Group;
   backdropMaterial: THREE.ShaderMaterial;
+  /** Optional full-screen additive volumetric overlay (e.g., underwater god rays) rendered in sky pass */
+  skyOverlayMaterial?: THREE.ShaderMaterial;
   setOpacity: (alpha: number) => void;
   update: (
     dt: number,
@@ -14,7 +16,8 @@ export interface WorldDiorama3D {
     fx: number,
     fyThree: number,
     audioEnergy: number,
-    reactive?: WorldReactiveState
+    reactive?: WorldReactiveState,
+    camera?: THREE.PerspectiveCamera
   ) => void;
   dispose: () => void;
 }
