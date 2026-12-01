@@ -326,25 +326,26 @@ function buildLeadInDualRail(
   emitter: Emitter;
   rail: TransferRailPiece;
 } | null {
-  const variants: RailVariant[] = cIdx % 2 === 0 ? ["v", "straight"] : ["straight", "v"];
-  const rotScales = [1.0, 1.18, 0.84];
+  const variants: RailVariant[] =
+    cIdx % 3 === 0 ? ["u", "s", "v"] : cIdx % 3 === 1 ? ["s", "u", "v"] : ["v", "u", "s"];
+  const rotScales = [1.0, 1.45, 0.45];
 
   for (const variant of variants) {
     for (const rs of rotScales) {
-      const baseRot = variant === "v" ? 0.64 : 0.82;
+      const baseRot = variant === "v" ? 0.54 : variant === "u" ? 0.34 : 0.22;
       const localRail: TransferRailPiece = {
         id: `song_${songId}_${chain.id}_leadrail`,
         variant,
         x: 0,
         y: 0,
         rotation: (dir0 > 0 ? baseRot : -baseRot) * rs,
-        armLength: 48,
-        openingAngle: variant === "v" ? 112 : 90,
-        curvature: variant === "v" ? 0.62 : 0.5,
-        slopeBias: variant === "v" ? 0.08 : 0,
+        armLength: variant === "v" ? 60 : 56,
+        openingAngle: variant === "v" ? 78 : 90,
+        curvature: variant === "v" ? 0.84 : 0.84,
+        slopeBias: variant === "v" ? 0.14 : 0.18,
         railSpacing: 12.8,
-        bridgeSpacing: 38,
-        boost: variant === "v" ? 0.24 : 0.26,
+        bridgeSpacing: 16,
+        boost: variant === "u" ? 0.44 : variant === "s" ? 0.42 : 0.34,
         flipped: dir0 < 0,
         trackChannel: chain.trackChannel,
       };
@@ -352,14 +353,15 @@ function buildLeadInDualRail(
       const localGeom = buildRailGeometry(localRail);
       const emLocalX =
         localGeom.entryPoint.x +
-        localGeom.entryTangent.x * 12 +
-        localGeom.entryUpNormal.x * (localGeom.supportHeight + 5);
+        localGeom.entryTangent.x * 8 +
+        localGeom.entryUpNormal.x * (localGeom.supportHeight + 4);
       const emLocalY =
         localGeom.entryPoint.y +
-        localGeom.entryTangent.y * 12 +
-        localGeom.entryUpNormal.y * (localGeom.supportHeight + 5);
-      const emVx = round2(localGeom.entryTangent.x * 58);
-      const emVy = round2(localGeom.entryTangent.y * 58);
+        localGeom.entryTangent.y * 8 +
+        localGeom.entryUpNormal.y * (localGeom.supportHeight + 4);
+      const entrySpeed = Math.round(115 / Math.sqrt(Math.max(0.55, fallSpeedScale)));
+      const emVx = round2(localGeom.entryTangent.x * entrySpeed);
+      const emVy = round2(localGeom.entryTangent.y * entrySpeed);
 
       const substepsTotal = SONG_LEAD_IN_TICKS * SUB_STEPS;
       const simBody = {
@@ -393,13 +395,18 @@ function buildLeadInDualRail(
         }
       }
 
+      const endDist = projectPointOntoRail(localGeom, simBody.x, simBody.y).dist;
+      const minEndDist = Math.round(28 + 12 * Math.min(1, fallSpeedScale));
       if (
         !entered ||
         !exited ||
-        exitSub - enterSub < 22 ||
+        wasOnRail ||
+        exitSub - enterSub < 18 ||
         exitSub > substepsTotal - 42 ||
-        simBody.vy <= Math.max(58, 120 * Math.max(0.5, fallSpeedScale)) ||
-        Math.hypot(simBody.vx, simBody.vy) > MAX_SPEED - 40
+        simBody.vy <= Math.max(68, 128 * Math.max(0.55, fallSpeedScale)) ||
+        simBody.y < localGeom.exitPoint.y + 16 ||
+        endDist < minEndDist ||
+        Math.hypot(simBody.vx, simBody.vy) > MAX_SPEED - 38
       ) {
         continue;
       }
@@ -510,53 +517,65 @@ function buildMidRailCandidates(
   effectiveGravity: number,
   barSpacingScale: number
 ): MidRailCandidateSpec[] {
+  // Exclusively deep curved coaster profiles (U-trough, S-wave, deep V-valley) — never flat straight sticks
   const order: RailVariant[] =
     seed % 3 === 0
-      ? ["v", "straight", "s"]
+      ? ["u", "s", "v"]
       : seed % 3 === 1
-        ? ["straight", "v", "s"]
-        : ["v", "s", "straight"];
+        ? ["s", "u", "v"]
+        : ["v", "u", "s"];
 
   const specs: MidRailCandidateSpec[] = [];
+  // Calibrated for 120Hz ticks: 48t = 0.40s, 75t = 0.625s, 112t = 0.93s, 150t = 1.25s
   const baseArm =
-    totalBridgeTicks < 76 ? 37 : totalBridgeTicks <= 125 ? 50 : 62;
+    totalBridgeTicks < 64
+      ? 36
+      : totalBridgeTicks < 94
+        ? 46
+        : totalBridgeTicks < 130
+          ? 58
+          : 72;
   const bridgeSp =
-    totalBridgeTicks < 76 ? 26 : totalBridgeTicks <= 125 ? 34 : 42;
+    totalBridgeTicks < 70 ? 14 : totalBridgeTicks <= 120 ? 16 : 18;
 
-  for (const catchFrac of [0.38, 0.26]) {
-    const catchTicks = Math.max(12, Math.min(72, Math.round(totalBridgeTicks * catchFrac)));
+  for (const catchFrac of [0.22, 0.32, 0.16]) {
+    const catchTicks = Math.max(10, Math.min(72, Math.round(totalBridgeTicks * catchFrac)));
     const catchSec = catchTicks * FIXED_DT;
     const catchDrop = 0.5 * effectiveGravity * catchSec * catchSec;
     const catchDx = Math.min(
-      165,
-      Math.max(34, Math.round(catchTicks * 1.75 * (0.75 + 0.25 * barSpacingScale)))
+      170,
+      Math.max(26, Math.round(catchTicks * 1.85 * (0.75 + 0.25 * barSpacingScale)))
     );
-    const catchDy = Math.max(14, Math.min(135, Math.round(catchDrop * 0.76)));
+    // Keep catchDy strictly below ballistic drop so Bar i bounces smoothly upward into the curved rail
+    const catchDy = Math.max(10, Math.min(135, Math.round(catchDrop * 0.68)));
 
     for (const v of order) {
+      // Pair a graceful horizontal coaster swoop with a steeper plunge-and-redirect arc
+      const baseRot = v === "v" ? 0.56 : v === "u" ? 0.2 : 0.12;
+      const altRot = v === "v" ? 0.72 : v === "u" ? 0.4 : 0.32;
       specs.push(
         {
           variant: v,
-          armLength: v === "v" ? baseArm + 2 : baseArm,
-          rotMag: v === "v" ? 0.68 : 0.48,
-          openingAngle: 114,
-          curvature: 0.64,
-          slopeBias: v === "v" ? 0.12 : 0.05,
+          armLength: v === "v" ? baseArm + 4 : baseArm,
+          rotMag: baseRot,
+          openingAngle: 80,
+          curvature: 0.84,
+          slopeBias: v === "v" ? 0.14 : 0.16,
           bridgeSpacing: bridgeSp,
-          boost: v === "v" ? 0.28 : 0.2,
+          boost: v === "u" ? 0.5 : v === "s" ? 0.44 : 0.36,
           catchTicks,
           catchDx,
           catchDy,
         },
         {
           variant: v,
-          armLength: v === "v" ? baseArm + 8 : baseArm + 6,
-          rotMag: v === "v" ? 0.78 : 0.58,
-          openingAngle: 110,
-          curvature: 0.62,
-          slopeBias: v === "v" ? 0.1 : 0.05,
-          bridgeSpacing: bridgeSp + 4,
-          boost: v === "v" ? 0.22 : 0.15,
+          armLength: v === "v" ? baseArm + 10 : baseArm + 8,
+          rotMag: altRot,
+          openingAngle: 74,
+          curvature: 0.88,
+          slopeBias: v === "v" ? 0.18 : 0.22,
+          bridgeSpacing: bridgeSp + 2,
+          boost: v === "u" ? 0.58 : v === "s" ? 0.52 : 0.42,
           catchTicks,
           catchDx,
           catchDy,
@@ -594,7 +613,7 @@ function tryPlaceMidSongDualRail(
   railGeom: RailGeometry;
   endX: number;
 } | null {
-  if (totalBridgeTicks < 52 || totalBridgeTicks > 220) return null;
+  if (totalBridgeTicks < 44 || totalBridgeTicks > 260) return null;
 
   const midCorridor = (minBound + maxBound) * 0.5;
   const primaryDir = curState.x > midCorridor ? -1 : 1;
@@ -617,7 +636,7 @@ function tryPlaceMidSongDualRail(
 
   for (const railDir of dirs) {
     for (const cand of candidates) {
-      if (cand.catchTicks >= totalBridgeTicks - 22) continue;
+      if (cand.catchTicks >= totalBridgeTicks - 16) continue;
 
       const candidateRail: TransferRailPiece = {
         id: `song_${song.id}_${chain.id}_midrail_${midRailCount}`,
@@ -657,7 +676,7 @@ function tryPlaceMidSongDualRail(
       };
       const railGeom = buildRailGeometry(rail);
 
-      if (railGeom.bounds.minX < minBound - 28 || railGeom.bounds.maxX > maxBound + 28) {
+      if (railGeom.bounds.minX < minBound - 72 || railGeom.bounds.maxX > maxBound + 72) {
         continue;
       }
 
@@ -679,10 +698,11 @@ function tryPlaceMidSongDualRail(
 
       for (const eb of midSnapshot.bars) {
         if (eb.id === "__sculpt_floor__") continue;
-        const bMinX = Math.min(eb.ax, eb.bx) - 14;
-        const bMaxX = Math.max(eb.ax, eb.bx) + 14;
-        const bMinY = Math.min(eb.ay, eb.by) - 14;
-        const bMaxY = Math.max(eb.ay, eb.by) + 14;
+        const bMinX = Math.min(eb.ax, eb.bx) - 10;
+        const bMaxX = Math.max(eb.ax, eb.bx) + 10;
+        const bMinY = Math.min(eb.ay, eb.by) - 10;
+        const bMaxY = Math.max(eb.ay, eb.by) + 10;
+        // Quick reject on padded AABB, then check actual curved centerline clearance
         if (
           !(
             railGeom.bounds.maxX < bMinX ||
@@ -691,8 +711,15 @@ function tryPlaceMidSongDualRail(
             railGeom.bounds.minY > bMaxY
           )
         ) {
-          overlapsExisting = true;
-          break;
+          const midBx = (eb.ax + eb.bx) * 0.5;
+          const midBy = (eb.ay + eb.by) * 0.5;
+          const dMid = projectPointOntoRail(railGeom, midBx, midBy).dist;
+          const dA = projectPointOntoRail(railGeom, eb.ax, eb.ay).dist;
+          const dB = projectPointOntoRail(railGeom, eb.bx, eb.by).dist;
+          if (Math.min(dMid, dA, dB) < 28) {
+            overlapsExisting = true;
+            break;
+          }
         }
       }
       if (overlapsExisting) continue;
@@ -792,6 +819,7 @@ function tryPlaceMidSongDualRail(
 
       const m = probe.marbles[0];
       const endRailClear = m ? projectPointOntoRail(railGeom, m.x, m.y).dist : 0;
+      const minClearY = railGeom.exitPoint.y - 6;
       if (
         !m ||
         barHitCount !== 1 ||
@@ -800,14 +828,14 @@ function tryPlaceMidSongDualRail(
         bumperHits > 0 ||
         !entered ||
         !exited ||
-        exitTick - enterTick < 11 ||
-        exitTick > nextTargetTick - 12 ||
-        m.vy <= Math.max(68, 135 * Math.max(0.55, fallSpeedScale)) ||
-        Math.hypot(m.vx, m.vy) > MAX_SPEED - 35 ||
-        endRailClear < Math.round(30 + 8 * Math.min(1, fallSpeedScale)) ||
-        m.y < railGeom.bounds.maxY - 2 ||
-        m.x < minBound - 20 ||
-        m.x > maxBound + 20
+        exitTick - enterTick < 8 ||
+        exitTick > nextTargetTick - 8 ||
+        m.vy <= Math.max(54, 106 * Math.max(0.55, fallSpeedScale)) ||
+        Math.hypot(m.vx, m.vy) > MAX_SPEED - 30 ||
+        endRailClear < Math.round(24 + 6 * Math.min(1, fallSpeedScale)) ||
+        m.y < minClearY ||
+        m.x < minBound - 44 ||
+        m.x > maxBound + 44
       ) {
         continue;
       }
@@ -836,7 +864,9 @@ function buildChainSculpture(
   effectiveGravity: number,
   fallSpeedScale: number,
   barSpacingScale: number,
-  multiChain: boolean
+  multiChain: boolean,
+  maxMidRails = 7,
+  allowLeadRail = true
 ): {
   emitter: Emitter;
   bars: BarPiece[];
@@ -874,29 +904,32 @@ function buildChainSculpture(
   let emitter: Emitter;
   const initialRails: TransferRailPiece[] = [];
 
-  const leadIn = buildLeadInDualRail(
-    song.id,
-    chain,
-    cIdx,
-    -dir0,
-    note0TargetX,
-    note0TargetY,
-    phaseOffset,
-    song.loopBeats,
-    effectiveGravity,
-    fallSpeedScale
-  ) ?? buildLeadInDualRail(
-    song.id,
-    chain,
-    cIdx,
-    dir0,
-    note0TargetX,
-    note0TargetY,
-    phaseOffset,
-    song.loopBeats,
-    effectiveGravity,
-    fallSpeedScale
-  );
+  const leadIn = allowLeadRail
+    ? (buildLeadInDualRail(
+        song.id,
+        chain,
+        cIdx,
+        dir0,
+        note0TargetX,
+        note0TargetY,
+        phaseOffset,
+        song.loopBeats,
+        effectiveGravity,
+        fallSpeedScale
+      ) ??
+      buildLeadInDualRail(
+        song.id,
+        chain,
+        cIdx,
+        -dir0,
+        note0TargetX,
+        note0TargetY,
+        phaseOffset,
+        song.loopBeats,
+        effectiveGravity,
+        fallSpeedScale
+      ))
+    : null;
 
   if (leadIn) {
     emitter = leadIn.emitter;
@@ -940,7 +973,7 @@ function buildChainSculpture(
   let barsSinceRail = 0;
   let sameDirStreak = 0;
   let prevDtTicks = 30;
-  const minBarsBetweenDirectRails = chain.notes.length <= 16 ? 2 : 3;
+  const minBarsBetweenDirectRails = 2;
 
   for (let i = 0; i < waypoints.length; i++) {
     const activeMarble = chainWorld.marbles[0];
@@ -958,9 +991,10 @@ function buildChainSculpture(
     const radiusBumper = 14;
     const minDist = MARBLE_RADIUS + (isBumper ? radiusBumper : spec.thickness * 0.5);
 
-    // 1. Relay-bridged Mid-Song Dual-Support Rail (converts 2 out of 3 relay gaps into Dual-Support Rails, keeping 1/3 as Elastic Bumpers)
+    // 1. Relay-bridged Mid-Song Dual-Support Rail (converts 3 out of 4 relay gaps into deep curved coaster rails)
     if (
       allowMidRails &&
+      midRailCount < maxMidRails &&
       !note.silent &&
       i + 2 < waypoints.length &&
       waypoints[i + 1]?.pieceKind === "bumper"
@@ -968,10 +1002,10 @@ function buildChainSculpture(
       const nextReal = waypoints[i + 2];
       const nextRealTick = Math.round(nextReal.beat / beatPerTick) + SONG_LEAD_IN_TICKS;
       const totalBridgeTicks = nextRealTick - curTick;
-      const preferRailHere = relaySlotIndex % 3 !== 2;
+      const preferRailHere = relaySlotIndex % 4 !== 3;
       relaySlotIndex++;
 
-      if (preferRailHere && totalBridgeTicks >= 56 && totalBridgeTicks <= 220) {
+      if (preferRailHere && totalBridgeTicks >= 44 && totalBridgeTicks <= 260) {
         const res = tryPlaceMidSongDualRail(
           song,
           chain,
@@ -1022,9 +1056,10 @@ function buildChainSculpture(
       }
     }
 
-    // 2. Direct Bar-to-Bar Mid-Song Dual-Support Rail on >= 0.75-1.0 beat musical intervals
+    // 2. Direct Bar-to-Bar Mid-Song Dual-Support Rail on >= 0.4s musical intervals
     if (
       allowMidRails &&
+      midRailCount < maxMidRails &&
       !note.silent &&
       i + 1 < waypoints.length &&
       !waypoints[i + 1]?.silent &&
@@ -1033,7 +1068,7 @@ function buildChainSculpture(
       const nextReal = waypoints[i + 1];
       const nextRealTick = Math.round(nextReal.beat / beatPerTick) + SONG_LEAD_IN_TICKS;
       const totalBridgeTicks = nextRealTick - curTick;
-      if (totalBridgeTicks >= 54 && totalBridgeTicks <= 185) {
+      if (totalBridgeTicks >= 44 && totalBridgeTicks <= 240) {
         const res = tryPlaceMidSongDualRail(
           song,
           chain,
@@ -1168,7 +1203,9 @@ function buildChainSculpture(
       const staggerPhase = (i + cIdx) % 3;
       let targetDy: number;
       if (isRapid16th) {
-        targetDy = Math.round((staggerPhase === 1 ? 26 : 20) * barSpacingScale);
+        targetDy = Math.round(
+          (barsSinceRail === 0 ? 32 : staggerPhase === 1 ? 26 : 20) * barSpacingScale
+        );
       } else if (i === 0) {
         targetDy = Math.max(
           Math.round(42 * dyStretch),
@@ -1216,6 +1253,56 @@ function buildChainSculpture(
       targetDy = Math.max(floorDy, targetDy);
 
       nextY = curState.y + targetDy;
+
+      // Guard: ensure the ballistic arc from Bar i to (nextX, nextY) never flies back up into any existing Dual Rail
+      if (railGeoms.length > 0) {
+        const arcClipsAnyRail = (tx: number, ty: number): boolean => {
+          const vxArc = (tx - curState.x) / dtSec;
+          const vyArc = (ty - curState.y - 0.5 * effectiveGravity * dtSec * dtSec) / dtSec;
+          for (let k = 1; k <= 10; k++) {
+            const t = (dtSec * k) / 11;
+            const px = curState.x + vxArc * t;
+            const py = curState.y + vyArc * t + 0.5 * effectiveGravity * t * t;
+            for (const rg of railGeoms) {
+              if (
+                px >= rg.bounds.minX - 24 &&
+                px <= rg.bounds.maxX + 24 &&
+                py >= rg.bounds.minY - 24 &&
+                py <= rg.bounds.maxY + 24
+              ) {
+                if (projectPointOntoRail(rg, px, py).dist < 28) {
+                  return true;
+                }
+              }
+            }
+          }
+          return false;
+        };
+
+        if (arcClipsAnyRail(nextX, nextY)) {
+          // First try flipping horizontal bounce direction away from the rail above
+          const altX = Math.max(
+            minBound + wallInset * 0.5,
+            Math.min(maxBound - wallInset * 0.5, curState.x - useDir * liveSpan)
+          );
+          if (!arcClipsAnyRail(altX, nextY)) {
+            nextX = altX;
+          } else {
+            // Lower the parabolic apex by dropping further downward cleanly beneath the rail
+            for (const extraDrop of [28, 56, 88, 124]) {
+              if (!arcClipsAnyRail(nextX, nextY + extraDrop)) {
+                nextY += extraDrop;
+                break;
+              }
+              if (!arcClipsAnyRail(altX, nextY + extraDrop)) {
+                nextX = altX;
+                nextY += extraDrop;
+                break;
+              }
+            }
+          }
+        }
+      }
     } else {
       halfLen = Math.min(34, Math.max(baseBarLen, 64) * 0.5);
       dtTicks = 36;
@@ -1373,6 +1460,37 @@ function verifySingleChainSculpture(
   },
   effectiveGravity: number
 ): boolean {
+  // Reject any sculpture where bars are stacked/overlapping or colliding with a Dual Rail
+  const railGeoms = sculpt.rails.map((r) => buildRailGeometry(r));
+  for (let i = 0; i < sculpt.bars.length; i++) {
+    const a = sculpt.bars[i];
+    const ax = (a.ax + a.bx) * 0.5;
+    const ay = (a.ay + a.by) * 0.5;
+    for (let j = i + 1; j < sculpt.bars.length; j++) {
+      const b = sculpt.bars[j];
+      const bx = (b.ax + b.bx) * 0.5;
+      const by = (b.ay + b.by) * 0.5;
+      if (Math.hypot(ax - bx, ay - by) < 18) {
+        return false;
+      }
+    }
+    for (const rg of railGeoms) {
+      if (
+        ax >= rg.bounds.minX - 18 &&
+        ax <= rg.bounds.maxX + 18 &&
+        ay >= rg.bounds.minY - 18 &&
+        ay <= rg.bounds.maxY + 18
+      ) {
+        const dMid = projectPointOntoRail(rg, ax, ay).dist;
+        const dA = projectPointOntoRail(rg, a.ax, a.ay).dist;
+        const dB = projectPointOntoRail(rg, a.bx, a.by).dist;
+        if (Math.min(dMid, dA, dB) < 18) {
+          return false;
+        }
+      }
+    }
+  }
+
   const testWorld: WorldState = {
     bpm: song.bpm,
     gravity: effectiveGravity,
@@ -1436,11 +1554,17 @@ export function sculptMarbleSong(
   const masterTopY = Math.max(225, (song.chains[0]?.startY ?? 132) + 95);
   const spacingFactors =
     Math.abs(barSpacingScale - 1) < 1e-3 ? [1] : [1, 0.75, 0.5, 0.25, 0];
-  const modePairs: Array<[boolean, boolean]> = [
-    [true, true],
-    [true, false],
-    [false, true],
-    [false, false],
+  const modeConfigs: Array<[boolean, boolean, number, boolean]> = [
+    [true, true, 6, true],
+    [true, false, 6, true],
+    [true, false, 3, true],
+    [true, false, 2, true],
+    [true, true, 6, false],
+    [true, false, 4, false],
+    [false, true, 0, true],
+    [false, false, 0, true],
+    [false, true, 0, false],
+    [false, false, 0, false],
   ];
 
   for (let cIdx = 0; cIdx < song.chains.length; cIdx++) {
@@ -1454,7 +1578,7 @@ export function sculptMarbleSong(
         28,
         (song.chains[0]?.dropPerHit ?? 46) * chainSpacing
       );
-      for (const [midRails, extraRelays] of modePairs) {
+      for (const [midRails, extraRelays, maxMid, allowLead] of modeConfigs) {
         const cand = buildChainSculpture(
           song,
           chain,
@@ -1467,7 +1591,9 @@ export function sculptMarbleSong(
           effectiveGravity,
           fallSpeedScale,
           chainSpacing,
-          multiChain
+          multiChain,
+          maxMid,
+          allowLead
         );
         if (verifySingleChainSculpture(song, cand, effectiveGravity)) {
           chosen = cand;
@@ -1489,7 +1615,9 @@ export function sculptMarbleSong(
         effectiveGravity,
         fallSpeedScale,
         1,
-        multiChain
+        multiChain,
+        0,
+        false
       );
     }
 

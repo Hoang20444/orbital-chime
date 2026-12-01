@@ -63,7 +63,7 @@ class SynthEngineFacade {
 
     if (override?.drumOverride) {
       this.manager.playDrum(override.drumOverride, {
-        velocity: Math.max(0.45, velocity),
+        velocity: Math.max(0.32, Math.min(0.84, velocity * 0.84)),
         when,
         pan,
       });

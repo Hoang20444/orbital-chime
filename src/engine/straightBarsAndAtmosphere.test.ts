@@ -237,3 +237,34 @@ test("Focus Stage architecture keeps all 22 worlds recessed, uncluttered, and ca
     );
   }
 });
+
+function hexToHsl(hex: number): { h: number; s: number; l: number } {
+  const r = ((hex >> 16) & 0xff) / 255;
+  const g = ((hex >> 8) & 0xff) / 255;
+  const b = (hex & 0xff) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  const d = max - min;
+  const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+  return { h: 0, s, l };
+}
+
+test("all 6 bar styles use vibrant, high-chroma emissive colors (never washed-out grey)", () => {
+  for (const style of ALL_BAR_STYLES) {
+    const spec = BAR_STYLE_SPECS[style];
+    assert.ok(spec.tones.length >= 6, `${style} should provide 6 distinct tones`);
+    for (const tone of spec.tones) {
+      const em = hexToHsl(tone.emissiveHex);
+      assert.ok(
+        em.s >= 0.72,
+        `${style}.${tone.id} emissiveHex #${tone.emissiveHex.toString(16)} saturation ${em.s.toFixed(2)} should be >= 0.72`
+      );
+      assert.ok(
+        em.l >= 0.45 && em.l <= 0.85,
+        `${style}.${tone.id} emissiveHex lightness ${em.l.toFixed(2)} should be crisp and luminous (0.45..0.85)`
+      );
+    }
+  }
+});
+

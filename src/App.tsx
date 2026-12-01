@@ -1541,17 +1541,17 @@ export const App: React.FC = () => {
       } else if (activeTool === "rail") {
         const newRail: TransferRailPiece = {
           id: newId,
-          variant: "v",
+          variant: "u",
           x: clamped.x,
           y: clamped.y,
-          rotation: 0.08,
-          armLength: 132,
-          openingAngle: 92,
-          curvature: 0.58,
-          slopeBias: 0.06,
+          rotation: 0.14,
+          armLength: 118,
+          openingAngle: 80,
+          curvature: 0.8,
+          slopeBias: 0.12,
           railSpacing: 12.8,
-          bridgeSpacing: 52,
-          boost: 0.12,
+          bridgeSpacing: 18,
+          boost: 0.38,
         };
         if (!w.rails) w.rails = [];
         w.rails.push(newRail);

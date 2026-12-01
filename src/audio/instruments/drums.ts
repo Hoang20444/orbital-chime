@@ -11,6 +11,24 @@ const DRUM_SAMPLE_MAP: Record<DrumId, SampleKey> = {
   shaker: "shaker",
 };
 
+export const DRUM_BASE_AMP: Record<DrumId, number> = {
+  kick: 0.54,
+  snare: 0.40,
+  clap: 0.32,
+  hihat_closed: 0.24,
+  hihat_open: 0.22,
+  shaker: 0.23,
+};
+
+export const DRUM_SYNTH_AMP: Record<DrumId, number> = {
+  kick: 0.48,
+  snare: 0.28,
+  clap: 0.26,
+  hihat_closed: 0.17,
+  hihat_open: 0.16,
+  shaker: 0.17,
+};
+
 export function triggerDrumHit(
   ctx: AudioContext,
   destination: AudioNode,
@@ -50,14 +68,7 @@ export function triggerDrumHit(
     }
 
     const gain = ctx.createGain();
-    const baseAmp =
-      drum === "kick"
-        ? 0.72
-        : drum === "snare"
-          ? 0.56
-          : drum === "clap"
-            ? 0.45
-            : 0.34;
+    const baseAmp = DRUM_BASE_AMP[drum];
     gain.gain.setValueAtTime(baseAmp * vel, t);
 
     const endTime = t + (buffer.duration || 0.35) + 0.03;
@@ -82,6 +93,7 @@ export function triggerDrumHit(
   const nodes: AudioNode[] = [envGain, panner];
   const sources: AudioScheduledSourceNode[] = [];
   let endTime = t + 0.25;
+  const synthAmp = DRUM_SYNTH_AMP[drum];
 
   if (drum === "kick") {
     endTime = t + 0.32;
@@ -90,7 +102,7 @@ export function triggerDrumHit(
     osc.frequency.setValueAtTime(148, t);
     osc.frequency.exponentialRampToValueAtTime(46, t + 0.075);
     envGain.gain.setValueAtTime(0.0001, t);
-    envGain.gain.linearRampToValueAtTime(0.65 * vel, t + 0.003);
+    envGain.gain.linearRampToValueAtTime(synthAmp * vel, t + 0.003);
     envGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.30);
     osc.connect(envGain);
     osc.start(t);
@@ -107,7 +119,7 @@ export function triggerDrumHit(
     bp.frequency.setValueAtTime(drum === "clap" ? 1850 : 2400, t);
     bp.Q.setValueAtTime(1.2, t);
     envGain.gain.setValueAtTime(0.0001, t);
-    envGain.gain.linearRampToValueAtTime(0.38 * vel, t + 0.003);
+    envGain.gain.linearRampToValueAtTime(synthAmp * vel, t + 0.003);
     envGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.19);
     src.connect(bp).connect(envGain);
     src.start(t);
@@ -124,7 +136,7 @@ export function triggerDrumHit(
     hp.type = "highpass";
     hp.frequency.setValueAtTime(drum === "shaker" ? 4200 : 6500, t);
     envGain.gain.setValueAtTime(0.0001, t);
-    envGain.gain.linearRampToValueAtTime(0.24 * vel, t + 0.002);
+    envGain.gain.linearRampToValueAtTime(synthAmp * vel, t + 0.002);
     envGain.gain.exponentialRampToValueAtTime(0.0001, t + hatDur);
     src.connect(hp).connect(envGain);
     src.start(t);

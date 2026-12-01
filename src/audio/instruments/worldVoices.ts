@@ -1,9 +1,10 @@
 import type { VoiceManager } from "../VoiceManager.ts";
+import { getPluckedZoneBuffer } from "./physicalModels.ts";
 import type { NoteTriggerOptions } from "./types.ts";
 
 /**
- * 1. Floating Kyoto — Koto-inspired silk string pluck.
- * Fast bright pick transient + gentle downward pitch settle + resonant woody bandpass.
+ * 1. Floating Kyoto — Authentic Japanese 13-string silk Koto pluck.
+ * Extended Karplus-Strong bridge-plucked silk string with upward tension settle + ivory tsume snap.
  */
 export function triggerKotoPluck(
   ctx: AudioContext,
@@ -15,66 +16,54 @@ export function triggerKotoPluck(
   const t = Math.max(ctx.currentTime, opts.when ?? ctx.currentTime);
   const vel = Math.max(0.15, Math.min(1, opts.velocity));
   const pan = Math.max(-0.85, Math.min(0.85, opts.pan ?? 0));
-  const dur = opts.duration ?? 0.58;
-  const endTime = t + dur + 0.14;
+  const dur = Math.max(0.85, Math.min(1.55, (opts.duration ?? 1.1) * 1.1));
+  const endTime = t + dur + 0.08;
 
   const panner = ctx.createStereoPanner();
   panner.pan.setValueAtTime(pan, t);
 
   const filter = ctx.createBiquadFilter();
   filter.type = "lowpass";
-  filter.frequency.setValueAtTime(Math.min(5200, opts.freq * 7.5), t);
-  filter.frequency.exponentialRampToValueAtTime(Math.max(420, opts.freq * 1.9), t + dur * 0.8);
-  filter.Q.setValueAtTime(2.6, t);
+  filter.frequency.setValueAtTime(Math.min(7600, 2200 + vel * 5200), t);
+  filter.frequency.exponentialRampToValueAtTime(Math.max(820, opts.freq * 2.8), t + dur * 0.78);
+  filter.Q.setValueAtTime(1.2, t);
 
   const env = ctx.createGain();
   env.gain.setValueAtTime(0.0001, t);
-  env.gain.linearRampToValueAtTime(0.24 * vel, t + 0.004);
-  env.gain.exponentialRampToValueAtTime(0.08 * vel, t + 0.14);
-  env.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.08);
+  env.gain.linearRampToValueAtTime(0.56 * vel, t + 0.0022);
+  env.gain.setValueAtTime(0.48 * vel, Math.max(t + 0.02, t + dur * 0.4));
+  env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  env.connect(filter).connect(panner).connect(destination);
 
-  const bodyOsc = ctx.createOscillator();
-  bodyOsc.type = "triangle";
-  bodyOsc.frequency.setValueAtTime(opts.freq * 1.018, t);
-  bodyOsc.frequency.exponentialRampToValueAtTime(opts.freq, t + 0.045);
+  const { buffer, rootFreq } = getPluckedZoneBuffer(ctx, opts.freq, "koto");
+  const src = ctx.createBufferSource();
+  src.buffer = buffer;
+  src.playbackRate.setValueAtTime(opts.freq / rootFreq, t);
+  src.connect(env);
+  src.start(t);
+  src.stop(endTime);
 
-  const harmonicOsc = ctx.createOscillator();
-  harmonicOsc.type = "sawtooth";
-  harmonicOsc.frequency.setValueAtTime(opts.freq * 2, t);
-  const harmGain = ctx.createGain();
-  harmGain.gain.setValueAtTime(0.26, t);
-  harmGain.gain.exponentialRampToValueAtTime(0.015, t + 0.16);
-
-  // Brief silk-pick transient
+  // Crisp ivory tsume plectrum snap
   const pick = ctx.createBufferSource();
   pick.buffer = noiseBuffer;
   const pickFilter = ctx.createBiquadFilter();
   pickFilter.type = "bandpass";
-  pickFilter.frequency.setValueAtTime(Math.min(4800, opts.freq * 4.2), t);
-  pickFilter.Q.setValueAtTime(3.2, t);
+  pickFilter.frequency.setValueAtTime(Math.min(5400, Math.max(2400, opts.freq * 4.5)), t);
+  pickFilter.Q.setValueAtTime(3.0, t);
   const pickGain = ctx.createGain();
-  pickGain.gain.setValueAtTime(0.16 * vel, t);
-  pickGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.022);
-
-  bodyOsc.connect(filter);
-  harmonicOsc.connect(harmGain).connect(filter);
-  pick.connect(pickFilter).connect(pickGain).connect(env);
-  filter.connect(env).connect(panner).connect(destination);
-
-  bodyOsc.start(t);
-  bodyOsc.stop(endTime);
-  harmonicOsc.start(t);
-  harmonicOsc.stop(t + 0.24);
+  pickGain.gain.setValueAtTime(0.11 * vel, t);
+  pickGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.015);
+  pick.connect(pickFilter).connect(pickGain).connect(panner);
   pick.start(t);
-  pick.stop(t + 0.03);
+  pick.stop(t + 0.022);
 
   voiceManager.allocateVoice(
     ctx,
     t,
     endTime,
     env,
-    [bodyOsc, harmonicOsc, harmGain, pick, pickFilter, pickGain, filter, env, panner],
-    [bodyOsc, harmonicOsc, pick]
+    [src, pick, pickFilter, pickGain, filter, env, panner],
+    [src, pick]
   );
 }
 

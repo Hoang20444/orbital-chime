@@ -94,19 +94,29 @@ function sampleStationAtArcLength(
   };
 }
 
+const railGeomCache = new Map<string, RailGeometry>();
+
+function railGeometryKey(rail: TransferRailPiece): string {
+  return `${rail.id}|${rail.variant}|${rail.x}|${rail.y}|${rail.rotation}|${rail.armLength}|${rail.openingAngle}|${rail.curvature}|${rail.slopeBias}|${rail.railSpacing ?? 12.8}|${rail.bridgeSpacing ?? 22}|${rail.flipped ? 1 : 0}`;
+}
+
 /**
  * Builds the shared 2D centerline curve, upper support normals, connecting bridge
  * stations, and standoffs for the Curved Dual-Support Rail.
  */
 export function buildRailGeometry(rail: TransferRailPiece): RailGeometry {
-  const armLen = Math.max(34, Math.min(230, rail.armLength || 120));
+  const cacheKey = railGeometryKey(rail);
+  const cached = railGeomCache.get(cacheKey);
+  if (cached) return cached;
+
+  const armLen = Math.max(34, Math.min(280, rail.armLength || 120));
   const halfOpenRad =
-    (Math.max(40, Math.min(150, rail.openingAngle || 88)) * 0.5 * Math.PI) / 180;
-  const curv = Math.max(0.2, Math.min(0.88, rail.curvature || 0.52));
+    (Math.max(36, Math.min(150, rail.openingAngle || 82)) * 0.5 * Math.PI) / 180;
+  const curv = Math.max(0.2, Math.min(0.94, rail.curvature || 0.72));
   const bias = Math.max(-0.45, Math.min(0.45, rail.slopeBias || 0));
   const rodRadius = DUAL_RAIL_ROD_RADIUS;
   const railSpacing = Math.max(9, Math.min(14.5, rail.railSpacing || 12.8));
-  const bridgeSpacing = Math.max(24, Math.min(96, rail.bridgeSpacing || 52));
+  const bridgeSpacing = Math.max(12, Math.min(96, rail.bridgeSpacing || 22));
   const supportHeight = computeDualRailSupportHeight(8, rodRadius, railSpacing);
 
   const localPts: Vec2[] = [];
@@ -128,34 +138,47 @@ export function buildRailGeometry(rail: TransferRailPiece): RailGeometry {
       break;
     }
     case "u": {
-      const steps = 48;
-      const halfSpan = armLen * 0.82;
-      const depth = armLen * (0.48 + curv * 0.45);
+      // Gravity-powered deep downward roller-coaster trough (∪ in +Y-down screen coordinates):
+      // steep high catch entry -> deep downward belly -> smooth sweeping upward-to-horizontal launch lip
+      const steps = 56;
+      const halfSpan = armLen * 0.76;
+      const depth = armLen * (0.5 + curv * 0.48);
       for (let i = 0; i <= steps; i++) {
         const u = i / steps;
-        const theta = Math.PI * (1 - u); // PI -> 0 (left top -> bottom -> right top)
+        const x = -halfSpan + 2 * halfSpan * u;
+        const drop = (u - 0.5) * depth * (0.74 + bias * 0.5);
+        const belly = Math.sin(Math.PI * Math.pow(u, 0.8)) * depth * (0.64 + curv * 0.28);
         localPts.push({
-          x: Math.cos(theta) * halfSpan,
-          y: -Math.sin(theta) * depth * 0.55 + (u - 0.5) * bias * armLen * 0.35 + depth * 0.25,
+          x,
+          y: drop + belly - depth * 0.26,
         });
       }
       break;
     }
     case "s":
     case "custom": {
-      const steps = 40;
-      const amp = armLen * 0.34 * curv;
+      // Swooping roller-coaster wave: steep plunge into deep downward valley -> smooth crest -> sweeping exit
+      const steps = 56;
+      const halfSpan = armLen * 0.78;
+      const dropSpan = armLen * (0.62 + curv * 0.28);
+      const bellyAmp = armLen * (0.34 + curv * 0.32);
+      const waveAmp = armLen * (0.11 + curv * 0.14);
       for (let i = 0; i <= steps; i++) {
         const u = i / steps;
-        const x = -armLen + 2 * armLen * u;
-        const y = -Math.cos(Math.PI * u) * amp + bias * armLen * 0.25 * (u - 0.5);
-        localPts.push({ x, y });
+        const x = -halfSpan + 2 * halfSpan * u;
+        const drop = (u - 0.5) * dropSpan * (1 + bias * 0.5);
+        const belly = Math.sin(Math.PI * u) * bellyAmp;
+        const wave = Math.sin(2 * Math.PI * u) * waveAmp;
+        localPts.push({
+          x,
+          y: drop + belly + wave - bellyAmp * 0.34,
+        });
       }
       break;
     }
     case "v":
     default: {
-      // Smooth continuous V-valley: straight incoming arm -> G1 Bezier valley -> straight outgoing arm
+      // Deep swooping parabolic valley: incoming plunge -> generous G1 curved trough -> redirecting exit ramp
       const dirInX = -Math.sin(halfOpenRad + bias * 0.45);
       const dirInY = -Math.cos(halfOpenRad + bias * 0.45);
       const dirOutX = Math.sin(halfOpenRad - bias * 0.45);
@@ -163,7 +186,7 @@ export function buildRailGeometry(rail: TransferRailPiece): RailGeometry {
 
       const inLen = armLen * (1 - bias * 0.25);
       const outLen = armLen * (1 + bias * 0.25);
-      const fillet = Math.min(inLen, outLen) * curv;
+      const fillet = Math.min(inLen, outLen) * Math.min(0.95, curv * 1.06);
 
       const p0 = { x: dirInX * inLen, y: dirInY * inLen };
       const t1 = { x: dirInX * fillet, y: dirInY * fillet };
@@ -213,6 +236,13 @@ export function buildRailGeometry(rail: TransferRailPiece): RailGeometry {
     localUpNormals.push({ x: dy / len, y: -dx / len });
   }
 
+  if (rail.flipped) {
+    for (let i = 0; i < count; i++) {
+      localPts[i] = { x: -localPts[i].x, y: localPts[i].y };
+      localUpNormals[i] = { x: -localUpNormals[i].x, y: localUpNormals[i].y };
+    }
+  }
+
   const cosR = Math.cos(rail.rotation);
   const sinR = Math.sin(rail.rotation);
   const centerPoints = localPts.map((p) => {
@@ -220,11 +250,6 @@ export function buildRailGeometry(rail: TransferRailPiece): RailGeometry {
     return { x: rail.x + rp.x, y: rail.y + rp.y };
   });
   const upNormals = localUpNormals.map((n) => rotatePoint(n.x, n.y, cosR, sinR));
-
-  if (rail.flipped) {
-    centerPoints.reverse();
-    upNormals.reverse();
-  }
 
   const tangents: Vec2[] = [];
   for (let i = 0; i < count; i++) {
@@ -276,7 +301,7 @@ export function buildRailGeometry(rail: TransferRailPiece): RailGeometry {
     if (p.y + boundPad > maxY) maxY = p.y + boundPad;
   }
 
-  return {
+  const result: RailGeometry = {
     railId: rail.id,
     centerPoints,
     tangents,
@@ -296,6 +321,11 @@ export function buildRailGeometry(rail: TransferRailPiece): RailGeometry {
     exitUpNormal: upNormals[count - 1],
     bounds: { minX, minY, maxX, maxY },
   };
+  if (railGeomCache.size > 512) {
+    railGeomCache.clear();
+  }
+  railGeomCache.set(cacheKey, result);
+  return result;
 }
 
 /**

@@ -141,18 +141,19 @@ export function drawOrganicInstrumentBar(
   ctx.translate(midX, midY);
   ctx.rotate(angle);
 
-  // Layer 0: Gentle colored background light-wash spill on impact
-  if (!bar.silent && hitGlow > 0.03) {
+  // Layer 0: Vibrant colored background light-wash aura (subtle at idle, vivid on impact)
+  if (!bar.silent) {
+    const washAlpha = 0.11 + hitGlow * 0.36;
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
-    const washR = Math.max(68, halfLen * 1.55);
+    const washR = Math.max(72, halfLen * 1.62) * (0.92 + hitGlow * 0.18);
     const bgWash = ctx.createRadialGradient(0, yOff + 3, 2, 0, yOff + 3, washR);
-    bgWash.addColorStop(0, `rgba(${tone.rgb}, ${(hitGlow * 0.24).toFixed(3)})`);
-    bgWash.addColorStop(0.45, `rgba(${tone.rgb}, ${(hitGlow * 0.1).toFixed(3)})`);
+    bgWash.addColorStop(0, `rgba(${tone.rgb}, ${washAlpha.toFixed(3)})`);
+    bgWash.addColorStop(0.45, `rgba(${tone.rgb}, ${(washAlpha * 0.44).toFixed(3)})`);
     bgWash.addColorStop(1, `rgba(${tone.rgb}, 0)`);
     ctx.fillStyle = bgWash;
     ctx.beginPath();
-    ctx.ellipse(0, yOff + 3, washR * 1.12, washR * 0.68, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, yOff + 3, washR * 1.14, washR * 0.72, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }

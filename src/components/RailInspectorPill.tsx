@@ -42,8 +42,24 @@ export const RailInspectorPill: React.FC<RailInspectorPillProps> = ({
       </span>
 
       <div style={{ display: "flex", gap: 4 }}>
-        {(["straight", "v"] as const).map((v) => {
+        {(["u", "s", "v", "straight"] as const).map((v) => {
           const active = rail.variant === v;
+          const label =
+            v === "u"
+              ? locale === "vi"
+                ? "Cong U"
+                : "U-Curve"
+              : v === "s"
+                ? locale === "vi"
+                  ? "Sóng S"
+                  : "S-Wave"
+                : v === "v"
+                  ? locale === "vi"
+                    ? "Chữ V"
+                    : "V-Curve"
+                  : locale === "vi"
+                    ? "Thẳng"
+                    : "Straight";
           return (
             <button
               key={v}
@@ -60,13 +76,7 @@ export const RailInspectorPill: React.FC<RailInspectorPillProps> = ({
                 cursor: "pointer",
               }}
             >
-              {v === "straight"
-                ? locale === "vi"
-                  ? "Thẳng"
-                  : "Straight"
-                : locale === "vi"
-                  ? "Chữ V"
-                  : "V-Shape"}
+              {label}
             </button>
           );
         })}
@@ -120,36 +130,38 @@ export const RailInspectorPill: React.FC<RailInspectorPillProps> = ({
         <span style={{ opacity: 0.8 }}>{locale === "vi" ? "Cầu nối" : "Bridges"}</span>
         <input
           type="range"
-          min={28}
-          max={96}
-          step={4}
-          value={Math.round(rail.bridgeSpacing || 52)}
+          min={14}
+          max={84}
+          step={2}
+          value={Math.round(rail.bridgeSpacing || 22)}
           onChange={(e) => onUpdateRail({ bridgeSpacing: Number(e.target.value) })}
           style={{ width: 46, accentColor: "#C5A77C" }}
         />
       </label>
 
-      {rail.variant === "v" && (
+      {rail.variant !== "straight" && (
         <>
-          <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
-            <span style={{ opacity: 0.8 }}>{locale === "vi" ? "Góc" : "Angle"}</span>
-            <input
-              type="range"
-              min={50}
-              max={140}
-              step={2}
-              value={Math.round(rail.openingAngle)}
-              onChange={(e) => onUpdateRail({ openingAngle: Number(e.target.value) })}
-              style={{ width: 46, accentColor: "#C5A77C" }}
-            />
-          </label>
+          {rail.variant === "v" && (
+            <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
+              <span style={{ opacity: 0.8 }}>{locale === "vi" ? "Góc" : "Angle"}</span>
+              <input
+                type="range"
+                min={40}
+                max={136}
+                step={2}
+                value={Math.round(rail.openingAngle)}
+                onChange={(e) => onUpdateRail({ openingAngle: Number(e.target.value) })}
+                style={{ width: 46, accentColor: "#C5A77C" }}
+              />
+            </label>
+          )}
 
           <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
             <span style={{ opacity: 0.8 }}>{locale === "vi" ? "Cong" : "Curve"}</span>
             <input
               type="range"
               min={25}
-              max={85}
+              max={94}
               step={5}
               value={Math.round(rail.curvature * 100)}
               onChange={(e) => onUpdateRail({ curvature: Number(e.target.value) / 100 })}

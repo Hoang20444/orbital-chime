@@ -122,10 +122,24 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
     if (nextChoice === "auto") {
       synthEngine.playUiTick();
     } else {
-      synthEngine.manager.playNote(nextChoice, {
-        freq: midiToFreq(72), // C5 audition
-        velocity: 0.62,
-        duration: 0.38,
+      const t0 = synthEngine.manager.getCurrentTime();
+      // Play an expressive mini-arpeggio (C4 -> G4 -> E5) with full natural acoustic decay
+      // so the player immediately hears the real instrument timbre and sustain character
+      const auditionMidis =
+        nextChoice === "strings"
+          ? [60, 67, 72]
+          : nextChoice === "musicBox" || nextChoice === "celesta"
+            ? [72, 76, 79]
+            : [60, 67, 76];
+      const spacing = nextChoice === "strings" ? 0.025 : 0.075;
+      auditionMidis.forEach((midi, idx) => {
+        synthEngine.manager.playNote(nextChoice, {
+          freq: midiToFreq(midi),
+          velocity: 0.58 + idx * 0.07,
+          when: t0 + idx * spacing,
+          duration: 1.45,
+          pan: (idx - 1) * 0.22,
+        });
       });
     }
     setTimbre(nextChoice);
