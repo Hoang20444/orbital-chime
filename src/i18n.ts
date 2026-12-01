@@ -143,7 +143,7 @@ export const I18N: Record<Locale, Strings> = {
     },
     tools: {
       marimba: "Maple",
-      brass: "Brass",
+      brass: "Brass Bell",
       ceramic: "Ceramic",
       bass: "Bass",
       bumper: "Bumper",
@@ -154,7 +154,7 @@ export const I18N: Record<Locale, Strings> = {
     tooltips: {
       play: "Start or pause simulation [Space]",
       marimba: "Maple wood bar · Warm tone [1]",
-      brass: "Brushed brass rod · High bounce [2]",
+      brass: "Brass bell bar · Resonant bronze chime [2]",
       ceramic: "Celadon bell · Clear chime [3]",
       bass: "Slate metal slab · Deep bass [4]",
       bumper: "Elastic bumper · Lifts marbles upward",
@@ -256,7 +256,7 @@ export const I18N: Record<Locale, Strings> = {
     },
     tools: {
       marimba: "Gỗ",
-      brass: "Đồng",
+      brass: "Chuông Đồng",
       ceramic: "Gốm",
       bass: "Trầm",
       bumper: "Đệm nảy",
@@ -267,7 +267,7 @@ export const I18N: Record<Locale, Strings> = {
     tooltips: {
       play: "Chạy hoặc dừng mô phỏng [Space]",
       marimba: "Thanh gỗ phong · Âm mộc ấm áp [1]",
-      brass: "Thanh đồng phay · Nảy xa, ngân dài [2]",
+      brass: "Thanh chuông đồng · Âm chuông vang, nảy xa [2]",
       ceramic: "Thanh gốm men · Âm chuông trong trẻo [3]",
       bass: "Thanh kim loại trầm · Giữ nhịp nền [4]",
       bumper: "Đệm đàn hồi · Bật bi vọt lên cao",

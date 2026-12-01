@@ -194,7 +194,11 @@ export const App: React.FC = () => {
   const [activeSongId, setActiveSongId] = useState<string | null>(null);
   const activeSongIdRef = useRef<string | null>(null);
   activeSongIdRef.current = activeSongId;
+  const [activeSongTimbre, setActiveSongTimbre] = useState<
+    MelodicInstrumentId | undefined
+  >(undefined);
   const activeSongTimbreRef = useRef<MelodicInstrumentId | undefined>(undefined);
+  activeSongTimbreRef.current = activeSongTimbre;
   const [customSongs, setCustomSongs] = useState<CustomSongDraft[]>(() =>
     loadCustomSongs()
   );
@@ -475,6 +479,7 @@ export const App: React.FC = () => {
         worldRef.current = w;
         activeSongIdRef.current = song.id;
         activeSongTimbreRef.current = undefined;
+        setActiveSongTimbre(undefined);
         setActiveSongId(song.id);
         setMode("sandbox");
         const wfParam = params.get("worldfx");
@@ -673,7 +678,16 @@ export const App: React.FC = () => {
       worldPhysicsEnabledRef.current = false;
       activeSongIdRef.current = songId;
       activeSongTimbreRef.current = timbre;
+      setActiveSongTimbre(timbre);
       setActiveSongId(songId);
+      // Preload studio-recorded sample banks for all melodic voices used in this song
+      const usedVoices = new Set<MelodicInstrumentId>();
+      if (timbre) usedVoices.add(timbre);
+      for (const bar of newWorld.bars) {
+        if (bar.silent || bar.drumOverride) continue;
+        usedVoices.add(bar.instrumentOverride ?? bar.material);
+      }
+      synthEngine.preloadVoices(usedVoices);
       setScaleId(newWorld.scaleId);
       synthEngine.setBpm(newWorld.bpm);
       rhythmEngine.setBpm(newWorld.bpm);
@@ -1006,7 +1020,11 @@ export const App: React.FC = () => {
                 pitch01,
                 Math.min(1, ev.speed / 440)
               );
-              if (!ev.drumOverride) {
+              if (
+                !ev.drumOverride &&
+                !activeSongTimbreRef.current &&
+                !ev.instrumentOverride
+              ) {
                 synthEngine.playWorldAccents(
                   currentWorldId,
                   ev.material,
@@ -1826,6 +1844,7 @@ export const App: React.FC = () => {
           setMuted(next);
         }}
         activeSongId={activeSongId}
+        activeSongTimbre={activeSongTimbre}
         isPlaying={isPlaying}
         customSongs={customSongs}
         onLoadSongWorld={handleLoadSongWorld}

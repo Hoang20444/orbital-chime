@@ -3,6 +3,7 @@ import type { BackgroundThemeId } from "../theme/backgroundThemes.ts";
 import { planWorldMusicalAccents } from "../theme/worldMechanics.ts";
 import { InstrumentManager, type AudioStats } from "./InstrumentManager.ts";
 import type { DrumId, MelodicInstrumentId } from "./instruments/types.ts";
+import type { VoiceLoadStatus } from "./StudioSampleBank.ts";
 import { lengthToNote, midiToFreq, midiToName } from "./scales.ts";
 
 class SynthEngineFacade {
@@ -44,6 +45,24 @@ class SynthEngineFacade {
     return this.manager.getStats();
   }
 
+  public preloadVoice(instrument: MelodicInstrumentId): Promise<boolean> {
+    this.unlock();
+    return this.manager.preloadVoice(instrument);
+  }
+
+  public preloadVoices(instruments: Iterable<MelodicInstrumentId>): void {
+    this.unlock();
+    this.manager.preloadVoices(instruments);
+  }
+
+  public getVoiceStatus(instrument: MelodicInstrumentId): VoiceLoadStatus {
+    return this.manager.getVoiceStatus(instrument);
+  }
+
+  public subscribeVoiceStatus(listener: () => void): () => void {
+    return this.manager.subscribeVoiceStatus(listener);
+  }
+
   public playBarHit(
     material: MaterialType,
     length: number,
@@ -77,7 +96,7 @@ class SynthEngineFacade {
       this.manager.playNote(inst, {
         freq,
         velocity: Math.max(0.38, velocity),
-        duration: 0.42,
+        duration: 1.05,
         when,
         pan,
       });
@@ -181,7 +200,14 @@ class SynthEngineFacade {
     this.unlock();
     const baseFreq =
       instrument === "bass" || instrument === "subBass" ? 110 : 392;
-    this.manager.playNote(instrument, { freq: baseFreq, velocity });
+    const status = this.manager.getVoiceStatus(instrument);
+    if (status === "ready" || status === "dsp" || status === "error") {
+      this.manager.playNote(instrument, { freq: baseFreq, velocity, duration: 1.45 });
+      return;
+    }
+    void this.manager.preloadVoice(instrument).then(() => {
+      this.manager.playNote(instrument, { freq: baseFreq, velocity, duration: 1.45 });
+    });
   }
 
   public auditionDrum(drum: DrumId, velocity: number): void {

@@ -54,7 +54,7 @@ const LEAD_VOICES: { id: MelodicInstrumentId; labelEn: string; labelVi: string }
   { id: "koto", labelEn: "Koto", labelVi: "Koto" },
   { id: "marimba", labelEn: "Maple", labelVi: "Gỗ Maple" },
   { id: "ceramic", labelEn: "Ceramic", labelVi: "Men Gốm" },
-  { id: "brass", labelEn: "Brass", labelVi: "Đồng Thau" },
+  { id: "brass", labelEn: "Brass Bell", labelVi: "Chuông Đồng" },
   { id: "musicBox", labelEn: "Music Box", labelVi: "Hộp Nhạc" },
   { id: "synthLead", labelEn: "Synth Lead", labelVi: "Synth Lead" },
 ];

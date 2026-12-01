@@ -28,6 +28,7 @@ interface TopBarProps {
   muted: boolean;
   onToggleMute: () => void;
   activeSongId: string | null;
+  activeSongTimbre?: MelodicInstrumentId;
   isPlaying: boolean;
   customSongs: CustomSongDraft[];
   onLoadSongWorld: (
@@ -71,6 +72,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   muted,
   onToggleMute,
   activeSongId,
+  activeSongTimbre,
   isPlaying,
   customSongs,
   onLoadSongWorld,
@@ -689,6 +691,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <SongShowcasePopover
             locale={locale}
             activeSongId={activeSongId}
+            activeTimbre={activeSongTimbre}
             customSongs={customSongs}
             onLoadSongWorld={onLoadSongWorld}
             onOpenStudio={onOpenStudio}

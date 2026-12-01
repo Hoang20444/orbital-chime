@@ -35,6 +35,7 @@ import type {
 import type { WorldVoiceId } from "../theme/worldMechanics.ts";
 import { SampleManager } from "./SampleManager.ts";
 import { midiToFreq, SCALES } from "./scales.ts";
+import { StudioSampleBank, type VoiceLoadStatus } from "./StudioSampleBank.ts";
 import { TrackMixer, type TrackId } from "./TrackMixer.ts";
 import { VoiceManager } from "./VoiceManager.ts";
 
@@ -53,6 +54,7 @@ export class InstrumentManager {
   public readonly contextManager = new AudioContextManager();
   public readonly voiceManager = new VoiceManager();
   public readonly sampleManager = new SampleManager();
+  public readonly studioBank = new StudioSampleBank();
 
   private initializedForCtx: AudioContext | null = null;
   private dryBus: GainNode | null = null;
@@ -77,7 +79,7 @@ export class InstrumentManager {
     if (!this.samplesPreloaded && typeof fetch !== "undefined") {
       this.samplesPreloaded = true;
       void this.sampleManager.preloadGroup(ctx, "percussion");
-      void this.sampleManager.preloadGroup(ctx, "piano");
+      void this.preloadVoice("piano");
     }
     return ctx;
   }
@@ -196,6 +198,27 @@ export class InstrumentManager {
     return Math.max(-0.75, Math.min(0.75, ((worldX / STAGE_W) * 2 - 1) * 0.75));
   }
 
+  public preloadVoice(instrument: MelodicInstrumentId): Promise<boolean> {
+    const ctx = this.contextManager.getContext();
+    if (!ctx || !this.mixer) return Promise.resolve(false);
+    const dest = this.mixer.getTrackInput(instrument);
+    return this.studioBank.ensureLoaded(ctx, instrument, dest);
+  }
+
+  public preloadVoices(instruments: Iterable<MelodicInstrumentId>): void {
+    for (const inst of instruments) {
+      void this.preloadVoice(inst);
+    }
+  }
+
+  public getVoiceStatus(instrument: MelodicInstrumentId): VoiceLoadStatus {
+    return this.studioBank.getStatus(instrument);
+  }
+
+  public subscribeVoiceStatus(listener: () => void): () => void {
+    return this.studioBank.subscribe(listener);
+  }
+
   public playNote(
     instrument: MelodicInstrumentId,
     opts: NoteTriggerOptions
@@ -205,6 +228,12 @@ export class InstrumentManager {
 
     const trackId: TrackId = instrument;
     const dest = this.mixer.getTrackInput(trackId);
+
+    // Prefer studio-recorded acoustic multi-samples when loaded; seamlessly
+    // fall back to zero-latency offline DSP while downloading or when offline.
+    if (this.studioBank.tryPlayNote(ctx, instrument, dest, opts)) {
+      return;
+    }
 
     if (
       instrument === "marimba" ||

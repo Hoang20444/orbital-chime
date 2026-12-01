@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import type { MelodicInstrumentId } from "../audio/instruments/types.ts";
 import { midiToFreq } from "../audio/scales.ts";
 import { synthEngine } from "../audio/synthEngine.ts";
@@ -31,6 +31,7 @@ import {
 interface SongShowcasePopoverProps {
   locale: Locale;
   activeSongId: string | null;
+  activeTimbre?: MelodicInstrumentId;
   customSongs: CustomSongDraft[];
   onLoadSongWorld: (
     world: WorldState,
@@ -63,7 +64,7 @@ const TIMBRE_OPTIONS: {
   { id: "koto", labelEn: "Koto", labelVi: "Koto" },
   { id: "marimba", labelEn: "Maple", labelVi: "Gỗ Maple" },
   { id: "ceramic", labelEn: "Ceramic", labelVi: "Men Gốm" },
-  { id: "brass", labelEn: "Brass", labelVi: "Đồng Thau" },
+  { id: "brass", labelEn: "Brass Bell", labelVi: "Chuông Đồng" },
   { id: "musicBox", labelEn: "Music Box", labelVi: "Hộp Nhạc" },
   { id: "synthLead", labelEn: "Synth Lead", labelVi: "Synth Lead" },
 ];
@@ -82,26 +83,64 @@ const CATEGORY_TABS: {
 export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
   locale,
   activeSongId,
+  activeTimbre,
   customSongs,
   onLoadSongWorld,
   onOpenStudio,
   onDeleteCustomSong,
   onClose,
 }) => {
-  const [timbre, setTimbre] = useState<LeadVoiceChoice>("auto");
+  const [timbre, setTimbre] = useState<LeadVoiceChoice>(
+    () => activeTimbre ?? "auto"
+  );
   const [categoryFilter, setCategoryFilter] = useState<SongCategoryFilter>("all");
   const [motion, setMotion] = useState<SongMotionSettings>(() =>
     getSongMotionSettings()
   );
+  const [, setVoiceStatusTick] = useState(0);
+  const auditionSerialRef = useRef(0);
+
+  useEffect(() => {
+    setTimbre(activeTimbre ?? "auto");
+  }, [activeTimbre]);
 
   useEffect(() => {
     return subscribeSongMotion((next) => setMotion(next));
   }, []);
 
+  useEffect(() => {
+    return synthEngine.subscribeVoiceStatus(() => {
+      setVoiceStatusTick((v) => v + 1);
+    });
+  }, []);
+
+  const playVoiceAudition = (voice: MelodicInstrumentId) => {
+    const t0 = synthEngine.manager.getCurrentTime();
+    const auditionMidis =
+      voice === "strings"
+        ? [60, 67, 72]
+        : voice === "musicBox" || voice === "celesta"
+          ? [72, 76, 79]
+          : [60, 67, 76];
+    const spacing = voice === "strings" ? 0.025 : 0.085;
+    auditionMidis.forEach((midi, idx) => {
+      synthEngine.manager.playNote(voice, {
+        freq: midiToFreq(midi),
+        velocity: 0.62 + idx * 0.08,
+        when: t0 + idx * spacing,
+        duration: 1.55,
+        pan: (idx - 1) * 0.22,
+      });
+    });
+  };
+
   const handleSelectSong = (song: MarbleSongDef, choice: LeadVoiceChoice) => {
     synthEngine.unlock();
     synthEngine.playUiTick();
     const overrideVoice = choice === "auto" ? undefined : choice;
+    if (overrideVoice) {
+      void synthEngine.preloadVoice(overrideVoice);
+    }
     const world = sculptMarbleSong(song, overrideVoice);
     onLoadSongWorld(world, song.id, overrideVoice);
     onClose();
@@ -111,6 +150,7 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
     synthEngine.unlock();
     synthEngine.playUiTick();
     const chosenTimbre = nextTimbre ?? draft.leadVoice;
+    void synthEngine.preloadVoice(chosenTimbre);
     const song = draftToMarbleSongDef(draft);
     const world = sculptMarbleSong(song, chosenTimbre);
     onLoadSongWorld(world, draft.id, chosenTimbre);
@@ -119,28 +159,21 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
 
   const handleSelectTimbre = (nextChoice: LeadVoiceChoice) => {
     synthEngine.unlock();
+    const serial = ++auditionSerialRef.current;
     if (nextChoice === "auto") {
       synthEngine.playUiTick();
     } else {
-      const t0 = synthEngine.manager.getCurrentTime();
-      // Play an expressive mini-arpeggio (C4 -> G4 -> E5) with full natural acoustic decay
-      // so the player immediately hears the real instrument timbre and sustain character
-      const auditionMidis =
-        nextChoice === "strings"
-          ? [60, 67, 72]
-          : nextChoice === "musicBox" || nextChoice === "celesta"
-            ? [72, 76, 79]
-            : [60, 67, 76];
-      const spacing = nextChoice === "strings" ? 0.025 : 0.075;
-      auditionMidis.forEach((midi, idx) => {
-        synthEngine.manager.playNote(nextChoice, {
-          freq: midiToFreq(midi),
-          velocity: 0.58 + idx * 0.07,
-          when: t0 + idx * spacing,
-          duration: 1.45,
-          pan: (idx - 1) * 0.22,
+      const status = synthEngine.getVoiceStatus(nextChoice);
+      if (status === "ready" || status === "dsp" || status === "error") {
+        playVoiceAudition(nextChoice);
+      } else {
+        // Fetch studio sample bank and audition the real studio timbre as soon as ready
+        void synthEngine.preloadVoice(nextChoice).then(() => {
+          if (auditionSerialRef.current === serial) {
+            playVoiceAudition(nextChoice);
+          }
         });
-      });
+      }
     }
     setTimbre(nextChoice);
     const overrideVoice = nextChoice === "auto" ? undefined : nextChoice;
@@ -265,6 +298,8 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
         <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
           {TIMBRE_OPTIONS.map((opt) => {
             const active = timbre === opt.id;
+            const isLoading =
+              opt.id !== "auto" && synthEngine.getVoiceStatus(opt.id) === "loading";
             return (
               <button
                 key={opt.id}
@@ -275,8 +310,23 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
                   padding: "4px 9px",
                   fontSize: 11.5,
                   fontWeight: 600,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 5,
                 }}
               >
+                {isLoading && (
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      width: 6,
+                      height: 6,
+                      borderRadius: "50%",
+                      backgroundColor: "#E5B96F",
+                      boxShadow: "0 0 6px rgba(229,185,111,0.85)",
+                    }}
+                  />
+                )}
                 {locale === "vi" ? opt.labelVi : opt.labelEn}
               </button>
             );

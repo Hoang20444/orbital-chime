@@ -11,7 +11,7 @@ interface AudioBenchPopoverProps {
 
 const MELODIC_ITEMS: Array<{ id: MelodicInstrumentId; en: string; vi: string }> = [
   { id: "marimba", en: "Maple", vi: "Gỗ" },
-  { id: "brass", en: "Brass", vi: "Đồng" },
+  { id: "brass", en: "Brass Bell", vi: "Chuông Đồng" },
   { id: "ceramic", en: "Ceramic", vi: "Gốm" },
   { id: "bass", en: "Felt Bass", vi: "Trầm" },
   { id: "piano", en: "Piano", vi: "Piano" },
