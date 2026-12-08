@@ -265,6 +265,7 @@ export const App: React.FC = () => {
   const [scaleId, setScaleId] = useState<ScaleId>(DEFAULT_SONG.scaleId);
   const [bpm, setBpm] = useState(DEFAULT_SONG.bpm);
   const [followBall, setFollowBall] = useState(true);
+  const [autoFollowCycle, setAutoFollowCycle] = useState(false);
   const [simSpeed, setSimSpeed] = useState<0.55 | 0.7 | 0.85 | 1>(1);
   const [zoomPct, setZoomPct] = useState(66);
   const [, setUiTick] = useState(0);
@@ -283,18 +284,48 @@ export const App: React.FC = () => {
   const [cameraViewMode, setCameraViewMode] = useState<"perspective" | "front">("perspective");
   const cameraViewModeRef = useRef(cameraViewMode);
   cameraViewModeRef.current = cameraViewMode;
+  const [isMobile, setIsMobile] = useState<boolean>(() =>
+    typeof window !== "undefined" ? window.innerWidth <= 768 : false
+  );
+  const [mobileEditTools, setMobileEditTools] = useState(false);
+  const isMobileRef = useRef(isMobile);
+  isMobileRef.current = isMobile;
+  const mobileEditToolsRef = useRef(mobileEditTools);
+  mobileEditToolsRef.current = mobileEditTools;
+  const touchPointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchStateRef = useRef<{
+    startDist: number;
+    startZoom: number;
+    startMidX: number;
+    startMidY: number;
+    startFocusX: number;
+    startFocusY: number;
+  } | null>(null);
   const worldRef = useRef<WorldState>(sculptMarbleSong(DEFAULT_SONG));
   const undoStackRef = useRef<EditableSnapshot[]>([]);
   const redoStackRef = useRef<EditableSnapshot[]>([]);
   const dragRef = useRef<DragState>({ kind: "none" });
   const hoveredIdRef = useRef<string | null>(null);
   const vpRef = useRef<ViewportTransform>(computeViewport(1280, 720, 58, 78));
+  const initialEms = worldRef.current.emitters;
+  const initialFocusX =
+    initialEms.length > 0
+      ? (Math.min(...initialEms.map((e) => e.x)) + Math.max(...initialEms.map((e) => e.x))) * 0.5
+      : STAGE_W * 0.5;
+  const initialFocusY =
+    initialEms.length > 0
+      ? Math.min(...initialEms.map((e) => e.y)) + 135
+      : 220;
   const cameraRef = useRef<CameraState>({
     zoom: 0.66,
-    focusX: STAGE_W * 0.5,
-    focusY: 220,
+    focusX: initialFocusX,
+    focusY: initialFocusY,
   });
   const followBallRef = useRef(followBall);
+  const autoFollowCycleRef = useRef(autoFollowCycle);
+  autoFollowCycleRef.current = autoFollowCycle;
+  const autoFollowTimerRef = useRef(0);
+  const autoFollowLaneIdxRef = useRef(0);
   const simSpeedRef = useRef(simSpeed);
   simSpeedRef.current = simSpeed;
   const followedMarbleIdRef = useRef<number | null>(null);
@@ -308,6 +339,18 @@ export const App: React.FC = () => {
   modeRef.current = mode;
   selectedIdRef.current = selectedId;
   studioOpenRef.current = studioOpen;
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia("(max-width: 768px)");
+    const sync = () => {
+      setIsMobile(mq.matches);
+      if (!mq.matches) setMobileEditTools(false);
+    };
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
 
   const t = I18N[locale];
 
@@ -642,7 +685,16 @@ export const App: React.FC = () => {
       setIsPlaying(autoPlay);
       setFollowBall(true);
       followedMarbleIdRef.current = null;
-      cameraRef.current = { zoom: 0.66, focusX: STAGE_W * 0.5, focusY: 220 };
+      autoFollowTimerRef.current = 0;
+      autoFollowLaneIdxRef.current = 0;
+      const ems = newWorld.emitters;
+      const songFocusX =
+        ems.length > 0
+          ? (Math.min(...ems.map((e) => e.x)) + Math.max(...ems.map((e) => e.x))) * 0.5
+          : STAGE_W * 0.5;
+      const songFocusY =
+        ems.length > 0 ? Math.min(...ems.map((e) => e.y)) + 135 : 220;
+      cameraRef.current = { zoom: 0.66, focusX: songFocusX, focusY: songFocusY };
       setZoomPct(66);
       setSelectedId(null);
       setShowTip(false);
@@ -861,6 +913,53 @@ export const App: React.FC = () => {
     window.setTimeout(() => setShareCopied(false), 1800);
   }, []);
 
+  const handleCycleMarble = useCallback(() => {
+    const world = worldRef.current;
+    const marbles = world.marbles;
+    autoFollowTimerRef.current = 0;
+
+    if (autoFollowCycleRef.current) {
+      let maxPieceY = STAGE_H;
+      for (const b of world.bars) {
+        if (b.ay > maxPieceY) maxPieceY = b.ay;
+        if (b.by > maxPieceY) maxPieceY = b.by;
+      }
+      for (const r of world.rails) {
+        if (r.y > maxPieceY) maxPieceY = r.y;
+      }
+      const activeMarbles = marbles.filter((m) => m.y <= maxPieceY + 75);
+      const pool = activeMarbles.length > 0 ? activeMarbles : marbles;
+      if (pool.length === 0) {
+        followedMarbleIdRef.current = null;
+        syncUi();
+        return;
+      }
+      const lead = pool[pool.length - 1];
+      const orderedWave = pool
+        .filter((m) => Math.abs(m.y - lead.y) <= 460)
+        .sort((a, b) => a.id - b.id);
+      if (orderedWave.length === 0) {
+        followedMarbleIdRef.current = null;
+      } else {
+        const curIdx = orderedWave.findIndex((m) => m.id === followedMarbleIdRef.current);
+        const nextIdx = curIdx >= 0 ? (curIdx + 1) % orderedWave.length : 0;
+        followedMarbleIdRef.current = orderedWave[nextIdx].id;
+        autoFollowLaneIdxRef.current = nextIdx;
+      }
+      syncUi();
+      return;
+    }
+
+    if (followedMarbleIdRef.current === null) {
+      followedMarbleIdRef.current = marbles[0]?.id ?? null;
+    } else {
+      const idx = marbles.findIndex((m) => m.id === followedMarbleIdRef.current);
+      followedMarbleIdRef.current =
+        idx >= 0 && idx + 1 < marbles.length ? marbles[idx + 1].id : null;
+    }
+    syncUi();
+  }, [syncUi]);
+
   // Keyboard shortcuts: Space, 1-4, Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z, Delete, R, H
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -892,17 +991,29 @@ export const App: React.FC = () => {
         handleResetOrClear();
       } else if (e.key.toLowerCase() === "f") {
         setFollowBall((v) => !v);
+      } else if (e.key.toLowerCase() === "a") {
+        setAutoFollowCycle((prev) => {
+          const next = !prev;
+          if (next) {
+            setFollowBall(true);
+            autoFollowTimerRef.current = 0;
+            autoFollowLaneIdxRef.current = 0;
+          } else {
+            followedMarbleIdRef.current = null;
+          }
+          return next;
+        });
       } else if (e.key === "0") {
         setFollowBall(false);
+        setAutoFollowCycle(false);
         followedMarbleIdRef.current = null;
         cameraRef.current = { zoom: 1, focusX: STAGE_W * 0.5, focusY: STAGE_H * 0.5 };
         setZoomPct(100);
       } else if (e.key === "Tab" && followBallRef.current) {
         const marbles = worldRef.current.marbles;
-        if (marbles.length > 1) {
+        if (marbles.length > 1 || followedMarbleIdRef.current !== null) {
           e.preventDefault();
-          const idx = marbles.findIndex((m) => m.id === followedMarbleIdRef.current);
-          followedMarbleIdRef.current = marbles[(idx + 1) % marbles.length].id;
+          handleCycleMarble();
         }
       } else if (e.key === "1") {
         setActiveTool("marimba");
@@ -917,6 +1028,7 @@ export const App: React.FC = () => {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
+    handleCycleMarble,
     handleDeleteSelected,
     handleRedo,
     handleResetOrClear,
@@ -1091,31 +1203,125 @@ export const App: React.FC = () => {
         const topMargin = rect.width < 760 ? 102 : 56;
         const bottomMargin = rect.width < 760 ? 114 : 78;
 
-        // Follow-ball camera tracking (keeps tracked marble smoothly centered)
+        // Follow-ball camera tracking:
+        // 1) Auto-Alternating mode: smoothly pans between active marbles on musical phrase intervals
+        // 2) Single-locked mode: tracks a manually chosen marble
+        // 3) Ensemble Parallel mode (default): frames all active parallel marbles together
         const cam = cameraRef.current;
         if (followBallRef.current) {
           const marbles = world.marbles;
-          const target =
-            marbles.find((m) => m.id === followedMarbleIdRef.current) ??
-            marbles.find((m) => m.y >= -40 && m.y <= STAGE_H + 80) ??
-            marbles[0] ??
-            null;
-          if (target) {
-            followedMarbleIdRef.current = target.id;
-            const alpha = isPlayingRef.current ? accumulator / FIXED_DT : 1;
-            const tx = target.prevX + (target.x - target.prevX) * alpha;
-            const ty =
-              target.prevY +
-              (target.y - target.prevY) * alpha +
-              Math.max(-14, Math.min(28, target.vy * 0.06));
-            const kx = Math.min(1, rawDt * 2.4);
-            const ky = Math.min(1, rawDt * 3.4);
-            cam.focusX += (tx - cam.focusX) * kx;
-            cam.focusY += (ty - cam.focusY) * ky;
+          const alpha = isPlayingRef.current ? accumulator / FIXED_DT : 1;
+
+          if (marbles.length > 0) {
+            let maxPieceY = STAGE_H;
+            for (const b of world.bars) {
+              if (b.ay > maxPieceY) maxPieceY = b.ay;
+              if (b.by > maxPieceY) maxPieceY = b.by;
+            }
+            for (const r of world.rails) {
+              if (r.y > maxPieceY) maxPieceY = r.y;
+            }
+            const activeMarbles = marbles.filter((m) => m.y <= maxPieceY + 75);
+            const pool = activeMarbles.length > 0 ? activeMarbles : marbles;
+            const lead = pool[pool.length - 1];
+            const waveMarbles = pool.filter((m) => Math.abs(m.y - lead.y) <= 460);
+
+            if (autoFollowCycleRef.current) {
+              const orderedWave = [...waveMarbles].sort((a, b) => a.id - b.id);
+              const switchSec = Math.max(
+                6.0,
+                Math.min(8.0, (12 * 60) / Math.max(60, world.bpm || 110))
+              );
+              let target =
+                followedMarbleIdRef.current !== null
+                  ? orderedWave.find((m) => m.id === followedMarbleIdRef.current) ?? null
+                  : null;
+
+              if (!target && orderedWave.length > 0) {
+                const idx = autoFollowLaneIdxRef.current % orderedWave.length;
+                target = orderedWave[idx];
+                followedMarbleIdRef.current = target.id;
+                autoFollowTimerRef.current = 0;
+              } else if (target && orderedWave.length > 1 && isPlayingRef.current) {
+                autoFollowTimerRef.current += rawDt;
+                if (autoFollowTimerRef.current >= switchSec) {
+                  const curIdx = orderedWave.findIndex((m) => m.id === target!.id);
+                  const nextIdx = (curIdx + 1) % orderedWave.length;
+                  target = orderedWave[nextIdx];
+                  followedMarbleIdRef.current = target.id;
+                  autoFollowLaneIdxRef.current = nextIdx;
+                  autoFollowTimerRef.current = 0;
+                }
+              }
+
+              if (target) {
+                const tx = target.prevX + (target.x - target.prevX) * alpha;
+                const ty =
+                  target.prevY +
+                  (target.y - target.prevY) * alpha +
+                  Math.max(-14, Math.min(28, target.vy * 0.06));
+                const kx = Math.min(1, rawDt * 2.2);
+                const ky = Math.min(1, rawDt * 3.2);
+                cam.focusX += (tx - cam.focusX) * kx;
+                cam.focusY += (ty - cam.focusY) * ky;
+              }
+            } else {
+              const lockedTarget =
+                followedMarbleIdRef.current !== null
+                  ? marbles.find((m) => m.id === followedMarbleIdRef.current) ?? null
+                  : null;
+
+              if (followedMarbleIdRef.current !== null && !lockedTarget) {
+                followedMarbleIdRef.current = null;
+              }
+
+              if (lockedTarget) {
+                const tx = lockedTarget.prevX + (lockedTarget.x - lockedTarget.prevX) * alpha;
+                const ty =
+                  lockedTarget.prevY +
+                  (lockedTarget.y - lockedTarget.prevY) * alpha +
+                  Math.max(-14, Math.min(28, lockedTarget.vy * 0.06));
+                const kx = Math.min(1, rawDt * 2.4);
+                const ky = Math.min(1, rawDt * 3.4);
+                cam.focusX += (tx - cam.focusX) * kx;
+                cam.focusY += (ty - cam.focusY) * ky;
+              } else {
+                let minX = Infinity;
+                let maxX = -Infinity;
+                let minY = Infinity;
+                let maxY = -Infinity;
+                let sumVy = 0;
+                for (const m of waveMarbles) {
+                  const mx = m.prevX + (m.x - m.prevX) * alpha;
+                  const my = m.prevY + (m.y - m.prevY) * alpha;
+                  if (mx < minX) minX = mx;
+                  if (mx > maxX) maxX = mx;
+                  if (my < minY) minY = my;
+                  if (my > maxY) maxY = my;
+                  sumVy += m.vy;
+                }
+                const avgVy = sumVy / Math.max(1, waveMarbles.length);
+                const tx = (minX + maxX) * 0.5;
+                const ty =
+                  (minY + maxY) * 0.5 + Math.max(-14, Math.min(28, avgVy * 0.06));
+                const kx = Math.min(1, rawDt * 2.6);
+                const ky = Math.min(1, rawDt * 3.6);
+                cam.focusX += (tx - cam.focusX) * kx;
+                cam.focusY += (ty - cam.focusY) * ky;
+              }
+            }
           } else {
             followedMarbleIdRef.current = null;
-            const fallbackX = world.emitters[0]?.x ?? STAGE_W * 0.5;
-            const fallbackY = world.emitters[0]?.y ?? STAGE_H * 0.5;
+            autoFollowTimerRef.current = 0;
+            const ems = world.emitters;
+            const fallbackX =
+              ems.length > 0
+                ? (Math.min(...ems.map((e) => e.x)) + Math.max(...ems.map((e) => e.x))) * 0.5
+                : STAGE_W * 0.5;
+            const fallbackY =
+              ems.length > 0
+                ? Math.min(...ems.map((e) => e.y)) + 135
+                : STAGE_H * 0.5;
             const k = Math.min(1, rawDt * 5);
             cam.focusX += (fallbackX - cam.focusX) * k;
             cam.focusY += (fallbackY - cam.focusY) * k;
@@ -1348,6 +1554,30 @@ export const App: React.FC = () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
+
+    // Track multi-touch pointers for smooth 2-finger pinch-to-zoom & pan on mobile
+    if (e.pointerType === "touch") {
+      touchPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      canvas.setPointerCapture(e.pointerId);
+      if (touchPointersRef.current.size === 2) {
+        const pts = Array.from(touchPointersRef.current.values());
+        const dist = Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+        const midX = (pts[0].x + pts[1].x) * 0.5;
+        const midY = (pts[0].y + pts[1].y) * 0.5;
+        pinchStateRef.current = {
+          startDist: dist,
+          startZoom: cameraRef.current.zoom,
+          startMidX: midX,
+          startMidY: midY,
+          startFocusX: cameraRef.current.focusX,
+          startFocusY: cameraRef.current.focusY,
+        };
+        dragRef.current = { kind: "none" };
+        if (followBallRef.current) setFollowBall(false);
+        return;
+      }
+    }
+
     const pt =
       (is3dRef.current && renderer3dRef.current
         ? renderer3dRef.current.screenToStage(e.clientX, e.clientY, rect)
@@ -1359,12 +1589,32 @@ export const App: React.FC = () => {
         (m) => distSq(pt.x, pt.y, m.x, m.y) <= (m.radius + 14) ** 2
       );
       if (clickedMarble) {
+        setAutoFollowCycle(false);
         followedMarbleIdRef.current = clickedMarble.id;
+        syncUi();
         return;
       }
     }
 
     const hit = hitTestWorld(pt.x, pt.y);
+
+    // On mobile in Songs viewing mode (when edit tools are closed), 1-finger touch drag pans camera
+    if (
+      e.pointerType === "touch" &&
+      modeRef.current === "songs" &&
+      !mobileEditToolsRef.current &&
+      !hit
+    ) {
+      if (followBallRef.current) setFollowBall(false);
+      dragRef.current = {
+        kind: "pan_camera",
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        origFocusX: cameraRef.current.focusX,
+        origFocusY: cameraRef.current.focusY,
+      };
+      return;
+    }
 
     if (e.button === 1 || (e.button === 2 && !hit)) {
       if (followBallRef.current) setFollowBall(false);
@@ -1521,6 +1771,26 @@ export const App: React.FC = () => {
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    if (e.pointerType === "touch" && touchPointersRef.current.has(e.pointerId)) {
+      touchPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touchPointersRef.current.size === 2 && pinchStateRef.current) {
+        const pts = Array.from(touchPointersRef.current.values());
+        const dist = Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+        const midX = (pts[0].x + pts[1].x) * 0.5;
+        const midY = (pts[0].y + pts[1].y) * 0.5;
+        const ps = pinchStateRef.current;
+        const nextZoom = Math.max(
+          0.38,
+          Math.min(2.6, ps.startZoom * (dist / ps.startDist))
+        );
+        cameraRef.current.zoom = nextZoom;
+        const s = vpRef.current.scale || 1;
+        cameraRef.current.focusX = ps.startFocusX - (midX - ps.startMidX) / s;
+        cameraRef.current.focusY = ps.startFocusY - (midY - ps.startMidY) / s;
+        setZoomPct(Math.round(nextZoom * 100));
+        return;
+      }
+    }
     const rect = canvas.getBoundingClientRect();
     const pt =
       (is3dRef.current && renderer3dRef.current
@@ -1632,7 +1902,13 @@ export const App: React.FC = () => {
     }
   };
 
-  const handlePointerUp = () => {
+  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType === "touch") {
+      touchPointersRef.current.delete(e.pointerId);
+      if (touchPointersRef.current.size < 2) {
+        pinchStateRef.current = null;
+      }
+    }
     const drag = dragRef.current;
     if (drag.kind === "pan_camera") {
       dragRef.current = { kind: "none" };
@@ -1794,6 +2070,52 @@ export const App: React.FC = () => {
           setStyleModalOpen((v) => !v);
         }}
         activeStyleAccentHex={activeStyleAccentHex}
+        isMobile={isMobile}
+        is3d={is3d}
+        onToggle3d={() => {
+          synthEngine.unlock();
+          synthEngine.playUiTick();
+          setIs3d((v) => !v);
+        }}
+        cameraViewMode={cameraViewMode}
+        onToggleCameraView={() => {
+          synthEngine.unlock();
+          synthEngine.playUiTick();
+          setCameraViewMode((m) => (m === "perspective" ? "front" : "perspective"));
+        }}
+        simSpeed={simSpeed}
+        onCycleSimSpeed={() => {
+          synthEngine.unlock();
+          synthEngine.playUiTick();
+          setSimSpeed((s) =>
+            s === 0.7 ? 0.55 : s === 0.55 ? 1 : s === 1 ? 0.85 : 0.7
+          );
+        }}
+        zoomPct={zoomPct}
+        onResetZoom={() => {
+          const defaultZoom = mode === "songs" ? 0.66 : 1;
+          const ems = worldRef.current.emitters;
+          const fx =
+            ems.length > 0
+              ? (Math.min(...ems.map((e) => e.x)) + Math.max(...ems.map((e) => e.x))) * 0.5
+              : STAGE_W * 0.5;
+          cameraRef.current = {
+            zoom: defaultZoom,
+            focusX: fx,
+            focusY: mode === "songs" ? (ems.length > 0 ? Math.min(...ems.map((e) => e.y)) + 135 : 220) : STAGE_H * 0.5,
+          };
+          setZoomPct(Math.round(defaultZoom * 100));
+        }}
+        motionPanelOpen={motionPanelOpen}
+        onToggleMotionPanel={() => {
+          synthEngine.unlock();
+          synthEngine.playUiTick();
+          setMotionPanelOpen((v) => !v);
+        }}
+        hasCustomMotion={
+          Math.abs(songMotion.fallSpeedScale - DEFAULT_FALL_SPEED_SCALE) > 0.01 ||
+          Math.abs(songMotion.barSpacingScale - DEFAULT_BAR_SPACING_SCALE) > 0.01
+        }
       />
 
       <BackgroundGalleryModal
@@ -1961,7 +2283,8 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {/* Camera HUD: Follow Ball & Mouse-Wheel Zoom — dynamically positioned below measured TopBar */}
+      {/* Desktop Camera HUD: on mobile these controls live inside TopBar drawer + Bottom Dock */}
+      {!isMobile && (
       <div className="hud-camera-bar">
         <button
           type="button"
@@ -2045,18 +2368,65 @@ export const App: React.FC = () => {
           <span>{locale === "vi" ? "Theo dõi bóng" : "Follow Ball"}</span>
         </button>
 
-        {followBall && worldRef.current.marbles.length > 1 && (
+        {followBall &&
+          (worldRef.current.emitters.length > 1 ||
+            worldRef.current.marbles.length > 1 ||
+            followedMarbleIdRef.current !== null) && (
+            <button
+              type="button"
+              onClick={() => {
+                synthEngine.unlock();
+                synthEngine.playUiTick();
+                setAutoFollowCycle((prev) => {
+                  const next = !prev;
+                  if (next) {
+                    autoFollowTimerRef.current = 0;
+                    autoFollowLaneIdxRef.current = 0;
+                  } else {
+                    followedMarbleIdRef.current = null;
+                  }
+                  return next;
+                });
+              }}
+              className={`hw-btn ${autoFollowCycle ? "is-selected" : ""}`}
+              style={{
+                padding: "4px 8px",
+                fontSize: 11.5,
+                fontWeight: 600,
+                display: "flex",
+                alignItems: "center",
+                gap: 4,
+                color: autoFollowCycle ? "#E8CFA4" : undefined,
+              }}
+              title={
+                locale === "vi"
+                  ? "Tự động chuyển camera luân phiên mượt mà giữa các quả bóng theo nhịp nhạc (Phím A)"
+                  : "Auto-alternate camera smoothly across marbles in rhythm (Key A)"
+              }
+            >
+              <span>{locale === "vi" ? "Luân phiên" : "Auto"}</span>
+            </button>
+          )}
+
+        {followBall && (worldRef.current.marbles.length > 1 || followedMarbleIdRef.current !== null) && (
           <button
             type="button"
-            onClick={() => {
-              const marbles = worldRef.current.marbles;
-              const idx = marbles.findIndex((m) => m.id === followedMarbleIdRef.current);
-              followedMarbleIdRef.current = marbles[(idx + 1) % marbles.length].id;
-              syncUi();
-            }}
-            className="hw-btn"
+            onClick={handleCycleMarble}
+            className={`hw-btn ${!autoFollowCycle && followedMarbleIdRef.current !== null ? "is-selected" : ""}`}
             style={{ padding: "4px 7px", fontSize: 11.5, fontWeight: 600 }}
-            title={locale === "vi" ? "Đổi bóng theo dõi (Tab)" : "Next marble (Tab)"}
+            title={
+              locale === "vi"
+                ? autoFollowCycle
+                  ? "Chuyển ngay sang quả bóng kế tiếp (Tab)"
+                  : followedMarbleIdRef.current === null
+                    ? "Đang theo dõi song song tất cả bóng — nhấn để khóa 1 bóng (Tab)"
+                    : "Đổi bóng theo dõi / Quay lại xem song song tất cả (Tab)"
+                : autoFollowCycle
+                  ? "Jump to next marble immediately (Tab)"
+                  : followedMarbleIdRef.current === null
+                    ? "Framing all parallel marbles — click to focus one (Tab)"
+                    : "Cycle marble / Return to parallel view (Tab)"
+            }
           >
             ↻
           </button>
@@ -2088,6 +2458,7 @@ export const App: React.FC = () => {
           type="button"
           onClick={() => {
             setFollowBall(false);
+            setAutoFollowCycle(false);
             followedMarbleIdRef.current = null;
             cameraRef.current = { zoom: 1, focusX: STAGE_W * 0.5, focusY: STAGE_H * 0.5 };
             setZoomPct(100);
@@ -2135,16 +2506,19 @@ export const App: React.FC = () => {
           </button>
         )}
       </div>
+      )}
 
       {activeSongId !== null && motionPanelOpen && (
         <div
           className="hud-surface"
           style={{
             position: "fixed",
-            top: "calc(var(--topbar-height, 64px) + 46px)",
-            right: 12,
-            zIndex: 35,
-            width: 248,
+            top: isMobile
+              ? "calc(var(--topbar-height, 54px) + 8px)"
+              : "calc(var(--topbar-height, 64px) + 46px)",
+            right: isMobile ? 8 : 12,
+            zIndex: 42,
+            width: isMobile ? "min(290px, calc(100vw - 16px))" : 248,
             padding: "11px 12px",
             borderRadius: 14,
             display: "flex",
@@ -2252,6 +2626,8 @@ export const App: React.FC = () => {
 
       <DockBar
         t={t}
+        locale={locale}
+        isMobile={isMobile}
         mode={mode}
         isPlaying={isPlaying}
         onTogglePlay={handleTogglePlay}
@@ -2271,6 +2647,51 @@ export const App: React.FC = () => {
         onShareLink={handleShareLink}
         shareCopied={shareCopied}
         showTip={showTip && mode === "create"}
+        followBall={followBall}
+        onToggleFollowBall={() => {
+          synthEngine.unlock();
+          synthEngine.playUiTick();
+          setFollowBall((v) => !v);
+        }}
+        autoFollowCycle={autoFollowCycle}
+        onToggleAutoFollow={() => {
+          synthEngine.unlock();
+          synthEngine.playUiTick();
+          setAutoFollowCycle((prev) => {
+            const next = !prev;
+            if (next) {
+              setFollowBall(true);
+              autoFollowTimerRef.current = 0;
+              autoFollowLaneIdxRef.current = 0;
+            } else {
+              followedMarbleIdRef.current = null;
+            }
+            return next;
+          });
+        }}
+        canCycleMarble={
+          worldRef.current.emitters.length > 1 ||
+          worldRef.current.marbles.length > 1 ||
+          followedMarbleIdRef.current !== null
+        }
+        isLockedSingleMarble={followedMarbleIdRef.current !== null}
+        onCycleMarble={handleCycleMarble}
+        onOpenGallery={() => {
+          setStyleModalOpen(false);
+          setGalleryOpen((v) => !v);
+        }}
+        activeBgAccentHex={activeBgAccentHex}
+        onOpenStyleModal={() => {
+          setGalleryOpen(false);
+          setStyleModalOpen((v) => !v);
+        }}
+        activeStyleAccentHex={activeStyleAccentHex}
+        mobileEditTools={mobileEditTools}
+        onToggleMobileEditTools={() => {
+          synthEngine.unlock();
+          synthEngine.playUiTick();
+          setMobileEditTools((v) => !v);
+        }}
       />
     </div>
   );

@@ -209,14 +209,13 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
   return (
     <div
       style={{
-        position: "absolute",
-        top: "calc(100% + 10px)",
+        position: "fixed",
+        top: "calc(var(--topbar-height, 56px) + 8px)",
         ...(align === "center"
           ? { left: "50%", transform: "translateX(-50%)" }
-          : { right: 0 }),
-        width: 392,
-        maxWidth: "calc(100vw - 24px)",
-        maxHeight: "min(78dvh, 620px)",
+          : { right: 12 }),
+        width: "min(392px, calc(100vw - 16px))",
+        maxHeight: "calc(100dvh - var(--topbar-height, 56px) - 24px)",
         overflowY: "auto",
         backgroundColor: "#191E30",
         border: "1px solid var(--border-strong)",
@@ -227,6 +226,7 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
         display: "flex",
         flexDirection: "column",
         gap: 11,
+        pointerEvents: "auto",
       }}
     >
       {/* Header */}

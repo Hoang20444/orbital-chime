@@ -591,7 +591,7 @@ export class OrbitalRenderer3D {
     this.scene.environment = this.envTexture;
     this.pbrBank = new ProceduralPbrBank(this.renderer.capabilities.getMaxAnisotropy());
 
-    this.camera = new THREE.PerspectiveCamera(34, 16 / 9, 10, 6000);
+    this.camera = new THREE.PerspectiveCamera(34, 16 / 9, 10, 12000);
     this.scene.add(this.camera);
     this.focusWashMaterial = createWorldFocusWashMaterial();
     this.focusWashMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.focusWashMaterial);
@@ -1084,7 +1084,9 @@ export class OrbitalRenderer3D {
     const zoom = Math.max(0.28, Math.min(2.6, cameraState.zoom));
     const fovRad = (this.camera.fov * Math.PI) / 180;
     const baseDist = (STAGE_H * 1.32) / (2 * Math.tan(fovRad * 0.5));
-    const dist = baseDist / zoom;
+    const aspectScale =
+      this.camera.aspect < 1.18 ? Math.max(0.34, this.camera.aspect / 1.18) : 1;
+    const dist = baseDist / (zoom * aspectScale);
 
     const fx = cameraState.focusX;
     const fy = -cameraState.focusY;
@@ -1093,7 +1095,15 @@ export class OrbitalRenderer3D {
       this.camera.position.set(fx, fy + dist * 0.04, dist * 0.998);
       this.camera.lookAt(fx, fy, 0);
     } else {
-      this.camera.position.set(fx + dist * 0.43, fy + dist * 0.25, dist * 0.87);
+      const isNarrowPortrait = this.camera.aspect < 0.85;
+      const latFactor = isNarrowPortrait ? 0.22 : 0.43;
+      const vertFactor = isNarrowPortrait ? 0.18 : 0.25;
+      const zFactor = isNarrowPortrait ? 0.94 : 0.87;
+      this.camera.position.set(
+        fx + dist * latFactor,
+        fy + dist * vertFactor,
+        dist * zFactor
+      );
       this.camera.lookAt(fx, fy, -14);
     }
     this.camera.updateMatrixWorld();

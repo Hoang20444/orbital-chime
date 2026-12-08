@@ -79,6 +79,62 @@ interface WaypointNote extends SongHitNote {
   pieceKind?: "bar";
 }
 
+interface MasterTimeline {
+  points: Array<{ beat: number; y: number }>;
+  slopeYPerBeat: number;
+}
+
+function createMasterTimeline(
+  samples: Array<{ beat: number; y: number }>,
+  fallbackSlopeYPerBeat: number
+): MasterTimeline | undefined {
+  if (samples.length === 0) return undefined;
+  const sorted = [...samples].sort((a, b) => a.beat - b.beat);
+  const deduped: Array<{ beat: number; y: number }> = [];
+  for (const pt of sorted) {
+    const prev = deduped[deduped.length - 1];
+    if (prev && Math.abs(pt.beat - prev.beat) < 1e-4) {
+      prev.y = pt.y;
+    } else {
+      deduped.push({ beat: pt.beat, y: pt.y });
+    }
+  }
+  let slopeYPerBeat = fallbackSlopeYPerBeat;
+  if (deduped.length >= 2) {
+    const first = deduped[0];
+    const last = deduped[deduped.length - 1];
+    const db = last.beat - first.beat;
+    if (db > 0.5) {
+      slopeYPerBeat = Math.max(36, Math.min(135, (last.y - first.y) / db));
+    }
+  }
+  return { points: deduped, slopeYPerBeat };
+}
+
+function sampleMasterTimelineY(tl: MasterTimeline, beat: number): number {
+  const pts = tl.points;
+  if (pts.length === 0) return 225;
+  if (beat <= pts[0].beat) {
+    return pts[0].y + (beat - pts[0].beat) * tl.slopeYPerBeat;
+  }
+  const last = pts[pts.length - 1];
+  if (beat >= last.beat) {
+    return last.y + (beat - last.beat) * tl.slopeYPerBeat;
+  }
+  let lo = 0;
+  let hi = pts.length - 1;
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1;
+    if (pts[mid].beat <= beat) lo = mid;
+    else hi = mid;
+  }
+  const a = pts[lo];
+  const b = pts[hi];
+  const span = Math.max(1e-4, b.beat - a.beat);
+  const t = (beat - a.beat) / span;
+  return a.y + (b.y - a.y) * t;
+}
+
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
@@ -170,18 +226,27 @@ function solveExactBounce(
 function buildContinuousWaypoints(
   chain: SongPhraseChain,
   bpm: number,
-  allowSilentGuideBars: boolean
+  allowSilentGuideBars: boolean,
+  multiChain = false,
+  hasMasterTimeline = false
 ): WaypointNote[] {
-  // Never emit bumpers in Songs. Keep musical rests whole on primary pass so Single & Chained Dual Rails
-  // bridge them seamlessly; only split long pauses with silent guide bars in fallback mode if needed.
-  const maxGapBeats = Math.max(1.4, (1.15 * bpm) / 60);
+  // Never emit bumpers in Songs. Keep medium musical rests whole on primary pass so Single & Chained
+  // Dual Rails bridge them seamlessly; on multi-chain follower tracks cap single hop duration (~0.95s)
+  // so sparse bass/harmony marbles never plunge below Chain 0 during long rests at 1.0x gravity.
+  const maxGapBeats = allowSilentGuideBars
+    ? Math.max(1.25, (1.05 * bpm) / 60)
+    : hasMasterTimeline
+      ? Math.max(1.25, (1.12 * bpm) / 60)
+      : multiChain
+        ? Math.max(2.05, (1.55 * bpm) / 60)
+        : Infinity;
   const out: WaypointNote[] = [];
 
   for (let i = 0; i < chain.notes.length; i++) {
     const curr = chain.notes[i];
     out.push({ ...curr, pieceKind: "bar" });
 
-    if (allowSilentGuideBars && i < chain.notes.length - 1) {
+    if (i < chain.notes.length - 1 && Number.isFinite(maxGapBeats)) {
       const next = chain.notes[i + 1];
       const gap = next.beat - curr.beat;
       if (gap > maxGapBeats) {
@@ -725,7 +790,9 @@ function tryPlaceMidSongDualRail(
   existingRailGeoms: RailGeometry[],
   effectiveGravity: number,
   fallSpeedScale: number,
-  barSpacingScale: number
+  barSpacingScale: number,
+  targetEndY?: number,
+  maxSyncYErr?: number
 ): {
   bar: BarPiece;
   rails: TransferRailPiece[];
@@ -760,6 +827,13 @@ function tryPlaceMidSongDualRail(
   const orderedDirs =
     bouncePrefDir === primaryDir ? [primaryDir, -primaryDir] : [primaryDir, bouncePrefDir];
   let probeBudget = 16;
+  let bestResult: {
+    bar: BarPiece;
+    rails: TransferRailPiece[];
+    railGeoms: RailGeometry[];
+    endX: number;
+    yErr: number;
+  } | null = null;
 
   for (let dIdx = 0; dIdx < orderedDirs.length && probeBudget > 0; dIdx++) {
     const railDir = orderedDirs[dIdx];
@@ -1077,16 +1151,41 @@ function tryPlaceMidSongDualRail(
           continue;
         }
 
-        return {
+        const yErr = targetEndY !== undefined ? Math.abs(m.y - targetEndY) : 0;
+        if (targetEndY !== undefined && maxSyncYErr !== undefined && yErr > maxSyncYErr) {
+          continue;
+        }
+
+        const candResult = {
           bar: chosenBar,
           rails: [rail],
           railGeoms: [railGeom],
           endX: m.x,
+          yErr,
         };
+        if (targetEndY === undefined || yErr <= 95) {
+          return {
+            bar: candResult.bar,
+            rails: candResult.rails,
+            railGeoms: candResult.railGeoms,
+            endX: candResult.endX,
+          };
+        }
+        if (!bestResult || yErr < bestResult.yErr) {
+          bestResult = candResult;
+        }
       }
     }
   }
 
+  if (bestResult) {
+    return {
+      bar: bestResult.bar,
+      rails: bestResult.rails,
+      railGeoms: bestResult.railGeoms,
+      endX: bestResult.endX,
+    };
+  }
   return null;
 }
 
@@ -1114,7 +1213,9 @@ function tryPlaceChainedDualRails(
   existingRailGeoms: RailGeometry[],
   effectiveGravity: number,
   fallSpeedScale: number,
-  _barSpacingScale: number
+  _barSpacingScale: number,
+  targetEndY?: number,
+  maxSyncYErr?: number
 ): {
   bar: BarPiece;
   rails: TransferRailPiece[];
@@ -1127,6 +1228,13 @@ function tryPlaceChainedDualRails(
   const primaryDir = curState.x > midCorridor ? -1 : 1;
   const dirs = [primaryDir];
   const variantsA = rotatedCurvedVariants(cIdx * 3 + midRailCount * 2 + musicIdx).slice(0, 2);
+  let bestChainResult: {
+    bar: BarPiece;
+    rails: TransferRailPiece[];
+    railGeoms: RailGeometry[];
+    endX: number;
+    yErr: number;
+  } | null = null;
 
   const spec = MATERIALS[barNote.material];
   const minDist = MARBLE_RADIUS + spec.thickness * 0.5;
@@ -1454,17 +1562,41 @@ function tryPlaceChainedDualRails(
             continue;
           }
 
-          return {
+          const yErr = targetEndY !== undefined ? Math.abs(m.y - targetEndY) : 0;
+          if (targetEndY !== undefined && maxSyncYErr !== undefined && yErr > maxSyncYErr) {
+            continue;
+          }
+          const candRes = {
             bar: chosenBar,
             rails: [railA, railB],
             railGeoms: [geomA, geomB],
             endX: m.x,
+            yErr,
           };
+          if (targetEndY === undefined || yErr <= 115) {
+            return {
+              bar: candRes.bar,
+              rails: candRes.rails,
+              railGeoms: candRes.railGeoms,
+              endX: candRes.endX,
+            };
+          }
+          if (!bestChainResult || yErr < bestChainResult.yErr) {
+            bestChainResult = candRes;
+          }
         }
       }
     }
   }
 
+  if (bestChainResult) {
+    return {
+      bar: bestChainResult.bar,
+      rails: bestChainResult.rails,
+      railGeoms: bestChainResult.railGeoms,
+      endX: bestChainResult.endX,
+    };
+  }
   return null;
 }
 
@@ -1483,7 +1615,8 @@ function buildChainSculpture(
   multiChain: boolean,
   maxMidRails = 24,
   allowLeadRail = true,
-  skipRailWaypoints?: ReadonlySet<number>
+  skipRailWaypoints?: ReadonlySet<number>,
+  masterTimeline?: MasterTimeline
 ): {
   emitter: Emitter;
   bars: BarPiece[];
@@ -1491,9 +1624,16 @@ function buildChainSculpture(
   rails: TransferRailPiece[];
   railWaypointMap: Map<string, number>;
   barWaypointMap: Map<string, number>;
+  beatYTrack: Array<{ beat: number; y: number }>;
 } {
   const beatPerTick = (song.bpm / 60) * FIXED_DT;
-  const waypoints = buildContinuousWaypoints(chain, song.bpm, allowExtraMidRelays);
+  const waypoints = buildContinuousWaypoints(
+    chain,
+    song.bpm,
+    allowExtraMidRelays,
+    multiChain,
+    Boolean(masterTimeline)
+  );
   const baseBarLen = Math.max(56, Math.min(96, chain.barLen || 64));
   const xs = layoutZigzagX(
     chain,
@@ -1517,7 +1657,9 @@ function buildChainSculpture(
   const phaseOffset = Math.max(0, firstNote.beat);
   const emitTick = Math.round(phaseOffset / beatPerTick);
   const note0TargetX = round2(xs[0]);
-  const note0TargetY = round2(masterTopY + firstNote.beat * yPerBeat * 0.65);
+  const note0TargetY = masterTimeline
+    ? round2(sampleMasterTimelineY(masterTimeline, firstNote.beat))
+    : round2(masterTopY + firstNote.beat * yPerBeat * 0.65);
   const dir0 = xs.length > 1 && xs[1] < xs[0] ? -1 : 1;
 
   let emitter: Emitter;
@@ -1590,9 +1732,15 @@ function buildChainSculpture(
   let barsSinceRail = 1;
   let sameDirStreak = 0;
   let prevDtTicks = 30;
-  const minBarsBetweenDirectRails = 1;
+  const minBarsBetweenDirectRails =
+    maxMidRails <= 12
+      ? Math.max(3, Math.floor(waypoints.length / Math.max(1, maxMidRails)))
+      : waypoints.length > maxMidRails * 1.35
+        ? Math.max(2, Math.floor(waypoints.length / Math.max(1, maxMidRails * 1.15)))
+        : 1;
   const railWaypointMap = new Map<string, number>();
   const barWaypointMap = new Map<string, number>();
+  const beatYTrack: Array<{ beat: number; y: number }> = [];
 
   for (let i = 0; i < waypoints.length; i++) {
     const activeMarble = chainWorld.marbles[0];
@@ -1605,6 +1753,7 @@ function buildChainSculpture(
     };
 
     const note = waypoints[i];
+    beatYTrack.push({ beat: note.beat, y: curState.y });
     const spec = MATERIALS[note.material];
     const minDist = MARBLE_RADIUS + spec.thickness * 0.5;
 
@@ -1622,6 +1771,15 @@ function buildChainSculpture(
       const totalBridgeTicks = nextRealTick - curTick;
       const isLongRest = totalBridgeTicks >= 94;
       const canPlaceHere = isLongRest || barsSinceRail >= minBarsBetweenDirectRails;
+      const dtBridgeBeats = Math.max(0.25, nextReal.beat - note.beat);
+      const railTargetEndY = masterTimeline
+        ? sampleMasterTimelineY(masterTimeline, nextReal.beat)
+        : multiChain
+          ? curState.y +
+            dtBridgeBeats * Math.max(44, yPerBeat * 1.45 * Math.sqrt(Math.max(0.55, fallSpeedScale)))
+          : undefined;
+      const singleRailMaxYErr = masterTimeline ? 210 : multiChain ? 245 : undefined;
+      const chainedRailMaxYErr = masterTimeline ? 245 : multiChain ? 280 : undefined;
 
       if (canPlaceHere && totalBridgeTicks >= 42 && totalBridgeTicks <= 420) {
         let res =
@@ -1646,7 +1804,9 @@ function buildChainSculpture(
                 railGeoms,
                 effectiveGravity,
                 fallSpeedScale,
-                barSpacingScale
+                barSpacingScale,
+                railTargetEndY,
+                chainedRailMaxYErr
               )
             : null;
 
@@ -1671,7 +1831,9 @@ function buildChainSculpture(
             railGeoms,
             effectiveGravity,
             fallSpeedScale,
-            barSpacingScale
+            barSpacingScale,
+            railTargetEndY,
+            singleRailMaxYErr
           );
         }
 
@@ -1833,12 +1995,38 @@ function buildChainSculpture(
 
       const maxPhysicalDy = Math.floor(arcDropBudget + Math.max(-25, curState.vy - 125) * dtSec);
       const floorDy = isRapid16th
-        ? Math.max(13, Math.round(18 * Math.min(1, barSpacingScale)))
-        : Math.max(24, Math.round(36 * Math.min(1, barSpacingScale)));
-      if (maxPhysicalDy > floorDy) {
-        targetDy = Math.min(targetDy, maxPhysicalDy);
+        ? Math.max(14, Math.round(18 * Math.min(1, barSpacingScale)))
+        : Math.max(24, Math.round(30 * Math.min(1, barSpacingScale)));
+
+      if (masterTimeline) {
+        // Lock parallel chain's vertical height closely onto Chain 0's beat->Y master timeline
+        // while preserving rail-exit clearance so all parallel marbles stay side-by-side AND keep mid-rails.
+        const desiredMasterY = sampleMasterTimelineY(masterTimeline, nextNote.beat);
+        const desiredSyncDy = Math.round(desiredMasterY - curState.y);
+        const maxSyncUpSpeed = Math.round(
+          245 / Math.max(0.72, Math.min(1.15, barSpacingScale))
+        );
+        const minSyncApexDy = Math.round(arcDropBudget - maxSyncUpSpeed * dtSec);
+        const railExitFloor =
+          barsSinceRail === 0 && dtBeat >= 0.7
+            ? Math.round(38 * Math.min(1, barSpacingScale))
+            : floorDy;
+        const baseFloor =
+          maxPhysicalDy > floorDy
+            ? Math.min(Math.max(floorDy, railExitFloor), maxPhysicalDy)
+            : floorDy;
+        const syncCeil =
+          maxPhysicalDy > baseFloor
+            ? Math.min(maxPhysicalDy, Math.max(220, Math.round(arcDropBudget * 1.45)))
+            : baseFloor;
+        const syncFloor = Math.min(syncCeil, Math.max(baseFloor, minSyncApexDy));
+        targetDy = Math.max(syncFloor, Math.min(syncCeil, desiredSyncDy));
+      } else {
+        if (maxPhysicalDy > floorDy) {
+          targetDy = Math.min(targetDy, maxPhysicalDy);
+        }
+        targetDy = Math.max(floorDy, targetDy);
       }
-      targetDy = Math.max(floorDy, targetDy);
 
       nextY = curState.y + targetDy;
 
@@ -2025,6 +2213,7 @@ function buildChainSculpture(
     })),
     railWaypointMap,
     barWaypointMap,
+    beatYTrack,
   };
 }
 
@@ -2180,9 +2369,12 @@ export function sculptMarbleSong(
   const modeConfigs: Array<[boolean, boolean, number, boolean]> = [
     [true, false, 24, true],
     [true, true, 14, true],
+    [true, false, 12, true],
     [false, true, 0, true],
     [false, true, 0, false],
   ];
+
+  let masterTimeline: MasterTimeline | undefined;
 
   for (let cIdx = 0; cIdx < song.chains.length; cIdx++) {
     const chain = song.chains[cIdx];
@@ -2198,7 +2390,7 @@ export function sculptMarbleSong(
       for (let mIdx = 0; mIdx < modeConfigs.length; mIdx++) {
         const [midRails, extraRelays, maxMid, allowLead] = modeConfigs[mIdx];
         const skipWaypoints = new Set<number>();
-        const maxPrunes = midRails ? (mIdx === 0 ? 3 : 2) : 0;
+        const maxPrunes = midRails ? (mIdx === 0 ? 4 : 3) : 0;
         for (let attempt = 0; attempt <= maxPrunes; attempt++) {
           const cand = buildChainSculpture(
             song,
@@ -2215,7 +2407,8 @@ export function sculptMarbleSong(
             multiChain,
             maxMid,
             allowLead,
-            skipWaypoints.size > 0 ? skipWaypoints : undefined
+            skipWaypoints.size > 0 ? skipWaypoints : undefined,
+            masterTimeline
           );
           const verifyRes = verifySingleChainSculpture(song, cand, effectiveGravity);
           if (verifyRes.ok) {
@@ -2245,7 +2438,16 @@ export function sculptMarbleSong(
         1,
         multiChain,
         0,
-        false
+        false,
+        undefined,
+        masterTimeline
+      );
+    }
+
+    if (!masterTimeline && multiChain && chosen.beatYTrack.length > 0) {
+      masterTimeline = createMasterTimeline(
+        chosen.beatYTrack,
+        Math.max(58, (song.chains[0]?.dropPerHit ?? 48) * 1.45 * barSpacingScale)
       );
     }
 

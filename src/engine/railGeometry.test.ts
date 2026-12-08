@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { buildRailGeometry } from "./railGeometry";
 import { stepFixed } from "./physics";
-import { sculptMarbleSong } from "../music/MarbleSongSculptor";
+import { computeSongOneLoopTicks, sculptMarbleSong } from "../music/MarbleSongSculptor";
 import { MARBLE_SONGS } from "../data/marbleSongs";
 import type { TransferRailPiece, WorldState } from "./types";
 
@@ -358,4 +358,50 @@ test("All sculpted built-in songs have zero bumpers, diverse curved Dual Rails, 
     `Expected all 3 new curved variants (chute/double_s/cradle) in built-in songs, got ${newShapesUsed.join(", ")}`
   );
 });
+
+test("Multi-chain built-in songs keep parallel marbles descending side-by-side vertically", () => {
+  for (const song of MARBLE_SONGS) {
+    const chainCount = song.chains.filter((c) => c.notes.length > 0).length;
+    if (chainCount < 2) continue;
+
+    for (const fallSpeedScale of [0.7, 1.0]) {
+      const world = sculptMarbleSong(song, { fallSpeedScale });
+      const totalTicks = computeSongOneLoopTicks(song.loopBeats, song.bpm);
+      const maxBarY = Math.max(...world.bars.map((b) => Math.max(b.ay, b.by)));
+      let sumSpread = 0;
+      let sampleCount = 0;
+      let maxSpread = 0;
+
+      for (let t = 0; t < totalTicks; t++) {
+        stepFixed(world, true);
+        const wave1 = world.marbles.filter(
+          (m) => m.id <= chainCount && m.y <= maxBarY + 20
+        );
+        if (wave1.length >= 2) {
+          let minY = Infinity;
+          let maxY = -Infinity;
+          for (const m of wave1) {
+            if (m.y < minY) minY = m.y;
+            if (m.y > maxY) maxY = m.y;
+          }
+          const spread = maxY - minY;
+          sumSpread += spread;
+          sampleCount++;
+          if (spread > maxSpread) maxSpread = spread;
+        }
+      }
+
+      const avgSpread = sumSpread / Math.max(1, sampleCount);
+      assert.ok(
+        avgSpread <= 155,
+        `Song ${song.id} (${fallSpeedScale}x) parallel marbles avg vertical spread too large: ${avgSpread.toFixed(1)}px`
+      );
+      assert.ok(
+        maxSpread <= 370,
+        `Song ${song.id} (${fallSpeedScale}x) parallel marbles max vertical spread too large: ${maxSpread.toFixed(1)}px`
+      );
+    }
+  }
+});
+
 

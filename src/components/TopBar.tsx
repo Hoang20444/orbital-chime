@@ -42,6 +42,18 @@ interface TopBarProps {
   styleModalOpen: boolean;
   onOpenStyleModal: () => void;
   activeStyleAccentHex: string;
+  isMobile: boolean;
+  is3d: boolean;
+  onToggle3d: () => void;
+  cameraViewMode: "perspective" | "front";
+  onToggleCameraView: () => void;
+  simSpeed: number;
+  onCycleSimSpeed: () => void;
+  zoomPct: number;
+  onResetZoom: () => void;
+  motionPanelOpen: boolean;
+  onToggleMotionPanel: () => void;
+  hasCustomMotion: boolean;
 }
 
 const SCALE_OPTIONS: ScaleId[] = [
@@ -80,10 +92,23 @@ export const TopBar: React.FC<TopBarProps> = ({
   styleModalOpen,
   onOpenStyleModal,
   activeStyleAccentHex,
+  isMobile,
+  is3d,
+  onToggle3d,
+  cameraViewMode,
+  onToggleCameraView,
+  simSpeed,
+  onCycleSimSpeed,
+  zoomPct,
+  onResetZoom,
+  motionPanelOpen,
+  onToggleMotionPanel,
+  hasCustomMotion,
 }) => {
   const [benchOpen, setBenchOpen] = useState(false);
   const [rhythmOpen, setRhythmOpen] = useState(false);
   const [songOpen, setSongOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [rhythmPlaying, setRhythmPlaying] = useState(
     () => rhythmEngine.transport.getStatus() === "playing"
   );
@@ -125,11 +150,16 @@ export const TopBar: React.FC<TopBarProps> = ({
   }, []);
 
   useEffect(() => {
+    if (!isMobile) setMobileMenuOpen(false);
+  }, [isMobile]);
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setSongOpen(false);
         setBenchOpen(false);
         setRhythmOpen(false);
+        setMobileMenuOpen(false);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -141,7 +171,7 @@ export const TopBar: React.FC<TopBarProps> = ({
     if (!el) return;
     const syncHeight = () => {
       const rect = el.getBoundingClientRect();
-      const bottomPx = Math.max(48, Math.ceil(rect.bottom));
+      const bottomPx = Math.max(46, Math.ceil(rect.bottom));
       document.documentElement.style.setProperty("--topbar-height", `${bottomPx}px`);
     };
     syncHeight();
@@ -152,21 +182,613 @@ export const TopBar: React.FC<TopBarProps> = ({
       ro.disconnect();
       window.removeEventListener("resize", syncHeight);
     };
-  }, []);
+  }, [isMobile]);
 
-  const switchPill = (active: boolean): React.CSSProperties => ({
+  const switchPill = (active: boolean, compact = false): React.CSSProperties => ({
     border: active ? "1px solid rgba(197, 167, 124, 0.52)" : "1px solid transparent",
     backgroundColor: active ? "#292F47" : "transparent",
     color: active ? "#EAE6EC" : "var(--slate)",
     fontWeight: active ? 600 : 500,
-    fontSize: 12.5,
-    padding: "4px 12px",
+    fontSize: compact ? 11.5 : 12.5,
+    padding: compact ? "5px 8px" : "4px 12px",
     borderRadius: 8,
     whiteSpace: "nowrap",
     boxShadow: active ? "0 2px 8px rgba(10, 12, 22, 0.36)" : "none",
   });
 
   const songPlaying = Boolean(activeSongId && isPlaying);
+
+  if (isMobile) {
+    return (
+      <header ref={headerRef} className="topbar-mobile-shell">
+        {/* Compact Mode Switch */}
+        <div
+          className="hud-surface"
+          style={{
+            display: "flex",
+            padding: 2,
+            gap: 2,
+            flexShrink: 0,
+            pointerEvents: "auto",
+          }}
+        >
+          <button
+            type="button"
+            style={switchPill(mode === "songs", true)}
+            onClick={() => {
+              setBenchOpen(false);
+              setRhythmOpen(false);
+              setMobileMenuOpen(false);
+              onChangeMode("songs");
+            }}
+          >
+            {t.songsMode}
+          </button>
+          <button
+            type="button"
+            style={switchPill(mode === "create", true)}
+            onClick={() => {
+              setSongOpen(false);
+              setBenchOpen(false);
+              setRhythmOpen(false);
+              setMobileMenuOpen(false);
+              onChangeMode("create");
+            }}
+          >
+            {t.createMode}
+          </button>
+        </div>
+
+        {/* Center Flexible Song / Preset Selector */}
+        <div
+          style={{
+            flex: 1,
+            minWidth: 0,
+            display: "flex",
+            alignItems: "center",
+            pointerEvents: "auto",
+          }}
+        >
+          {mode === "songs" ? (
+            <div
+              className="hud-surface"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                padding: 2,
+                gap: 1,
+                width: "100%",
+                minWidth: 0,
+              }}
+            >
+              <button
+                type="button"
+                aria-label={locale === "vi" ? "Bài trước" : "Previous song"}
+                onClick={() => {
+                  setSongOpen(false);
+                  onSelectRelativeSong(-1);
+                }}
+                style={{
+                  border: "none",
+                  background: "transparent",
+                  padding: "4px 6px",
+                  borderRadius: 7,
+                  fontWeight: 700,
+                  fontSize: 15,
+                  flexShrink: 0,
+                  minWidth: 26,
+                  minHeight: 32,
+                }}
+              >
+                ‹
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setBenchOpen(false);
+                  setRhythmOpen(false);
+                  setMobileMenuOpen(false);
+                  setSongOpen((v) => !v);
+                }}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  border: songOpen
+                    ? "1px solid rgba(197, 167, 124, 0.68)"
+                    : "1px solid var(--border)",
+                  background: songOpen ? "rgba(137, 129, 159, 0.24)" : "#21263B",
+                  color: "var(--ink)",
+                  padding: "5px 7px",
+                  borderRadius: 8,
+                  fontSize: 12,
+                  fontWeight: 600,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 5,
+                  whiteSpace: "nowrap",
+                  minHeight: 32,
+                }}
+              >
+                <span
+                  style={{
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                    minWidth: 0,
+                  }}
+                >
+                  {activeSongMeta.title}
+                </span>
+                <span style={{ fontSize: 9, color: "var(--slate)", flexShrink: 0 }}>
+                  ▾
+                </span>
+              </button>
+              <button
+                type="button"
+                aria-label={locale === "vi" ? "Bài tiếp" : "Next song"}
+                onClick={() => {
+                  setSongOpen(false);
+                  onSelectRelativeSong(1);
+                }}
+                style={{
+                  border: "none",
+                  background: "transparent",
+                  padding: "4px 6px",
+                  borderRadius: 7,
+                  fontWeight: 700,
+                  fontSize: 15,
+                  flexShrink: 0,
+                  minWidth: 26,
+                  minHeight: 32,
+                }}
+              >
+                ›
+              </button>
+            </div>
+          ) : (
+            <div
+              className="hud-surface"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                padding: 3,
+                width: "100%",
+                minWidth: 0,
+              }}
+            >
+              <select
+                aria-label="Creative canvas preset"
+                value={presetId}
+                onChange={(e) => onSelectPreset(e.target.value)}
+                style={{
+                  width: "100%",
+                  minWidth: 0,
+                  border: "1px solid var(--border)",
+                  backgroundColor: "#21263B",
+                  borderRadius: 8,
+                  padding: "5px 8px",
+                  fontSize: 12,
+                  fontWeight: 600,
+                  fontFamily: "inherit",
+                  color: "var(--ink)",
+                }}
+              >
+                {SANDBOX_PRESETS.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {locale === "vi" ? p.nameVi : p.nameEn}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+
+        {/* Right: Sound Icon + Studio Drawer Trigger */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 4,
+            flexShrink: 0,
+            pointerEvents: "auto",
+          }}
+        >
+          <button
+            type="button"
+            aria-label={muted ? t.mute : t.unmute}
+            onClick={onToggleMute}
+            className="hw-btn"
+            style={{
+              backgroundColor: muted ? "var(--accent-tint)" : "rgba(34, 40, 62, 0.86)",
+              borderColor: muted ? "var(--accent)" : "var(--border-strong)",
+              color: muted ? "var(--accent)" : "var(--ink)",
+              width: 36,
+              height: 36,
+              padding: 0,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            {muted ? (
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                <path d="M11 5L6 9H2v6h4l5 4V5z" />
+                <line x1="22" y1="9" x2="16" y2="15" />
+                <line x1="16" y1="9" x2="22" y2="15" />
+              </svg>
+            ) : (
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                <path d="M11 5L6 9H2v6h4l5 4V5z" />
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+              </svg>
+            )}
+          </button>
+
+          <button
+            type="button"
+            aria-label={locale === "vi" ? "Tùy chỉnh phòng nhạc" : "Studio controls"}
+            onClick={() => {
+              setSongOpen(false);
+              setBenchOpen(false);
+              setRhythmOpen(false);
+              setMobileMenuOpen((v) => !v);
+            }}
+            className={`hw-btn ${mobileMenuOpen ? "is-selected" : ""}`}
+            style={{
+              width: 36,
+              height: 36,
+              padding: 0,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+              <line x1="4" y1="21" x2="4" y2="14" />
+              <line x1="4" y1="10" x2="4" y2="3" />
+              <line x1="12" y1="21" x2="12" y2="12" />
+              <line x1="12" y1="8" x2="12" y2="3" />
+              <line x1="20" y1="21" x2="20" y2="16" />
+              <line x1="20" y1="12" x2="20" y2="3" />
+              <line x1="1" y1="14" x2="7" y2="14" />
+              <line x1="9" y1="8" x2="15" y2="8" />
+              <line x1="17" y1="16" x2="23" y2="16" />
+            </svg>
+          </button>
+        </div>
+
+        {/* Mobile Floating Studio Controls Sheet */}
+        {mobileMenuOpen && (
+          <>
+            <div
+              onClick={() => setMobileMenuOpen(false)}
+              style={{
+                position: "fixed",
+                inset: 0,
+                backgroundColor: "rgba(9, 11, 20, 0.36)",
+                zIndex: 40,
+                pointerEvents: "auto",
+              }}
+            />
+            <div className="mobile-controls-sheet">
+              {/* Primary Create / Edit Song Row */}
+              <div style={{ display: "flex", gap: 8 }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onOpenStudio(null);
+                  }}
+                  className="hw-btn is-accent"
+                  style={{
+                    flex: 1,
+                    padding: "9px 12px",
+                    fontSize: 12.5,
+                    fontWeight: 700,
+                    minHeight: 40,
+                  }}
+                >
+                  {t.createSongBtn}
+                </button>
+                {mode === "songs" && activeSongMeta.isCustom && activeSongMeta.customDraft && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      onOpenStudio(activeSongMeta.customDraft);
+                    }}
+                    className="hw-btn"
+                    style={{
+                      padding: "9px 12px",
+                      fontSize: 12.5,
+                      fontWeight: 600,
+                      minHeight: 40,
+                    }}
+                  >
+                    {locale === "vi" ? "Sửa bài" : "Edit Song"}
+                  </button>
+                )}
+              </div>
+
+              {/* Scale & BPM Row */}
+              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <select
+                  aria-label="Musical scale"
+                  value={scaleId}
+                  onChange={(e) => onChangeScale(e.target.value as ScaleId)}
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    border: "1px solid var(--border-strong)",
+                    background: "#21263B",
+                    borderRadius: 9,
+                    padding: "8px 10px",
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                    color: "var(--ink)",
+                    minHeight: 40,
+                  }}
+                >
+                  {SCALE_OPTIONS.map((id) => (
+                    <option key={id} value={id}>
+                      {t.scales[id]}
+                    </option>
+                  ))}
+                </select>
+
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 2,
+                    backgroundColor: "var(--paper)",
+                    border: "1px solid var(--border-strong)",
+                    borderRadius: 9,
+                    padding: "2px 4px",
+                    minHeight: 40,
+                  }}
+                >
+                  <button
+                    type="button"
+                    aria-label="Decrease BPM"
+                    onClick={() => onChangeBpm(Math.max(60, bpm - 4))}
+                    style={{
+                      border: "none",
+                      background: "transparent",
+                      padding: "6px 10px",
+                      fontWeight: 700,
+                      fontSize: 15,
+                    }}
+                  >
+                    −
+                  </button>
+                  <span
+                    className="mono"
+                    style={{ fontSize: 12, fontWeight: 600, minWidth: 54, textAlign: "center" }}
+                  >
+                    {bpm} BPM
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Increase BPM"
+                    onClick={() => onChangeBpm(Math.min(180, bpm + 4))}
+                    style={{
+                      border: "none",
+                      background: "transparent",
+                      padding: "6px 10px",
+                      fontWeight: 700,
+                      fontSize: 15,
+                    }}
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+
+              {/* Camera & Playback Controls */}
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 6 }}>
+                <button
+                  type="button"
+                  onClick={onToggle3d}
+                  className={`hw-btn mono ${is3d ? "is-selected" : ""}`}
+                  style={{ padding: "8px 4px", fontSize: 12, fontWeight: 700, minHeight: 38 }}
+                >
+                  {is3d ? "3D" : "2D"}
+                </button>
+                <button
+                  type="button"
+                  disabled={!is3d}
+                  onClick={onToggleCameraView}
+                  className="hw-btn mono"
+                  style={{
+                    padding: "8px 4px",
+                    fontSize: 11.5,
+                    fontWeight: 600,
+                    opacity: is3d ? 1 : 0.45,
+                    minHeight: 38,
+                  }}
+                >
+                  {cameraViewMode === "perspective"
+                    ? locale === "vi"
+                      ? "Góc 3D"
+                      : "Persp"
+                    : locale === "vi"
+                      ? "Trước"
+                      : "Front"}
+                </button>
+                <button
+                  type="button"
+                  onClick={onCycleSimSpeed}
+                  className="hw-btn mono"
+                  style={{
+                    padding: "8px 4px",
+                    fontSize: 12,
+                    fontWeight: 600,
+                    color: simSpeed < 1 ? "#C5A77C" : "var(--ink)",
+                    minHeight: 38,
+                  }}
+                >
+                  {simSpeed === 1 ? "1.0x" : `${simSpeed}x`}
+                </button>
+                <button
+                  type="button"
+                  onClick={onResetZoom}
+                  className="hw-btn mono"
+                  style={{
+                    padding: "8px 4px",
+                    fontSize: 12,
+                    fontWeight: 600,
+                    color: zoomPct !== 66 ? "#C5A77C" : "var(--ink)",
+                    minHeight: 38,
+                  }}
+                >
+                  {zoomPct}%
+                </button>
+              </div>
+
+              {/* Studio Panels & Language */}
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6 }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onOpenGallery();
+                  }}
+                  className={`hw-btn ${galleryOpen ? "is-selected" : ""}`}
+                  style={{
+                    padding: "8px 6px",
+                    fontSize: 12,
+                    fontWeight: 600,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 6,
+                    minHeight: 38,
+                  }}
+                >
+                  <span
+                    style={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: 999,
+                      backgroundColor: activeBgAccentHex,
+                      flexShrink: 0,
+                    }}
+                  />
+                  <span>{t.themesBtn}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onOpenStyleModal();
+                  }}
+                  className={`hw-btn ${styleModalOpen ? "is-selected" : ""}`}
+                  style={{
+                    padding: "8px 6px",
+                    fontSize: 12,
+                    fontWeight: 600,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 6,
+                    minHeight: 38,
+                  }}
+                >
+                  <span
+                    style={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: 999,
+                      backgroundColor: activeStyleAccentHex,
+                      flexShrink: 0,
+                    }}
+                  />
+                  <span>{t.styleBtn}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setRhythmOpen(true);
+                  }}
+                  className={`hw-btn ${rhythmOpen || rhythmPlaying ? "is-selected" : ""}`}
+                  style={{ padding: "8px 6px", fontSize: 12, fontWeight: 600, minHeight: 38 }}
+                >
+                  {locale === "vi" ? "Nhịp" : "Beat"}
+                </button>
+
+                {activeSongId !== null && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      onToggleMotionPanel();
+                    }}
+                    className={`hw-btn ${motionPanelOpen ? "is-selected" : ""}`}
+                    style={{
+                      padding: "8px 6px",
+                      fontSize: 12,
+                      fontWeight: 600,
+                      color: hasCustomMotion ? "#C5A77C" : undefined,
+                      minHeight: 38,
+                    }}
+                  >
+                    {locale === "vi" ? "Quỹ đạo" : "Arc"}
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setBenchOpen(true);
+                  }}
+                  className={`hw-btn ${benchOpen ? "is-selected" : ""}`}
+                  style={{ padding: "8px 6px", fontSize: 12, fontWeight: 600, minHeight: 38 }}
+                >
+                  {locale === "vi" ? "Âm thanh" : "Mixer"}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onToggleLocale}
+                  className="hw-btn mono"
+                  style={{ padding: "8px 6px", fontSize: 12, fontWeight: 700, minHeight: 38 }}
+                >
+                  {locale === "en" ? "EN → VI" : "VI → EN"}
+                </button>
+              </div>
+            </div>
+          </>
+        )}
+
+        {songOpen && (
+          <SongShowcasePopover
+            locale={locale}
+            align="center"
+            activeSongId={activeSongId}
+            activeTimbre={activeSongTimbre}
+            customSongs={customSongs}
+            onLoadSongWorld={onLoadSongWorld}
+            onOpenStudio={onOpenStudio}
+            onDeleteCustomSong={onDeleteCustomSong}
+            onClose={() => setSongOpen(false)}
+          />
+        )}
+        {benchOpen && (
+          <AudioBenchPopover locale={locale} onClose={() => setBenchOpen(false)} />
+        )}
+        {rhythmOpen && (
+          <RhythmSequencerDrawer locale={locale} onClose={() => setRhythmOpen(false)} />
+        )}
+      </header>
+    );
+  }
 
   return (
     <header ref={headerRef} className="topbar-shell">

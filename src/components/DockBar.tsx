@@ -1,9 +1,11 @@
 import React from "react";
 import type { MaterialType, ToolType } from "../engine/types.ts";
-import type { Strings } from "../i18n.ts";
+import type { Locale, Strings } from "../i18n.ts";
 
 interface DockBarProps {
   t: Strings;
+  locale: Locale;
+  isMobile: boolean;
   mode: "songs" | "create";
   isPlaying: boolean;
   onTogglePlay: () => void;
@@ -19,6 +21,19 @@ interface DockBarProps {
   onShareLink: () => void;
   shareCopied: boolean;
   showTip: boolean;
+  followBall: boolean;
+  onToggleFollowBall: () => void;
+  autoFollowCycle: boolean;
+  onToggleAutoFollow: () => void;
+  canCycleMarble: boolean;
+  isLockedSingleMarble: boolean;
+  onCycleMarble: () => void;
+  onOpenGallery: () => void;
+  activeBgAccentHex: string;
+  onOpenStyleModal: () => void;
+  activeStyleAccentHex: string;
+  mobileEditTools: boolean;
+  onToggleMobileEditTools: () => void;
 }
 
 const INSTRUMENT_TOOLS: MaterialType[] = ["marimba", "brass", "ceramic", "bass"];
@@ -243,6 +258,8 @@ const PhysicsGlyph: React.FC<{ tool: ToolType }> = ({ tool }) => {
 
 export const DockBar: React.FC<DockBarProps> = ({
   t,
+  locale,
+  isMobile,
   mode,
   isPlaying,
   onTogglePlay,
@@ -258,6 +275,19 @@ export const DockBar: React.FC<DockBarProps> = ({
   onShareLink,
   shareCopied,
   showTip,
+  followBall,
+  onToggleFollowBall,
+  autoFollowCycle,
+  onToggleAutoFollow,
+  canCycleMarble,
+  isLockedSingleMarble,
+  onCycleMarble,
+  onOpenGallery,
+  activeBgAccentHex,
+  onOpenStyleModal,
+  activeStyleAccentHex,
+  mobileEditTools,
+  onToggleMobileEditTools,
 }) => {
   const groupLabelStyle: React.CSSProperties = {
     fontSize: 10,
@@ -267,6 +297,306 @@ export const DockBar: React.FC<DockBarProps> = ({
     lineHeight: 1,
     paddingLeft: 2,
   };
+
+  if (isMobile) {
+    const showToolStrip = mode === "create" || mobileEditTools;
+    return (
+      <div className="dock-shell">
+        {!showToolStrip ? (
+          <div className="mobile-dock-bar">
+            <button
+              type="button"
+              onClick={onTogglePlay}
+              className={`hw-btn ${isPlaying ? "is-playing" : "is-accent"}`}
+              style={{
+                padding: "0 11px",
+                height: 40,
+                fontSize: 12,
+                fontWeight: 700,
+                display: "flex",
+                alignItems: "center",
+                gap: 5,
+                flexShrink: 0,
+                whiteSpace: "nowrap",
+              }}
+            >
+              <span style={{ fontSize: 10 }}>{isPlaying ? "❚❚" : "▶"}</span>
+              <span>{isPlaying ? t.pause : t.play}</span>
+            </button>
+
+            <div className="mobile-dock-scroll" style={{ justifyContent: "flex-end", gap: 4 }}>
+              <button
+                type="button"
+                onClick={onToggleFollowBall}
+                className={`hw-btn ${followBall ? "is-selected" : ""}`}
+                style={{
+                  padding: "0 8px",
+                  height: 40,
+                  fontSize: 11.5,
+                  fontWeight: 600,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 4,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                <span
+                  style={{
+                    width: 6,
+                    height: 6,
+                    borderRadius: 999,
+                    backgroundColor: followBall ? "#C5A77C" : "var(--slate)",
+                  }}
+                />
+                <span>{locale === "vi" ? "Theo bóng" : "Follow"}</span>
+              </button>
+
+              {followBall && canCycleMarble && (
+                <button
+                  type="button"
+                  onClick={onToggleAutoFollow}
+                  className={`hw-btn ${autoFollowCycle ? "is-selected" : ""}`}
+                  style={{
+                    padding: "0 8px",
+                    height: 40,
+                    fontSize: 11.5,
+                    fontWeight: 600,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 4,
+                    whiteSpace: "nowrap",
+                    color: autoFollowCycle ? "#E8CFA4" : undefined,
+                  }}
+                >
+                  <span>{locale === "vi" ? "Luân phiên" : "Auto"}</span>
+                </button>
+              )}
+
+              {followBall && canCycleMarble && (
+                <button
+                  type="button"
+                  onClick={onCycleMarble}
+                  className={`hw-btn ${!autoFollowCycle && isLockedSingleMarble ? "is-selected" : ""}`}
+                  aria-label={locale === "vi" ? "Đổi bóng theo dõi" : "Cycle tracked marble"}
+                  style={{
+                    width: 34,
+                    height: 40,
+                    padding: 0,
+                    fontSize: 14,
+                    fontWeight: 700,
+                    flexShrink: 0,
+                  }}
+                >
+                  ↻
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={onOpenGallery}
+                className="hw-btn"
+                style={{
+                  padding: "0 8px",
+                  height: 40,
+                  fontSize: 11.5,
+                  fontWeight: 600,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 4,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                <span
+                  style={{
+                    width: 7,
+                    height: 7,
+                    borderRadius: 999,
+                    backgroundColor: activeBgAccentHex,
+                  }}
+                />
+                <span>{t.themesBtn}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onOpenStyleModal}
+                className="hw-btn"
+                style={{
+                  padding: "0 8px",
+                  height: 40,
+                  fontSize: 11.5,
+                  fontWeight: 600,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 4,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                <span
+                  style={{
+                    width: 7,
+                    height: 7,
+                    borderRadius: 999,
+                    backgroundColor: activeStyleAccentHex,
+                  }}
+                />
+                <span>{t.styleBtn}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onToggleMobileEditTools}
+                className="hw-btn"
+                aria-label={locale === "vi" ? "Mở công cụ chỉnh sửa" : "Open edit tools"}
+                style={{
+                  width: 34,
+                  height: 40,
+                  padding: 0,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  flexShrink: 0,
+                }}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1">
+                  <path d="M12 20h9" />
+                  <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="mobile-dock-bar" style={{ maxWidth: "100%" }}>
+            <button
+              type="button"
+              onClick={onTogglePlay}
+              className={`hw-btn ${isPlaying ? "is-playing" : "is-accent"}`}
+              aria-label={isPlaying ? t.pause : t.play}
+              style={{
+                width: 40,
+                height: 40,
+                padding: 0,
+                fontSize: 12,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                flexShrink: 0,
+              }}
+            >
+              {isPlaying ? "❚❚" : "▶"}
+            </button>
+
+            <div className="mobile-dock-scroll">
+              {INSTRUMENT_TOOLS.map((mat) => (
+                <button
+                  key={mat}
+                  type="button"
+                  onClick={() => onSelectTool(mat)}
+                  className={`hw-btn ${activeTool === mat ? "is-selected" : ""}`}
+                  style={{
+                    height: 38,
+                    padding: "0 9px",
+                    fontSize: 11.5,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  <MaterialSwatch material={mat} />
+                  <span>{t.tools[mat]}</span>
+                </button>
+              ))}
+              {PHYSICS_TOOLS.map((tool) => (
+                <button
+                  key={tool}
+                  type="button"
+                  onClick={() => onSelectTool(tool)}
+                  className={`hw-btn ${activeTool === tool ? "is-selected" : ""}`}
+                  style={{
+                    height: 38,
+                    padding: "0 9px",
+                    fontSize: 11.5,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 5,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  <PhysicsGlyph tool={tool} />
+                  <span>{t.tools[tool]}</span>
+                </button>
+              ))}
+              {hasSelection && (
+                <button
+                  type="button"
+                  onClick={onDeleteSelected}
+                  className="hw-btn"
+                  style={{
+                    height: 38,
+                    padding: "0 9px",
+                    fontSize: 11.5,
+                    fontWeight: 600,
+                    borderColor: "var(--accent)",
+                    backgroundColor: "var(--accent-tint)",
+                    color: "var(--accent)",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {t.deleteSelected}
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={!canUndo}
+                onClick={onUndo}
+                className="hw-btn"
+                style={{ height: 38, padding: "0 9px", fontSize: 11.5, opacity: canUndo ? 1 : 0.42 }}
+              >
+                {t.undo}
+              </button>
+              <button
+                type="button"
+                disabled={!canRedo}
+                onClick={onRedo}
+                className="hw-btn"
+                style={{ height: 38, padding: "0 9px", fontSize: 11.5, opacity: canRedo ? 1 : 0.42 }}
+              >
+                {t.redo}
+              </button>
+              <button
+                type="button"
+                onClick={onResetOrClear}
+                className="hw-btn"
+                style={{ height: 38, padding: "0 9px", fontSize: 11.5 }}
+              >
+                {mode === "songs" ? t.reset : t.clear}
+              </button>
+            </div>
+
+            {mode === "songs" && (
+              <button
+                type="button"
+                onClick={onToggleMobileEditTools}
+                aria-label={locale === "vi" ? "Đóng công cụ" : "Close tools"}
+                className="hw-btn"
+                style={{
+                  width: 36,
+                  height: 38,
+                  padding: 0,
+                  fontSize: 14,
+                  fontWeight: 700,
+                  flexShrink: 0,
+                }}
+              >
+                ✕
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="dock-shell">

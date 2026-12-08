@@ -79,20 +79,22 @@ export const AudioBenchPopover: React.FC<AudioBenchPopoverProps> = ({
   return (
     <div
       style={{
-        position: "absolute",
-        top: "calc(100% + 8px)",
-        right: 0,
-        width: 318,
-        maxWidth: "92vw",
+        position: "fixed",
+        top: "calc(var(--topbar-height, 56px) + 8px)",
+        right: 10,
+        width: "min(318px, calc(100vw - 20px))",
+        maxHeight: "calc(100dvh - var(--topbar-height, 56px) - 24px)",
+        overflowY: "auto",
         backgroundColor: "var(--paper)",
         border: "1px solid var(--border-strong)",
         borderRadius: 13,
         padding: 12,
         boxShadow: "0 12px 28px rgba(10, 12, 22, 0.5)",
-        zIndex: 35,
+        zIndex: 45,
         display: "flex",
         flexDirection: "column",
         gap: 10,
+        pointerEvents: "auto",
       }}
     >
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
