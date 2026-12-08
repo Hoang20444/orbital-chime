@@ -467,3 +467,328 @@ export function createWashiPaperMaterial(
 
   return mat;
 }
+
+export const MAX_REFLECTED_MARBLES = 6;
+
+export interface MarbleReflectionUniforms {
+  uMarblePos: { value: THREE.Vector3[] };
+  uMarbleColor: { value: THREE.Color[] };
+  uMarbleRadius: { value: number[] };
+  uMarbleCount: { value: number };
+}
+
+export function createMarbleReflectionUniforms(): MarbleReflectionUniforms {
+  const pos: THREE.Vector3[] = [];
+  const col: THREE.Color[] = [];
+  const rad: number[] = [];
+  for (let i = 0; i < MAX_REFLECTED_MARBLES; i++) {
+    pos.push(new THREE.Vector3(0, 0, -9999));
+    col.push(new THREE.Color(0xffcc48));
+    rad.push(8.8);
+  }
+  return {
+    uMarblePos: { value: pos },
+    uMarbleColor: { value: col },
+    uMarbleRadius: { value: rad },
+    uMarbleCount: { value: 0 },
+  };
+}
+
+export interface MarbleReflectionOptions {
+  /** Reflection strength (0.0..1.5); higher on mirror-lacquer crystal & porcelain */
+  strength: number;
+  /** Gloss roughness controlling reflected orb sharpness (0.04 mirror .. 0.6 satin) */
+  roughness: number;
+}
+
+/**
+ * Composes real-time glossy mirror reflections + proximity specular glow of
+ * approaching luminous marbles directly onto any MeshPhysicalMaterial via
+ * `onBeforeCompile` (preserving any prior shader hook like conductor/tonewood).
+ */
+export function applyMarbleReflectionShader(
+  mat: THREE.MeshPhysicalMaterial,
+  sharedUniforms: MarbleReflectionUniforms,
+  opts: MarbleReflectionOptions
+): void {
+  const prevCompile = mat.onBeforeCompile;
+  const prevKey = mat.customProgramCacheKey?.bind(mat);
+  const strength = opts.strength;
+  const reflectRough = Math.max(0.02, Math.min(0.85, opts.roughness));
+
+  mat.customProgramCacheKey = () =>
+    `${prevKey ? prevKey() : "std"}-oc-marble-refl-v1`;
+
+  mat.onBeforeCompile = (shader, renderer) => {
+    if (prevCompile) {
+      prevCompile(shader, renderer);
+    }
+
+    shader.uniforms.uMarblePos = sharedUniforms.uMarblePos;
+    shader.uniforms.uMarbleColor = sharedUniforms.uMarbleColor;
+    shader.uniforms.uMarbleRadius = sharedUniforms.uMarbleRadius;
+    shader.uniforms.uMarbleCount = sharedUniforms.uMarbleCount;
+    shader.uniforms.uOcReflectStrength = { value: strength };
+    shader.uniforms.uOcReflectRough = { value: reflectRough };
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        "#include <common>",
+        /* glsl */ `
+        #include <common>
+        varying vec3 vOcReflWorldPos;
+        varying vec3 vOcReflWorldNormal;
+        `
+      )
+      .replace(
+        "#include <project_vertex>",
+        /* glsl */ `
+        #include <project_vertex>
+        vOcReflWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+        vOcReflWorldNormal = normalize(mat3(modelMatrix) * objectNormal);
+        `
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        /* glsl */ `
+        #include <common>
+        varying vec3 vOcReflWorldPos;
+        varying vec3 vOcReflWorldNormal;
+        uniform vec3 uMarblePos[${MAX_REFLECTED_MARBLES}];
+        uniform vec3 uMarbleColor[${MAX_REFLECTED_MARBLES}];
+        uniform float uMarbleRadius[${MAX_REFLECTED_MARBLES}];
+        uniform int uMarbleCount;
+        uniform float uOcReflectStrength;
+        uniform float uOcReflectRough;
+        `
+      )
+      .replace(
+        "#include <tonemapping_fragment>",
+        /* glsl */ `
+        {
+          if (uOcReflectStrength > 0.001) {
+            vec3 rN = normalize(vOcReflWorldNormal);
+            if (!gl_FrontFacing) rN = -rN;
+            vec3 rV = normalize(cameraPosition - vOcReflWorldPos);
+            vec3 rRefl = normalize(reflect(-rV, rN));
+            float rNdv = clamp(dot(rN, rV), 0.0, 1.0);
+            float rFresnel = mix(0.28, 1.0, pow(1.0 - rNdv, 2.6));
+            float rGlossAmt = clamp(1.0 - uOcReflectRough * 2.2, 0.0, 1.0);
+
+            /* 1. Anti-milkiness pure jewel-lacquer chroma & mirror clearcoat polish */
+            float rLuma = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+            gl_FragColor.rgb = max(vec3(0.0), mix(vec3(rLuma), gl_FragColor.rgb, 1.0 + 0.28 * rGlossAmt));
+            /* Sleek glossy clearcoat sheen sweep across flat bar faces & bevels (never washes face white) */
+            float rSweepCoord = dot(rRefl, normalize(vec3(-0.42, 0.78, 0.46))) + dot(vOcReflWorldPos.xy, vec2(0.0042, 0.0056));
+            float rStudioBand = smoothstep(0.76, 0.98, 0.5 + 0.5 * sin(rSweepCoord * 3.4));
+            float rEdgeGlint = pow(1.0 - rNdv, 3.6) * smoothstep(0.15, 0.88, dot(rN, normalize(vec3(-0.35, 0.82, 0.45))));
+            gl_FragColor.rgb *= mix(1.0, 0.80 + 0.24 * rNdv, rGlossAmt * 0.62);
+            gl_FragColor.rgb += vec3(1.0, 0.99, 0.97) * (rStudioBand * 0.11 * rFresnel + rEdgeGlint * 0.22) * rGlossAmt * uOcReflectStrength;
+
+            /* 2. Real-time focused mirror reflection of approaching luminous marbles */
+            if (uMarbleCount > 0) {
+              float rSpecExp = mix(112.0, 26.0, uOcReflectRough);
+              vec3 marbleReflAccum = vec3(0.0);
+              float marbleMaskAccum = 0.0;
+
+              for (int mi = 0; mi < ${MAX_REFLECTED_MARBLES}; mi++) {
+                if (mi >= uMarbleCount) break;
+                vec3 rL = uMarblePos[mi] - vOcReflWorldPos;
+                float rDist = length(rL);
+                if (rDist > 260.0) continue;
+
+                float rHgt = dot(rN, rL);
+                float rAbove = smoothstep(-14.0, 8.0, rHgt);
+                if (rAbove <= 0.001) continue;
+
+                float rProx = smoothstep(260.0, 12.0, rDist) * rAbove;
+                float rOrb = max(6.5, uMarbleRadius[mi]);
+
+                /* Exact 3D mirror-ray reflection (razor-sharp on bevels & aligned faces) */
+                float rRayT = max(0.0, dot(rL, rRefl));
+                float rPerp = length(rL - rRefl * rRayT);
+                float rSharp = rOrb * (0.95 + uOcReflectRough * 0.85) + rDist * 0.024;
+                float rOrbImg = smoothstep(rSharp * 1.45, rSharp * 0.22, rPerp);
+                float rOrbCore = smoothstep(rSharp * 0.65, rSharp * 0.08, rPerp);
+
+                /* Focused glossy clearcoat orb reflection gliding inside the bar face */
+                float rPosH = max(0.0, rHgt);
+                vec3 rVtan = rV - rN * dot(rV, rN);
+                vec3 rTanOffset = (rL - rN * rHgt) - rVtan * clamp(rPosH * 0.18, 0.0, 18.0);
+                float rTanDist = length(rTanOffset);
+                float rFootRad = rOrb * (0.72 + uOcReflectRough * 0.85) + rPosH * (0.09 + uOcReflectRough * 0.24);
+                float rCloseGain = smoothstep(210.0, 10.0, rDist);
+                float rGlossHalo = exp(-(rTanDist * rTanDist) / (2.0 * (rFootRad * 1.38) * (rFootRad * 1.38))) * rCloseGain;
+                float rGlossOrb = smoothstep(rFootRad * 1.18, rFootRad * 0.20, rTanDist) * smoothstep(175.0, 10.0, rDist);
+                float rGlossCore = smoothstep(rFootRad * 0.56, rFootRad * 0.08, rTanDist) * smoothstep(140.0, 10.0, rDist);
+
+                /* Crisp bevel specular catch from the approaching orb */
+                vec3 rLdir = rL / max(rDist, 0.001);
+                vec3 rH = normalize(rLdir + rV);
+                float rNdl = max(dot(rN, rLdir), 0.0);
+                float rSpec = pow(max(dot(rN, rH), 0.0), rSpecExp) * (0.35 + 0.65 * rNdl);
+
+                vec3 mCol = uMarbleColor[mi];
+                float reflIntensity = (
+                  rFresnel * rOrbImg * 1.85 +
+                  rGlossOrb * (1.42 + 0.45 * rFresnel) +
+                  rGlossHalo * 0.36 +
+                  rSpec * 0.85
+                ) * rProx * uOcReflectStrength;
+
+                float coreIntensity = (
+                  rFresnel * rOrbCore * 1.35 +
+                  rGlossCore * 1.22 +
+                  rSpec * 0.42
+                ) * rProx * uOcReflectStrength;
+
+                marbleReflAccum += mCol * reflIntensity + vec3(1.0, 0.98, 0.90) * coreIntensity;
+                marbleMaskAccum = max(marbleMaskAccum, clamp((rGlossOrb * 0.52 + rOrbImg * 0.55) * rProx, 0.0, 0.52));
+              }
+
+              /* Darken underlying lacquer slightly beneath the crisp mirror-orb spot for authentic clearcoat depth */
+              gl_FragColor.rgb = gl_FragColor.rgb * (1.0 - marbleMaskAccum * 0.36 * rGlossAmt) + marbleReflAccum;
+            }
+          }
+        }
+        #include <tonemapping_fragment>
+        `
+      );
+  };
+  mat.needsUpdate = true;
+}
+
+export interface GlossyMarbleUniforms {
+  uOrbCoreColor: { value: THREE.Color };
+  uOrbShadowColor: { value: THREE.Color };
+  uOrbRimColor: { value: THREE.Color };
+  uOrbGlossStrength: { value: number };
+  uOrbCausticStrength: { value: number };
+}
+
+export function createGlossyMarbleUniforms(): GlossyMarbleUniforms {
+  return {
+    uOrbCoreColor: { value: new THREE.Color(0xffc942) },
+    uOrbShadowColor: { value: new THREE.Color(0x6e2200) },
+    uOrbRimColor: { value: new THREE.Color(0xfff4d6) },
+    uOrbGlossStrength: { value: 1.0 },
+    uOrbCausticStrength: { value: 0.78 },
+  };
+}
+
+/**
+ * Enhances the marble's MeshPhysicalMaterial with razor-sharp photographic studio
+ * softbox reflections, deep 3D spherical curvature, internal caustic glow, and a
+ * crisp Fresnel glass rim so the orb has the same jewel-glossy finish as the bars.
+ */
+export function applyGlossyMarbleShader(
+  mat: THREE.MeshPhysicalMaterial,
+  uniforms: GlossyMarbleUniforms
+): void {
+  const prevCompile = mat.onBeforeCompile;
+  const prevKey = mat.customProgramCacheKey?.bind(mat);
+
+  mat.customProgramCacheKey = () =>
+    `${prevKey ? prevKey() : "std"}-oc-glossy-marble-v1`;
+
+  mat.onBeforeCompile = (shader, renderer) => {
+    if (prevCompile) {
+      prevCompile(shader, renderer);
+    }
+
+    shader.uniforms.uOrbCoreColor = uniforms.uOrbCoreColor;
+    shader.uniforms.uOrbShadowColor = uniforms.uOrbShadowColor;
+    shader.uniforms.uOrbRimColor = uniforms.uOrbRimColor;
+    shader.uniforms.uOrbGlossStrength = uniforms.uOrbGlossStrength;
+    shader.uniforms.uOrbCausticStrength = uniforms.uOrbCausticStrength;
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        "#include <common>",
+        /* glsl */ `
+        #include <common>
+        varying vec3 vOcOrbWorldPos;
+        varying vec3 vOcOrbWorldNormal;
+        `
+      )
+      .replace(
+        "#include <project_vertex>",
+        /* glsl */ `
+        #include <project_vertex>
+        vOcOrbWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+        vOcOrbWorldNormal = normalize(mat3(modelMatrix) * objectNormal);
+        `
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        /* glsl */ `
+        #include <common>
+        varying vec3 vOcOrbWorldPos;
+        varying vec3 vOcOrbWorldNormal;
+        uniform vec3 uOrbCoreColor;
+        uniform vec3 uOrbShadowColor;
+        uniform vec3 uOrbRimColor;
+        uniform float uOrbGlossStrength;
+        uniform float uOrbCausticStrength;
+        `
+      )
+      .replace(
+        "#include <tonemapping_fragment>",
+        /* glsl */ `
+        {
+          vec3 oN = normalize(vOcOrbWorldNormal);
+          if (!gl_FrontFacing) oN = -oN;
+          vec3 oV = normalize(cameraPosition - vOcOrbWorldPos);
+          vec3 oR = normalize(reflect(-oV, oN));
+          float oNdv = clamp(dot(oN, oV), 0.0, 1.0);
+          float oFresnel = pow(1.0 - oNdv, 3.0);
+
+          /* Preserve rich jewel-lacquer chroma (resist cream washout under ACES Filmic) */
+          float oLuma = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+          gl_FragColor.rgb = max(vec3(0.0), mix(vec3(oLuma), gl_FragColor.rgb, 1.42));
+
+          /* Grounded 3D spherical curvature shadow crescent (opposite upper-left studio key) */
+          vec3 keyDir = normalize(vec3(-0.46, 0.62, 0.64));
+          float keyNdl = dot(oN, keyDir);
+          float shadowBand = smoothstep(0.26, -0.56, keyNdl);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, uOrbShadowColor * 0.68, shadowBand * 0.68);
+
+          /* Focused internal glass caustic refraction glow along lower-right curve */
+          vec3 causticDir = normalize(vec3(0.38, -0.52, 0.76));
+          float causticSpot = pow(max(dot(oN, causticDir), 0.0), 3.6) * smoothstep(0.1, 0.72, oNdv);
+          gl_FragColor.rgb += uOrbCoreColor * (causticSpot * 0.72) * uOrbCausticStrength;
+
+          /* Primary razor-crisp curved studio softbox reflection (upper-left crown catchlight) */
+          vec3 winDir1 = normalize(vec3(-0.44, 0.56, 0.70));
+          float winDot1 = dot(oR, winDir1);
+          float winCard1 = smoothstep(0.932, 0.964, winDot1);
+          vec3 oH1 = normalize(keyDir + oV);
+          float specPin1 = pow(max(dot(oN, oH1), 0.0), 190.0);
+
+          /* Secondary studio fill highlight (lower-right edge reflection) */
+          vec3 winDir2 = normalize(vec3(0.58, -0.34, 0.74));
+          float winCard2 = smoothstep(0.94, 0.974, dot(oR, winDir2));
+          vec3 fillDir = normalize(vec3(0.55, -0.38, 0.74));
+          vec3 oH2 = normalize(fillDir + oV);
+          float specPin2 = pow(max(dot(oN, oH2), 0.0), 90.0);
+
+          /* Mirror-polish studio reflection catchlights + crisp Fresnel crystal rim */
+          gl_FragColor.rgb += vec3(1.0, 0.995, 0.98) * (
+            winCard1 * 1.55 +
+            specPin1 * 2.25 +
+            winCard2 * 0.48 +
+            specPin2 * 0.45
+          ) * uOrbGlossStrength;
+          gl_FragColor.rgb += uOrbRimColor * (oFresnel * 0.82) * uOrbGlossStrength;
+        }
+        #include <tonemapping_fragment>
+        `
+      );
+  };
+  mat.needsUpdate = true;
+}
+

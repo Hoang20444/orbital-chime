@@ -385,20 +385,23 @@ export function computeFocusStageParams(
 ): WorldFocusStageParams {
   const p = getWorldCompositionProfile(id);
   const isFocus = mode === "focus";
+  const scenicVeil = Math.min(0.11, p.focusOpacity);
+  const focusVeil = Math.max(scenicVeil + 0.17, Math.min(0.32, p.focusModeVeilOpacity * 0.68));
+  const focusFog = 1.0 + (p.focusFogMultiplier - 1.0) * 0.42;
   return {
-    veilOpacity: isFocus ? p.focusModeVeilOpacity : p.focusOpacity,
+    veilOpacity: isFocus ? focusVeil : scenicVeil,
     veilHex: getWorldFocusWashHex(id),
     focusRadius: p.focusRadius,
     dioramaPushZ: isFocus ? p.focusPushZ : 0,
     dioramaExpandXY: isFocus ? p.focusExpandXY : 1.0,
-    fogMultiplier: isFocus ? p.focusFogMultiplier : 1.0,
+    fogMultiplier: isFocus ? focusFog : 1.0,
     desaturation: isFocus ? p.focusDesaturation : 0.06,
-    vignetteStrength: isFocus ? 0.3 : 0.14,
-    skyRayScale: isFocus ? 0.22 : 0.85,
-    skyOverlayScale: isFocus ? 0.34 : 0.88,
+    vignetteStrength: isFocus ? 0.26 : 0.12,
+    skyRayScale: isFocus ? 0.24 : 0.85,
+    skyOverlayScale: isFocus ? 0.36 : 0.88,
     detailScale: isFocus ? p.focusDetailScale : p.detailScale,
     motionScale: isFocus ? p.focusMotionScale : p.motionScale,
-    emissiveAtten: isFocus ? 0.42 : 0.88,
+    emissiveAtten: isFocus ? 0.62 : 0.90,
     audioResponse: isFocus ? p.audioResponse * 0.72 : p.audioResponse,
   };
 }
@@ -449,11 +452,11 @@ export function createWorldFocusWashMaterial(): THREE.ShaderMaterial {
 
         // Subtle warm/luminous atmospheric breath synced to slow-smoothed audio energy
         vec3 col = uColor * (1.0 + uAudioBreath * 0.06);
-        // Micro-grain anti-banding dither (imperceptible, eliminates flat gradient steps)
-        col += (ocVeilIgn(gl_FragCoord.xy) - 0.5) * 0.008;
-
-        float alpha = clamp(uOpacity * veilFactor * mix(0.45, 1.0, uFocusAmount), 0.0, 0.74);
+        float alpha = clamp(uOpacity * veilFactor * mix(0.45, 1.0, uFocusAmount), 0.0, 0.52);
         gl_FragColor = vec4(clamp(col, 0.0, 1.0), alpha);
+        #include <colorspace_fragment>
+        // Micro-grain anti-banding dither (imperceptible, eliminates flat gradient steps)
+        gl_FragColor.rgb = clamp(gl_FragColor.rgb + (ocVeilIgn(gl_FragCoord.xy) - 0.5) * 0.006, 0.0, 1.0);
       }
     `,
     transparent: true,
@@ -473,6 +476,19 @@ export function createWorldFocusWashMaterial(): THREE.ShaderMaterial {
  *   (__focusOpacityScale), and softens harsh emissive/unlit background materials so
  *   the foreground marble & narrow music bars remain the unmistakable hero.
  */
+export type WorldLayerRole = "landmark" | "detail" | "accent";
+
+export function markRole(object: THREE.Object3D, role: WorldLayerRole): void {
+  object.userData.__worldRole = role;
+  if (role === "landmark") {
+    object.userData.__focusOpacityScale = 0.92;
+  } else if (role === "detail") {
+    object.userData.__focusOpacityScale = 0.68;
+  } else {
+    object.userData.__focusOpacityScale = 0.52;
+  }
+}
+
 export function applyWorldFocusStage(
   root: THREE.Group,
   id: BackgroundThemeId,

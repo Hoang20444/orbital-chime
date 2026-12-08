@@ -268,3 +268,19 @@ test("all 6 bar styles use vibrant, high-chroma emissive colors (never washed-ou
   }
 });
 
+test("default style uses luminous crystal orb and glossy crystal bar finish", () => {
+  assert.equal(DEFAULT_INSTRUMENT_STYLE.ballStyle, "murano_orb");
+  assert.equal(DEFAULT_INSTRUMENT_STYLE.barStyle, "murano_crystal");
+  const crystal = BAR_STYLE_SPECS.murano_crystal;
+  assert.equal(crystal.clearcoat, 1.0);
+  assert.ok(crystal.roughness <= 0.06, `Expected glossy crystal roughness <= 0.06, got ${crystal.roughness}`);
+  for (const tone of crystal.tones) {
+    const base = hexToHsl(tone.baseHex);
+    assert.ok(
+      base.s >= 0.88 && base.l >= 0.42 && base.l <= 0.60,
+      `Expected pure deeply saturated jewel tone for ${tone.id}, got s=${base.s.toFixed(2)}, l=${base.l.toFixed(2)}`
+    );
+  }
+});
+
+

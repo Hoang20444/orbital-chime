@@ -116,4 +116,18 @@ export const SANDBOX_PRESETS: PresetDef[] = [
     bumpers: [],
     splitters: [],
   },
+  {
+    id: "blank-canvas",
+    nameEn: "Blank Canvas",
+    nameVi: "Bàn Trống Sáng Tạo",
+    bpm: 100,
+    scaleId: "c_pentatonic",
+    emitters: [
+      { id: "e1", x: 500, y: 95, vx: 0, vy: 0, beatInterval: 2, phaseOffset: 0 },
+    ],
+    bars: [],
+    bumpers: [],
+    splitters: [],
+    rails: [],
+  },
 ];

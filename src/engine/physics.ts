@@ -124,14 +124,15 @@ export function resolveMarbleOnDualRail(
             maxImpact = imp;
             hitPoint = proj.closest;
           }
-          const restitution = imp > 280 ? 0.04 : 0;
+          const restitution = rail.boost < 0 ? 0 : imp > 280 ? 0.04 : 0;
           body.vx -= (1 + restitution) * vn * proj.upNormal.x;
           body.vy -= (1 + restitution) * vn * proj.upNormal.y;
         }
 
         // Dual-rod wedge rolling resistance proportional to contact normal geometry
         const wedge = solidR / Math.max(4, supportH);
-        const damp = Math.max(0.9978, 1 - 0.00032 * wedge);
+        const baseDamp = rail.boost < 0 ? 0.00052 : 0.00032;
+        const damp = Math.max(0.9965, 1 - baseDamp * wedge);
         body.vx *= damp;
         body.vy *= damp;
       } else if (
@@ -175,14 +176,32 @@ export function resolveMarbleOnDualRail(
     finalProj.signedUpDist >= supportH - 1.5 &&
     finalProj.signedUpDist <= supportH + 3.2;
 
-  if (onRail && rail.boost > 0) {
+  if (onRail) {
     const vDotT = body.vx * finalProj.tangent.x + body.vy * finalProj.tangent.y;
-    const dir = Math.abs(vDotT) < 18 ? 1 : vDotT >= 0 ? 1 : -1;
-    const speedAlong = vDotT * dir;
-    if (speedAlong < 440) {
-      const accel = rail.boost * 520 * dt;
-      body.vx += finalProj.tangent.x * dir * accel;
-      body.vy += finalProj.tangent.y * dir * accel;
+    if (rail.boost > 0) {
+      const dir = Math.abs(vDotT) < 18 ? 1 : vDotT >= 0 ? 1 : -1;
+      const speedAlong = vDotT * dir;
+      if (speedAlong < 440) {
+        const accel = rail.boost * 520 * dt;
+        body.vx += finalProj.tangent.x * dir * accel;
+        body.vy += finalProj.tangent.y * dir * accel;
+      }
+    } else if (rail.boost < 0) {
+      // Smooth tangential speed-governing brake: absorbs fast drop energy while preventing stalls
+      const brakeMag = Math.min(0.65, -rail.boost);
+      const targetCruise = Math.max(168, 320 - brakeMag * 215);
+      const minRollFloor = 162;
+      if (vDotT > targetCruise) {
+        const excess = vDotT - targetCruise;
+        const decel = Math.min(excess, excess * (3.2 + brakeMag * 5.8) * dt);
+        body.vx -= finalProj.tangent.x * decel;
+        body.vy -= finalProj.tangent.y * decel;
+      } else if (vDotT < minRollFloor && vDotT > -55) {
+        // Gentle forward guide impulse so low-slope braking chutes & cradles never stall even at 0.7x gravity
+        const push = (minRollFloor - vDotT) * 3.4 * dt;
+        body.vx += finalProj.tangent.x * push;
+        body.vy += finalProj.tangent.y * push;
+      }
     }
   }
 
@@ -636,9 +655,9 @@ export function stepFixed(
     }
 
     const last = m.trail[m.trail.length - 1];
-    if (!last || distSq(m.x, m.y, last.x, last.y) > 20) {
+    if (!last || distSq(m.x, m.y, last.x, last.y) > 14) {
       m.trail.push({ x: m.x, y: m.y });
-      if (m.trail.length > 8) {
+      if (m.trail.length > 26) {
         m.trail.shift();
       }
     }

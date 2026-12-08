@@ -1,6 +1,6 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { MelodicInstrumentId } from "../audio/instruments/types.ts";
-import { LEVELS } from "../data/levels.ts";
+import { MARBLE_SONGS } from "../data/marbleSongs.ts";
 import { SANDBOX_PRESETS } from "../data/presets.ts";
 import type { ScaleId, WorldState } from "../engine/types.ts";
 import type { Locale, Strings } from "../i18n.ts";
@@ -14,11 +14,8 @@ interface TopBarProps {
   t: Strings;
   locale: Locale;
   onToggleLocale: () => void;
-  mode: "puzzle" | "sandbox";
-  onChangeMode: (mode: "puzzle" | "sandbox") => void;
-  levelIndex: number;
-  onSelectLevel: (idx: number) => void;
-  completedIds: string[];
+  mode: "songs" | "create";
+  onChangeMode: (mode: "songs" | "create") => void;
   presetId: string;
   onSelectPreset: (id: string) => void;
   scaleId: ScaleId;
@@ -31,6 +28,7 @@ interface TopBarProps {
   activeSongTimbre?: MelodicInstrumentId;
   isPlaying: boolean;
   customSongs: CustomSongDraft[];
+  onSelectRelativeSong: (delta: -1 | 1) => void;
   onLoadSongWorld: (
     world: WorldState,
     songId: string,
@@ -60,9 +58,6 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleLocale,
   mode,
   onChangeMode,
-  levelIndex,
-  onSelectLevel,
-  completedIds,
   presetId,
   onSelectPreset,
   scaleId,
@@ -75,6 +70,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   activeSongTimbre,
   isPlaying,
   customSongs,
+  onSelectRelativeSong,
   onLoadSongWorld,
   onOpenStudio,
   onDeleteCustomSong,
@@ -85,16 +81,37 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenStyleModal,
   activeStyleAccentHex,
 }) => {
-  const [albumOpen, setAlbumOpen] = useState(false);
   const [benchOpen, setBenchOpen] = useState(false);
   const [rhythmOpen, setRhythmOpen] = useState(false);
   const [songOpen, setSongOpen] = useState(false);
   const [rhythmPlaying, setRhythmPlaying] = useState(
     () => rhythmEngine.transport.getStatus() === "playing"
   );
-  const songPlaying = Boolean(activeSongId && isPlaying);
   const headerRef = useRef<HTMLElement | null>(null);
-  const currentLevel = LEVELS[levelIndex] ?? LEVELS[0];
+
+  const activeSongMeta = useMemo(() => {
+    const totalCount = customSongs.length + MARBLE_SONGS.length;
+    const customIdx = customSongs.findIndex((c) => c.id === activeSongId);
+    if (customIdx >= 0) {
+      return {
+        index: customIdx + 1,
+        total: totalCount,
+        title: customSongs[customIdx].title,
+        isCustom: true,
+        customDraft: customSongs[customIdx],
+      };
+    }
+    const builtInIdx = MARBLE_SONGS.findIndex((s) => s.id === activeSongId);
+    const resolvedIdx = builtInIdx >= 0 ? builtInIdx : 0;
+    const song = MARBLE_SONGS[resolvedIdx];
+    return {
+      index: customSongs.length + resolvedIdx + 1,
+      total: totalCount,
+      title: locale === "vi" ? song.titleVi : song.titleEn,
+      isCustom: false,
+      customDraft: null,
+    };
+  }, [activeSongId, customSongs, locale]);
 
   useEffect(() => {
     const u1 = rhythmEngine.transport.subscribe((snap, reason) => {
@@ -105,6 +122,18 @@ export const TopBar: React.FC<TopBarProps> = ({
     return () => {
       u1();
     };
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSongOpen(false);
+        setBenchOpen(false);
+        setRhythmOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
 
   useEffect(() => {
@@ -131,14 +160,17 @@ export const TopBar: React.FC<TopBarProps> = ({
     color: active ? "#EAE6EC" : "var(--slate)",
     fontWeight: active ? 600 : 500,
     fontSize: 12.5,
-    padding: "4px 11px",
+    padding: "4px 12px",
     borderRadius: 8,
+    whiteSpace: "nowrap",
     boxShadow: active ? "0 2px 8px rgba(10, 12, 22, 0.36)" : "none",
   });
 
+  const songPlaying = Boolean(activeSongId && isPlaying);
+
   return (
     <header ref={headerRef} className="topbar-shell">
-      {/* Left: Brand & Mode hierarchy */}
+      {/* Left: Brand & Mode Switch (Songs | Create) */}
       <div className="topbar-group">
         <div
           className="hud-surface"
@@ -147,6 +179,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             alignItems: "center",
             gap: 8,
             padding: "5px 11px",
+            whiteSpace: "nowrap",
           }}
         >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
@@ -168,28 +201,31 @@ export const TopBar: React.FC<TopBarProps> = ({
         >
           <button
             type="button"
-            style={switchPill(mode === "puzzle")}
+            style={switchPill(mode === "songs")}
             onClick={() => {
-              setAlbumOpen(false);
-              onChangeMode("puzzle");
+              setBenchOpen(false);
+              setRhythmOpen(false);
+              onChangeMode("songs");
             }}
           >
-            {t.puzzleMode}
+            {t.songsMode}
           </button>
           <button
             type="button"
-            style={switchPill(mode === "sandbox")}
+            style={switchPill(mode === "create")}
             onClick={() => {
-              setAlbumOpen(false);
-              onChangeMode("sandbox");
+              setSongOpen(false);
+              setBenchOpen(false);
+              setRhythmOpen(false);
+              onChangeMode("create");
             }}
           >
-            {t.sandboxMode}
+            {t.createMode}
           </button>
         </div>
       </div>
 
-      {/* Center: Album Track Selector OR Sandbox Preset Selector */}
+      {/* Center: Song Navigator (Songs mode) OR Creative Canvas Preset Selector (Create mode) */}
       <div
         style={{
           position: "relative",
@@ -199,30 +235,29 @@ export const TopBar: React.FC<TopBarProps> = ({
           gap: 8,
         }}
       >
-        {mode === "puzzle" ? (
+        {mode === "songs" ? (
           <>
             <div
+              className="hud-surface"
               style={{
                 display: "flex",
                 alignItems: "center",
-                backgroundColor: "var(--tray)",
-                border: "1px solid var(--border-strong)",
-                borderRadius: 11,
                 padding: 3,
                 gap: 3,
               }}
             >
               <button
                 type="button"
-                aria-label="Previous track"
-                disabled={levelIndex === 0}
-                onClick={() => onSelectLevel(Math.max(0, levelIndex - 1))}
+                aria-label={locale === "vi" ? "Bài trước" : "Previous song"}
+                onClick={() => {
+                  setSongOpen(false);
+                  onSelectRelativeSong(-1);
+                }}
                 style={{
                   border: "none",
                   background: "transparent",
                   padding: "3px 8px",
                   borderRadius: 7,
-                  opacity: levelIndex === 0 ? 0.32 : 1,
                   fontWeight: 700,
                 }}
               >
@@ -230,44 +265,64 @@ export const TopBar: React.FC<TopBarProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setAlbumOpen((v) => !v)}
+                onClick={() => {
+                  setBenchOpen(false);
+                  setRhythmOpen(false);
+                  setSongOpen((v) => !v);
+                }}
                 style={{
-                  border: "1px solid var(--border)",
-                  background: "#21263B",
+                  border: songOpen
+                    ? "1px solid rgba(197, 167, 124, 0.68)"
+                    : "1px solid var(--border)",
+                  background: songOpen ? "rgba(137, 129, 159, 0.24)" : "#21263B",
                   color: "var(--ink)",
-                  padding: "4px 11px",
+                  padding: "4px 12px",
                   borderRadius: 8,
                   fontSize: 12.5,
                   fontWeight: 600,
                   display: "flex",
                   alignItems: "center",
                   gap: 8,
+                  maxWidth: 260,
+                  whiteSpace: "nowrap",
                 }}
               >
-                <span className="mono" style={{ color: "var(--slate)", fontSize: 11.5 }}>
-                  {String(currentLevel.trackNumber).padStart(2, "0")}/12
+                <span
+                  className="mono"
+                  style={{
+                    color: songPlaying ? "#C5A77C" : "var(--slate)",
+                    fontSize: 11.5,
+                    flexShrink: 0,
+                  }}
+                >
+                  {String(activeSongMeta.index).padStart(2, "0")}/
+                  {String(activeSongMeta.total).padStart(2, "0")}
                 </span>
-                <span>
-                  {locale === "vi" ? currentLevel.titleVi : currentLevel.titleEn}
+                <span
+                  style={{
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {activeSongMeta.title}
                 </span>
-                {completedIds.includes(currentLevel.id) && (
-                  <span style={{ color: "#C5A77C", fontWeight: 700 }}>✓</span>
-                )}
-                <span style={{ fontSize: 10, color: "var(--slate)" }}>▾</span>
+                <span style={{ fontSize: 10, color: "var(--slate)", flexShrink: 0 }}>
+                  ▾
+                </span>
               </button>
               <button
                 type="button"
-                aria-label="Next track"
-                disabled={levelIndex === LEVELS.length - 1}
-                onClick={() =>
-                  onSelectLevel(Math.min(LEVELS.length - 1, levelIndex + 1))
-                }
+                aria-label={locale === "vi" ? "Bài tiếp" : "Next song"}
+                onClick={() => {
+                  setSongOpen(false);
+                  onSelectRelativeSong(1);
+                }}
                 style={{
                   border: "none",
                   background: "transparent",
                   padding: "3px 8px",
                   borderRadius: 7,
-                  opacity: levelIndex === LEVELS.length - 1 ? 0.32 : 1,
                   fontWeight: 700,
                 }}
               >
@@ -275,89 +330,61 @@ export const TopBar: React.FC<TopBarProps> = ({
               </button>
             </div>
 
-            {albumOpen && (
-              <div
+            {activeSongMeta.isCustom && activeSongMeta.customDraft && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSongOpen(false);
+                  onOpenStudio(activeSongMeta.customDraft);
+                }}
+                className="hw-btn"
                 style={{
-                  position: "absolute",
-                  top: "calc(100% + 8px)",
-                  left: "50%",
-                  transform: "translateX(-50%)",
-                  width: 336,
-                  maxWidth: "90vw",
-                  backgroundColor: "var(--paper)",
-                  border: "1px solid var(--border-strong)",
-                  borderRadius: 13,
-                  padding: 10,
-                  boxShadow: "0 14px 32px rgba(10, 12, 22, 0.55)",
-                  display: "grid",
-                  gridTemplateColumns: "1fr 1fr",
-                  gap: 6,
+                  padding: "5px 10px",
+                  fontSize: 12,
+                  fontWeight: 600,
+                  whiteSpace: "nowrap",
                 }}
               >
-                {LEVELS.map((lvl, idx) => {
-                  const done = completedIds.includes(lvl.id);
-                  const current = idx === levelIndex;
-                  return (
-                    <button
-                      key={lvl.id}
-                      type="button"
-                      onClick={() => {
-                        onSelectLevel(idx);
-                        setAlbumOpen(false);
-                      }}
-                      style={{
-                        textAlign: "left",
-                        padding: "7px 10px",
-                        borderRadius: 9,
-                        border: current
-                          ? "1px solid rgba(197, 167, 124, 0.68)"
-                          : "1px solid var(--border)",
-                        backgroundColor: current ? "rgba(197, 167, 124, 0.14)" : "#21263B",
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: 2,
-                      }}
-                    >
-                      <div
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          fontSize: 11,
-                        }}
-                      >
-                        <span className="mono" style={{ color: "var(--slate)" }}>
-                          Track {String(lvl.trackNumber).padStart(2, "0")}
-                        </span>
-                        {done && <span style={{ color: "#C5A77C", fontWeight: 700 }}>✓</span>}
-                      </div>
-                      <span style={{ fontSize: 12.5, fontWeight: 600 }}>
-                        {locale === "vi" ? lvl.titleVi : lvl.titleEn}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+                {locale === "vi" ? "Sửa bài" : "Edit Song"}
+              </button>
+            )}
+
+            {songOpen && (
+              <SongShowcasePopover
+                locale={locale}
+                align="center"
+                activeSongId={activeSongId}
+                activeTimbre={activeSongTimbre}
+                customSongs={customSongs}
+                onLoadSongWorld={onLoadSongWorld}
+                onOpenStudio={onOpenStudio}
+                onDeleteCustomSong={onDeleteCustomSong}
+                onClose={() => setSongOpen(false)}
+              />
             )}
           </>
         ) : (
           <div
+            className="hud-surface"
             style={{
               display: "flex",
               alignItems: "center",
               gap: 7,
-              backgroundColor: "var(--tray)",
-              backdropFilter: "blur(14px)",
-              border: "1px solid var(--border-strong)",
-              borderRadius: 11,
               padding: "4px 8px 4px 11px",
-              boxShadow: "0 6px 18px rgba(10, 12, 22, 0.32)",
             }}
           >
-            <span style={{ fontSize: 12, color: "var(--slate)", fontWeight: 600 }}>
+            <span
+              style={{
+                fontSize: 12,
+                color: "var(--slate)",
+                fontWeight: 600,
+                whiteSpace: "nowrap",
+              }}
+            >
               {t.presetLabel}
             </span>
             <select
-              aria-label="Sandbox preset"
+              aria-label="Creative canvas preset"
               value={presetId}
               onChange={(e) => onSelectPreset(e.target.value)}
               style={{
@@ -381,8 +408,31 @@ export const TopBar: React.FC<TopBarProps> = ({
         )}
       </div>
 
-      {/* Right: Scale + BPM Hardware Readout Well, Language, Sound Toggle, Audio Bench */}
+      {/* Right: Create Song CTA, Scale + BPM, Language, Sound, Beat, Worlds, Style, Audio Bench */}
       <div className="topbar-group" style={{ position: "relative" }}>
+        <button
+          type="button"
+          onClick={() => {
+            setBenchOpen(false);
+            setRhythmOpen(false);
+            setSongOpen(false);
+            onOpenStudio(null);
+          }}
+          className="hw-btn is-accent"
+          style={{
+            padding: "5px 11px",
+            fontSize: 12,
+            fontWeight: 700,
+            display: "flex",
+            alignItems: "center",
+            gap: 4,
+            whiteSpace: "nowrap",
+          }}
+          title={locale === "vi" ? "Tự soạn bài nhạc & nhập MP3" : "Compose & Import MP3"}
+        >
+          <span>{t.createSongBtn}</span>
+        </button>
+
         <div
           className="hud-surface"
           style={{
@@ -439,7 +489,10 @@ export const TopBar: React.FC<TopBarProps> = ({
             >
               −
             </button>
-            <span className="mono" style={{ fontSize: 12, fontWeight: 600, minWidth: 52, textAlign: "center" }}>
+            <span
+              className="mono"
+              style={{ fontSize: 12, fontWeight: 600, minWidth: 52, textAlign: "center" }}
+            >
               {bpm} BPM
             </span>
             <button
@@ -486,6 +539,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             display: "flex",
             alignItems: "center",
             gap: 5,
+            whiteSpace: "nowrap",
           }}
         >
           {muted ? (
@@ -508,57 +562,6 @@ export const TopBar: React.FC<TopBarProps> = ({
           type="button"
           onClick={() => {
             setBenchOpen(false);
-            setRhythmOpen(false);
-            setSongOpen((v) => !v);
-          }}
-          className={`hw-btn ${songOpen ? "is-selected" : ""}`}
-          style={{
-            padding: "5px 10px",
-            fontSize: 12,
-            fontWeight: 600,
-            display: "flex",
-            alignItems: "center",
-            gap: 5,
-          }}
-        >
-          <span
-            style={{
-              width: 7,
-              height: 7,
-              borderRadius: 999,
-              backgroundColor: songPlaying ? "#C5A77C" : "var(--slate)",
-              display: "inline-block",
-            }}
-          />
-          <span>{locale === "vi" ? "Bài nhạc" : "Song"}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setBenchOpen(false);
-            setRhythmOpen(false);
-            setSongOpen(false);
-            onOpenStudio(null);
-          }}
-          className="hw-btn"
-          style={{
-            padding: "5px 10px",
-            fontSize: 12,
-            fontWeight: 600,
-            display: "flex",
-            alignItems: "center",
-            gap: 4,
-          }}
-          title={locale === "vi" ? "Tự soạn bài nhạc & nhập MP3" : "Compose & Import MP3"}
-        >
-          <span>{locale === "vi" ? "+ Soạn" : "+ Studio"}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setBenchOpen(false);
             setSongOpen(false);
             setRhythmOpen((v) => !v);
           }}
@@ -569,18 +572,12 @@ export const TopBar: React.FC<TopBarProps> = ({
             fontWeight: 600,
             display: "flex",
             alignItems: "center",
-            gap: 6,
+            gap: 5,
+            whiteSpace: "nowrap",
+            color: rhythmPlaying ? "#EAE6EC" : undefined,
+            borderColor: rhythmPlaying ? "rgba(197, 167, 124, 0.56)" : undefined,
           }}
         >
-          <span
-            style={{
-              width: 7,
-              height: 7,
-              borderRadius: 999,
-              backgroundColor: rhythmPlaying ? "#89819F" : "var(--slate)",
-              display: "inline-block",
-            }}
-          />
           <span>{locale === "vi" ? "Nhịp" : "Beat"}</span>
         </button>
 
@@ -600,6 +597,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             display: "flex",
             alignItems: "center",
             gap: 6,
+            whiteSpace: "nowrap",
           }}
           title={t.galleryTitle}
         >
@@ -632,6 +630,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             display: "flex",
             alignItems: "center",
             gap: 6,
+            whiteSpace: "nowrap",
           }}
           title={t.styleStudioTitle}
         >
@@ -685,18 +684,6 @@ export const TopBar: React.FC<TopBarProps> = ({
           <RhythmSequencerDrawer
             locale={locale}
             onClose={() => setRhythmOpen(false)}
-          />
-        )}
-        {songOpen && (
-          <SongShowcasePopover
-            locale={locale}
-            activeSongId={activeSongId}
-            activeTimbre={activeSongTimbre}
-            customSongs={customSongs}
-            onLoadSongWorld={onLoadSongWorld}
-            onOpenStudio={onOpenStudio}
-            onDeleteCustomSong={onDeleteCustomSong}
-            onClose={() => setSongOpen(false)}
           />
         )}
       </div>

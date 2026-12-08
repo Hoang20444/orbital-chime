@@ -87,7 +87,8 @@ export function drawOrganicInstrumentBar(
   halfThick: number,
   isSelected: boolean,
   isHovered: boolean,
-  styleOverride?: InstrumentStyleSelection
+  styleOverride?: InstrumentStyleSelection,
+  brightMode = false
 ): void {
   const style = styleOverride ?? instrumentStyleManager.getActiveSelection();
   const barStyle = style.barStyle;
@@ -374,22 +375,28 @@ export function drawOrganicInstrumentBar(
   }
   ctx.restore();
 
-  // Outer refined smooth rim
+  // Outer refined smooth rim (crisp dark-ink framing on bright pastel worlds)
   ctx.save();
-  if (hitGlow > 0.04 && !bar.silent) {
-    ctx.shadowColor = style.impactStyle === "water_caustic" ? tone.css : tone.topCss;
-    ctx.shadowBlur = 18 * hitGlow;
+  if (brightMode && !isSelected) {
+    ctx.strokeStyle = "rgba(28, 34, 52, 0.78)";
+    ctx.lineWidth = 2.0;
+    traceOrganicBarPath(ctx, halfLen, halfThick, bendY, 0, spec.archRatio, barShape);
+    ctx.stroke();
   }
   ctx.strokeStyle = isSelected
-    ? "#F0D29C"
+    ? brightMode
+      ? "#24304C"
+      : "#F0D29C"
     : hitGlow > 0.06
       ? style.impactStyle === "water_caustic"
         ? tone.topCss
         : "#FFE8B8"
-      : barStyle === "artisan_marimba"
-        ? "rgba(255, 232, 198, 0.28)"
-        : "rgba(255, 255, 255, 0.42)";
-  ctx.lineWidth = isSelected ? 2.0 : 1.15;
+      : brightMode
+        ? "rgba(255, 255, 255, 0.55)"
+        : barStyle === "artisan_marimba"
+          ? "rgba(255, 232, 198, 0.28)"
+          : "rgba(255, 255, 255, 0.42)";
+  ctx.lineWidth = isSelected ? 2.2 : brightMode ? 0.9 : 1.15;
   traceOrganicBarPath(ctx, halfLen, halfThick, bendY, 0, spec.archRatio, barShape);
   ctx.stroke();
   ctx.restore();
@@ -851,110 +858,265 @@ export function drawPremiumMarble(
   const style = styleOverride ?? instrumentStyleManager.getActiveSelection();
   const ballStyle = style.ballStyle;
   const trailStyle = style.trailStyle;
+  const r = m.radius;
+  const nowSec = (typeof performance !== "undefined" ? performance.now() : 0) * 0.001;
 
-  // 1. Style-tailored Motion Trail
+  // Ball-matched comet palette
+  const silkColors =
+    ballStyle === "jade_marble"
+      ? { outer: "16, 212, 138", inner: "212, 255, 240" }
+      : ballStyle === "celestial_opal"
+        ? { outer: "164, 92, 255", inner: "248, 232, 255" }
+        : ballStyle === "kintsugi_pearl"
+          ? { outer: "64, 128, 255", inner: "255, 224, 126" }
+          : ballStyle === "obsidian_chrome"
+            ? { outer: "120, 178, 255", inner: "242, 248, 255" }
+            : { outer: "255, 162, 34", inner: "255, 246, 198" };
+
+  // 1. Style-tailored Sculptural Motion Trail (all 7 TrailStyleIds)
   if (m.trail.length >= 2) {
+    const pts = [...m.trail, { x: ix, y: iy }];
+    const count = pts.length;
     ctx.save();
     ctx.lineCap = "round";
-    if (trailStyle === "stardust_mist") {
-      // Soft glowing dew droplets along the flight arc
-      for (let i = 0; i < m.trail.length; i++) {
-        const pt = m.trail[i];
-        const frac = (i + 1) / m.trail.length;
-        const rDot = Math.max(1.0, m.radius * 0.28 * frac);
-        ctx.fillStyle = brightMode
-          ? `rgba(60, 74, 110, ${(frac * 0.42).toFixed(3)})`
-          : `rgba(255, 236, 198, ${(frac * 0.55).toFixed(3)})`;
+    ctx.lineJoin = "round";
+
+    const drawSparkle = (sx: number, sy: number, sr: number, css: string) => {
+      ctx.fillStyle = css;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy - sr * 1.45);
+      ctx.quadraticCurveTo(sx, sy, sx + sr * 1.45, sy);
+      ctx.quadraticCurveTo(sx, sy, sx, sy + sr * 1.45);
+      ctx.quadraticCurveTo(sx, sy, sx - sr * 1.45, sy);
+      ctx.quadraticCurveTo(sx, sy, sx, sy - sr * 1.45);
+      ctx.fill();
+    };
+
+    if (trailStyle === "aurora_comet") {
+      for (let i = 1; i < count; i++) {
+        const p0 = pts[i - 1];
+        const p1 = pts[i];
+        const f = i / (count - 1);
+        const hue = (195 + f * 175 - nowSec * 65) % 360;
+        ctx.strokeStyle = `hsla(${hue.toFixed(0)}, 96%, ${brightMode ? 54 : 62}%, ${(Math.pow(f, 1.35) * 0.68).toFixed(3)})`;
+        ctx.lineWidth = Math.max(1.2, r * 1.15 * Math.pow(f, 1.2));
         ctx.beginPath();
-        ctx.arc(pt.x, pt.y, rDot, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.lineTo(p1.x, p1.y);
+        ctx.stroke();
+
+        ctx.strokeStyle = `hsla(${hue.toFixed(0)}, 100%, 88%, ${(Math.pow(f, 1.6) * 0.72).toFixed(3)})`;
+        ctx.lineWidth = Math.max(0.7, r * 0.42 * Math.pow(f, 1.4));
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.lineTo(p1.x, p1.y);
+        ctx.stroke();
+
+        if (i % 2 === 0 && f > 0.14) {
+          const jitter = Math.sin(i * 3.1 + nowSec * 4.5) * r * 0.9 * (1.1 - f * 0.6);
+          drawSparkle(
+            p1.x + jitter,
+            p1.y - jitter * 0.6,
+            Math.max(1.3, r * 0.24 * f),
+            `hsla(${hue.toFixed(0)}, 100%, 86%, ${(f * 0.85).toFixed(3)})`
+          );
+        }
       }
-    } else if (trailStyle === "prism_wake") {
-      // Twin parallel whisper-thin harmonic filaments
+    } else if (trailStyle === "helix_ribbon") {
+      // Central crystal spine
+      for (let i = 1; i < count; i++) {
+        const p0 = pts[i - 1];
+        const p1 = pts[i];
+        const f = i / (count - 1);
+        ctx.strokeStyle = `rgba(255, 244, 206, ${(Math.pow(f, 1.4) * 0.56).toFixed(3)})`;
+        ctx.lineWidth = Math.max(0.8, r * 0.28 * f);
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.lineTo(p1.x, p1.y);
+        ctx.stroke();
+      }
+      // Twin intertwining sinusoidal ribbons
       for (const side of [-1, 1]) {
-        const offset = side * (m.radius * 0.36);
-        for (let i = 1; i < m.trail.length; i++) {
-          const p0 = m.trail[i - 1];
-          const p1 = m.trail[i];
+        for (let i = 1; i < count; i++) {
+          const p0 = pts[i - 1];
+          const p1 = pts[i];
+          const f0 = (i - 1) / (count - 1);
+          const f1 = i / (count - 1);
           const dx = p1.x - p0.x;
           const dy = p1.y - p0.y;
           const l = Math.hypot(dx, dy) || 1;
-          const nx = (-dy / l) * offset;
-          const ny = (dx / l) * offset;
-          const frac = i / m.trail.length;
+          const nx = -dy / l;
+          const ny = dx / l;
+          const amp0 = (r * 0.45 + (1 - f0) * r * 0.52) * Math.sin(f0 * 14 - nowSec * 8);
+          const amp1 = (r * 0.45 + (1 - f1) * r * 0.52) * Math.sin(f1 * 14 - nowSec * 8);
           ctx.strokeStyle =
             side < 0
-              ? `rgba(168, 224, 250, ${(frac * 0.36).toFixed(3)})`
-              : `rgba(216, 184, 250, ${(frac * 0.36).toFixed(3)})`;
-          ctx.lineWidth = Math.max(0.85, m.radius * 0.22 * frac);
+              ? `rgba(42, 236, 192, ${(Math.pow(f1, 1.2) * 0.78).toFixed(3)})`
+              : `rgba(252, 92, 184, ${(Math.pow(f1, 1.2) * 0.78).toFixed(3)})`;
+          ctx.lineWidth = Math.max(1.0, r * 0.36 * f1);
+          ctx.beginPath();
+          ctx.moveTo(p0.x + nx * amp0 * side, p0.y + ny * amp0 * side);
+          ctx.lineTo(p1.x + nx * amp1 * side, p1.y + ny * amp1 * side);
+          ctx.stroke();
+        }
+      }
+    } else if (trailStyle === "stardust_mist") {
+      // Gossamer link + dense twinkling star constellation
+      for (let i = 1; i < count; i++) {
+        const p0 = pts[i - 1];
+        const p1 = pts[i];
+        const f = i / (count - 1);
+        ctx.strokeStyle = `rgba(${silkColors.outer}, ${(Math.pow(f, 1.7) * 0.24).toFixed(3)})`;
+        ctx.lineWidth = Math.max(0.8, r * 0.38 * f);
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.lineTo(p1.x, p1.y);
+        ctx.stroke();
+      }
+      for (let i = 0; i < count - 1; i++) {
+        const pt = pts[i];
+        const f = (i + 1) / count;
+        const spread = r * 1.15 * (1.15 - f * 0.6);
+        for (let k = 0; k < 2; k++) {
+          const ang = i * 2.4 + k * 3.1 + nowSec * 1.6;
+          const sx = pt.x + Math.cos(ang) * spread * (0.45 + 0.55 * k);
+          const sy = pt.y + Math.sin(ang) * spread * (0.45 + 0.55 * k);
+          const band = (i + k) % 3;
+          const col =
+            band === 0
+              ? `rgba(255, 224, 108, ${(f * 0.88).toFixed(3)})`
+              : band === 1
+                ? `rgba(116, 224, 255, ${(f * 0.86).toFixed(3)})`
+                : `rgba(222, 148, 255, ${(f * 0.86).toFixed(3)})`;
+          drawSparkle(sx, sy, Math.max(1.4, r * 0.28 * f), col);
+        }
+      }
+    } else if (trailStyle === "prism_wake") {
+      // Triple oscillating chromatic harmonic filaments
+      const lanes: Array<{ off: number; rgb: string }> = [
+        { off: -0.52, rgb: "50, 216, 255" },
+        { off: 0, rgb: "255, 240, 178" },
+        { off: 0.52, rgb: "184, 104, 255" },
+      ];
+      for (const lane of lanes) {
+        for (let i = 1; i < count; i++) {
+          const p0 = pts[i - 1];
+          const p1 = pts[i];
+          const dx = p1.x - p0.x;
+          const dy = p1.y - p0.y;
+          const l = Math.hypot(dx, dy) || 1;
+          const f = i / (count - 1);
+          const vib = Math.sin(f * 16 - nowSec * 10) * r * 0.14;
+          const offset = lane.off * r * f + (lane.off === 0 ? vib * 0.5 : Math.sign(lane.off) * vib);
+          const nx = (-dy / l) * offset;
+          const ny = (dx / l) * offset;
+          ctx.strokeStyle = `rgba(${lane.rgb}, ${(Math.pow(f, 1.3) * 0.72).toFixed(3)})`;
+          ctx.lineWidth = Math.max(0.95, r * 0.28 * f);
           ctx.beginPath();
           ctx.moveTo(p0.x + nx, p0.y + ny);
           ctx.lineTo(p1.x + nx, p1.y + ny);
           ctx.stroke();
         }
       }
-    } else {
-      const widthScale =
-        trailStyle === "minimal_pure"
-          ? 0.22
-          : trailStyle === "gold_calligraphy"
-            ? 0.72
-            : 0.58;
-      for (let i = 1; i < m.trail.length; i++) {
-        const p0 = m.trail[i - 1];
-        const p1 = m.trail[i];
-        const frac = i / m.trail.length;
-        if (trailStyle === "gold_calligraphy") {
-          ctx.strokeStyle = `rgba(242, 201, 125, ${(frac * 0.42).toFixed(3)})`;
-        } else if (trailStyle === "minimal_pure") {
-          ctx.strokeStyle = brightMode
-            ? `rgba(42, 50, 74, ${(frac * 0.16).toFixed(3)})`
-            : `rgba(212, 222, 238, ${(frac * 0.18).toFixed(3)})`;
-        } else {
-          ctx.strokeStyle = brightMode
-            ? `rgba(42, 50, 74, ${(frac * 0.24).toFixed(3)})`
-            : `rgba(184, 204, 250, ${(frac * 0.28).toFixed(3)})`;
+    } else if (trailStyle === "gold_calligraphy") {
+      for (let i = 1; i < count; i++) {
+        const p0 = pts[i - 1];
+        const p1 = pts[i];
+        const f = i / (count - 1);
+        const swell = 0.22 + Math.sin(f * Math.PI * 0.92) * 0.98;
+        ctx.strokeStyle = `rgba(232, 148, 28, ${(Math.pow(f, 1.25) * 0.74).toFixed(3)})`;
+        ctx.lineWidth = Math.max(1.1, r * swell);
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.lineTo(p1.x, p1.y);
+        ctx.stroke();
+
+        ctx.strokeStyle = `rgba(255, 240, 178, ${(Math.pow(f, 1.5) * 0.78).toFixed(3)})`;
+        ctx.lineWidth = Math.max(0.7, r * swell * 0.38);
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.lineTo(p1.x, p1.y);
+        ctx.stroke();
+
+        if (i % 3 === 0 && f > 0.18) {
+          const jitter = Math.cos(i * 2.9 + nowSec * 4) * r * 0.75;
+          drawSparkle(p1.x + jitter, p1.y - jitter * 0.5, Math.max(1.2, r * 0.2 * f), `rgba(255, 218, 96, ${(f * 0.84).toFixed(3)})`);
         }
-        ctx.lineWidth = Math.max(0.9, m.radius * widthScale * frac);
+      }
+    } else if (trailStyle === "minimal_pure") {
+      for (let i = 1; i < count; i++) {
+        const p0 = pts[i - 1];
+        const p1 = pts[i];
+        const f = i / (count - 1);
+        ctx.strokeStyle = brightMode
+          ? `rgba(68, 86, 128, ${(Math.pow(f, 1.55) * 0.36).toFixed(3)})`
+          : `rgba(220, 232, 250, ${(Math.pow(f, 1.55) * 0.38).toFixed(3)})`;
+        ctx.lineWidth = Math.max(0.85, r * 0.28 * f);
         ctx.beginPath();
         ctx.moveTo(p0.x, p0.y);
         ctx.lineTo(p1.x, p1.y);
         ctx.stroke();
       }
-      const last = m.trail[m.trail.length - 1];
-      ctx.strokeStyle =
-        trailStyle === "gold_calligraphy"
-          ? "rgba(255, 224, 152, 0.46)"
-          : trailStyle === "minimal_pure"
-            ? "rgba(212, 222, 238, 0.2)"
-            : brightMode
-              ? "rgba(42, 50, 74, 0.28)"
-              : "rgba(216, 230, 255, 0.3)";
-      ctx.lineWidth = Math.max(1.0, m.radius * widthScale);
-      ctx.beginPath();
-      ctx.moveTo(last.x, last.y);
-      ctx.lineTo(ix, iy);
-      ctx.stroke();
+    } else {
+      // silk_ribbon: Dual-layer Luminous Comet Silk matched to orb + micro-sparkles
+      for (let i = 1; i < count; i++) {
+        const p0 = pts[i - 1];
+        const p1 = pts[i];
+        const f = i / (count - 1);
+        ctx.strokeStyle = `rgba(${silkColors.outer}, ${(Math.pow(f, 1.35) * 0.64).toFixed(3)})`;
+        ctx.lineWidth = Math.max(1.2, r * 1.05 * Math.pow(f, 1.2));
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.lineTo(p1.x, p1.y);
+        ctx.stroke();
+
+        ctx.strokeStyle = `rgba(${silkColors.inner}, ${(Math.pow(f, 1.65) * 0.78).toFixed(3)})`;
+        ctx.lineWidth = Math.max(0.75, r * 0.42 * Math.pow(f, 1.45));
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.lineTo(p1.x, p1.y);
+        ctx.stroke();
+
+        if (i % 3 === 0 && f > 0.16) {
+          const jitter = Math.sin(i * 3.4 + nowSec * 5) * r * 0.78 * (1.1 - f * 0.55);
+          drawSparkle(
+            p1.x + jitter,
+            p1.y + jitter * 0.5,
+            Math.max(1.2, r * 0.22 * f),
+            `rgba(${silkColors.inner}, ${(f * 0.85).toFixed(3)})`
+          );
+        }
+      }
     }
     ctx.restore();
   }
 
-  // 2. Soft diffused contact shadow
-  ctx.fillStyle = "rgba(10, 12, 22, 0.34)";
+  // 2. Crisp diffused contact shadow
+  ctx.fillStyle = "rgba(10, 12, 22, 0.32)";
   ctx.beginPath();
-  ctx.ellipse(ix + 2.0, iy + 4.2, m.radius * 0.94, m.radius * 0.78, 0, 0, Math.PI * 2);
+  ctx.ellipse(ix + 2.2, iy + 4.4, r * 0.92, r * 0.74, 0, 0, Math.PI * 2);
   ctx.fill();
 
   const pulse = Math.max(0, Math.min(1, m.squash ?? 0));
-  const r = m.radius;
 
-  // 3. Calm collision aura
-  if (pulse > 0.02) {
-    const auraR = r * (1.5 + pulse * 0.45);
-    const aura = ctx.createRadialGradient(ix, iy, r * 0.4, ix, iy, auraR);
-    aura.addColorStop(0, `rgba(255, 236, 198, ${(pulse * 0.3).toFixed(3)})`);
-    aura.addColorStop(0.55, `rgba(197, 167, 124, ${(pulse * 0.14).toFixed(3)})`);
-    aura.addColorStop(1, "rgba(137, 129, 159, 0)");
+  // 3. Subtle back-only luminous aura behind the glossy sphere (never blurs the sphere face!)
+  {
+    const auraColor =
+      ballStyle === "jade_marble"
+        ? "28, 232, 156"
+        : ballStyle === "celestial_opal"
+          ? "182, 130, 255"
+          : ballStyle === "kintsugi_pearl"
+            ? "86, 136, 255"
+            : ballStyle === "obsidian_chrome"
+              ? "166, 204, 255"
+              : "255, 186, 54";
+    const auraR = r * (1.68 + pulse * 0.36);
+    const auraAlpha = (brightMode ? 0.24 : 0.34) + pulse * 0.16;
+    const aura = ctx.createRadialGradient(ix, iy, r * 0.72, ix, iy, auraR);
+    aura.addColorStop(0, `rgba(${auraColor}, ${Math.min(0.6, auraAlpha).toFixed(3)})`);
+    aura.addColorStop(0.55, `rgba(${auraColor}, ${(auraAlpha * 0.35).toFixed(3)})`);
+    aura.addColorStop(1, `rgba(${auraColor}, 0)`);
     ctx.fillStyle = aura;
     ctx.beginPath();
     ctx.arc(ix, iy, auraR, 0, Math.PI * 2);
@@ -962,41 +1124,44 @@ export function drawPremiumMarble(
   }
 
   if (isFollowed) {
-    ctx.strokeStyle = "rgba(197, 167, 124, 0.56)";
+    ctx.strokeStyle = "rgba(255, 216, 128, 0.64)";
     ctx.lineWidth = 1.6 / Math.max(0.75, Math.min(1.6, scale));
     ctx.beginPath();
     ctx.arc(ix, iy, r + 5.2, 0, Math.PI * 2);
     ctx.stroke();
   }
 
-  // 4. Selectable Craft Ball Appearance
+  // 4. Mirror-Gloss 3D Sphere Appearance (matching photographic lacquer bar finish)
   ctx.save();
   ctx.translate(ix, iy);
 
   if (ballStyle === "murano_orb") {
-    // Crystal-clear blown glass orb cradling an inner warm amber pearl
-    const glassGrad = ctx.createRadialGradient(-r * 0.32, -r * 0.34, r * 0.08, 0, 0, r);
-    glassGrad.addColorStop(0, "rgba(232, 246, 255, 0.92)");
-    glassGrad.addColorStop(0.5, "rgba(148, 196, 248, 0.56)");
-    glassGrad.addColorStop(1, "rgba(72, 110, 178, 0.72)");
-    ctx.fillStyle = glassGrad;
+    // Rich solar-amber mirror-gloss glass marble with deep 3D spherical shading
+    const sphereGrad = ctx.createRadialGradient(-r * 0.34, -r * 0.36, r * 0.08, 0, 0, r * 1.04);
+    sphereGrad.addColorStop(0, "#FFF6CC");
+    sphereGrad.addColorStop(0.28, "#FFBE28");
+    sphereGrad.addColorStop(0.68, "#E06804");
+    sphereGrad.addColorStop(1, "#5E1800");
+    ctx.fillStyle = sphereGrad;
     ctx.beginPath();
     ctx.arc(0, 0, r, 0, Math.PI * 2);
     ctx.fill();
 
-    const innerGrad = ctx.createRadialGradient(-r * 0.12, -r * 0.12, 0.5, 0, 0, r * 0.48);
-    innerGrad.addColorStop(0, "#FFF6DE");
-    innerGrad.addColorStop(0.55, "#F6C86E");
-    innerGrad.addColorStop(1, "#BA7424");
-    ctx.fillStyle = innerGrad;
+    // Lower-right internal caustic glass belly refraction glow
+    const caustic = ctx.createRadialGradient(r * 0.28, r * 0.34, r * 0.04, r * 0.24, r * 0.3, r * 0.56);
+    caustic.addColorStop(0, "rgba(255, 236, 122, 0.88)");
+    caustic.addColorStop(0.55, "rgba(255, 180, 38, 0.38)");
+    caustic.addColorStop(1, "rgba(255, 140, 12, 0)");
+    ctx.fillStyle = caustic;
     ctx.beginPath();
-    ctx.arc(0, 0, r * 0.46, 0, Math.PI * 2);
+    ctx.arc(0, 0, r * 0.96, 0, Math.PI * 2);
     ctx.fill();
   } else if (ballStyle === "kintsugi_pearl") {
-    const stoneGrad = ctx.createRadialGradient(-r * 0.34, -r * 0.34, r * 0.08, 0, 0, r);
-    stoneGrad.addColorStop(0, "#555E70");
-    stoneGrad.addColorStop(0.45, "#2D3340");
-    stoneGrad.addColorStop(1, "#161922");
+    const stoneGrad = ctx.createRadialGradient(-r * 0.34, -r * 0.36, r * 0.08, 0, 0, r * 1.04);
+    stoneGrad.addColorStop(0, "#8AB2FF");
+    stoneGrad.addColorStop(0.38, "#28469E");
+    stoneGrad.addColorStop(0.78, "#14245C");
+    stoneGrad.addColorStop(1, "#09102C");
     ctx.fillStyle = stoneGrad;
     ctx.beginPath();
     ctx.arc(0, 0, r, 0, Math.PI * 2);
@@ -1006,8 +1171,8 @@ export function drawPremiumMarble(
     ctx.beginPath();
     ctx.arc(0, 0, r, 0, Math.PI * 2);
     ctx.clip();
-    ctx.strokeStyle = "#EAC370";
-    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = "#FFE278";
+    ctx.lineWidth = 1.65;
     ctx.beginPath();
     ctx.moveTo(-r * 0.78, -r * 0.32);
     ctx.quadraticCurveTo(-r * 0.1, r * 0.08, r * 0.72, r * 0.42);
@@ -1016,56 +1181,67 @@ export function drawPremiumMarble(
     ctx.stroke();
     ctx.restore();
   } else if (ballStyle === "brushed_gold") {
-    const goldGrad = ctx.createRadialGradient(-r * 0.34, -r * 0.36, r * 0.08, 0, 0, r);
-    goldGrad.addColorStop(0, "#FFF4CE");
-    goldGrad.addColorStop(0.36, "#E6BE6C");
-    goldGrad.addColorStop(0.78, "#AD8136");
-    goldGrad.addColorStop(1, "#664818");
+    const goldGrad = ctx.createRadialGradient(-r * 0.34, -r * 0.36, r * 0.06, 0, 0, r * 1.04);
+    goldGrad.addColorStop(0, "#FFFCE2");
+    goldGrad.addColorStop(0.32, "#FFD84C");
+    goldGrad.addColorStop(0.72, "#C8760A");
+    goldGrad.addColorStop(1, "#542800");
     ctx.fillStyle = goldGrad;
     ctx.beginPath();
     ctx.arc(0, 0, r, 0, Math.PI * 2);
     ctx.fill();
   } else if (ballStyle === "jade_marble") {
-    const jadeGrad = ctx.createRadialGradient(-r * 0.32, -r * 0.34, r * 0.08, 0, 0, r);
-    jadeGrad.addColorStop(0, "#B8F4DA");
-    jadeGrad.addColorStop(0.38, "#4BB88E");
-    jadeGrad.addColorStop(0.8, "#1F6E52");
-    jadeGrad.addColorStop(1, "#103D2E");
+    const jadeGrad = ctx.createRadialGradient(-r * 0.34, -r * 0.36, r * 0.08, 0, 0, r * 1.04);
+    jadeGrad.addColorStop(0, "#DCFFF2");
+    jadeGrad.addColorStop(0.3, "#1CF09E");
+    jadeGrad.addColorStop(0.7, "#048A54");
+    jadeGrad.addColorStop(1, "#023822");
     ctx.fillStyle = jadeGrad;
     ctx.beginPath();
     ctx.arc(0, 0, r, 0, Math.PI * 2);
     ctx.fill();
+
+    const caustic = ctx.createRadialGradient(r * 0.28, r * 0.34, r * 0.04, r * 0.24, r * 0.3, r * 0.56);
+    caustic.addColorStop(0, "rgba(132, 255, 212, 0.84)");
+    caustic.addColorStop(0.55, "rgba(32, 224, 152, 0.34)");
+    caustic.addColorStop(1, "rgba(4, 138, 84, 0)");
+    ctx.fillStyle = caustic;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.96, 0, Math.PI * 2);
+    ctx.fill();
   } else if (ballStyle === "celestial_opal") {
-    const opalGrad = ctx.createRadialGradient(-r * 0.34, -r * 0.36, r * 0.08, 0, 0, r);
+    const opalGrad = ctx.createRadialGradient(-r * 0.34, -r * 0.36, r * 0.08, 0, 0, r * 1.04);
     opalGrad.addColorStop(0, "#FFFFFF");
-    opalGrad.addColorStop(0.4, "#DCE8FC");
-    opalGrad.addColorStop(0.75, "#CDBAEF");
-    opalGrad.addColorStop(1, "#7B8AB2");
+    opalGrad.addColorStop(0.3, "#C49EFF");
+    opalGrad.addColorStop(0.7, "#6E3CE0");
+    opalGrad.addColorStop(1, "#260E5E");
     ctx.fillStyle = opalGrad;
     ctx.beginPath();
     ctx.arc(0, 0, r, 0, Math.PI * 2);
     ctx.fill();
 
-    // Tilted golden floating halo
-    ctx.strokeStyle = "rgba(236, 200, 128, 0.86)";
-    ctx.lineWidth = 1.35;
+    const caustic = ctx.createRadialGradient(r * 0.26, r * 0.34, r * 0.04, r * 0.22, r * 0.28, r * 0.54);
+    caustic.addColorStop(0, "rgba(246, 220, 255, 0.84)");
+    caustic.addColorStop(0.6, "rgba(182, 132, 255, 0.32)");
+    caustic.addColorStop(1, "rgba(110, 60, 224, 0)");
+    ctx.fillStyle = caustic;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.96, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Tilted luminous golden floating halo
+    ctx.strokeStyle = "rgba(255, 222, 134, 0.92)";
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.ellipse(0, 0, r * 1.42, r * 0.46, -0.35, 0, Math.PI * 2);
     ctx.stroke();
   } else {
-    // Default obsidian_chrome with machined equatorial seam & warm bronze core
-    const sphereGrad = ctx.createRadialGradient(-r * 0.34, -r * 0.36, r * 0.08, 0, 0, r);
-    if (brightMode) {
-      sphereGrad.addColorStop(0, "#B8C2D2");
-      sphereGrad.addColorStop(0.42, "#7C879A");
-      sphereGrad.addColorStop(0.82, "#4B5466");
-      sphereGrad.addColorStop(1, "#2D3444");
-    } else {
-      sphereGrad.addColorStop(0, "#F0F4FA");
-      sphereGrad.addColorStop(0.36, "#C4CCD8");
-      sphereGrad.addColorStop(0.78, "#7D8798");
-      sphereGrad.addColorStop(1, "#454D5E");
-    }
+    // obsidian_chrome -> Mirror-polished liquid cobalt-silver orb with golden core
+    const sphereGrad = ctx.createRadialGradient(-r * 0.34, -r * 0.36, r * 0.06, 0, 0, r * 1.04);
+    sphereGrad.addColorStop(0, "#FFFFFF");
+    sphereGrad.addColorStop(0.34, "#B8D2FA");
+    sphereGrad.addColorStop(0.74, "#4A669C");
+    sphereGrad.addColorStop(1, "#16223C");
     ctx.fillStyle = sphereGrad;
     ctx.beginPath();
     ctx.arc(0, 0, r, 0, Math.PI * 2);
@@ -1076,23 +1252,18 @@ export function drawPremiumMarble(
     ctx.arc(0, 0, r, 0, Math.PI * 2);
     ctx.clip();
 
-    ctx.strokeStyle = "rgba(42, 48, 62, 0.55)";
-    ctx.lineWidth = 1.1;
+    ctx.strokeStyle = "rgba(255, 214, 114, 0.78)";
+    ctx.lineWidth = 1.25;
     ctx.beginPath();
     ctx.moveTo(-r, 0);
     ctx.lineTo(r, 0);
     ctx.stroke();
 
-    const coreR = r * 0.44;
-    ctx.fillStyle = "#C89D6C";
-    ctx.beginPath();
-    ctx.arc(0, 0, coreR + 0.9, 0, Math.PI * 2);
-    ctx.fill();
-
-    const coreGrad = ctx.createRadialGradient(-coreR * 0.25, -coreR * 0.25, 0.5, 0, 0, coreR);
-    coreGrad.addColorStop(0, pulse > 0.1 ? "#FFE4BD" : "#E5AE7A");
-    coreGrad.addColorStop(0.65, "#B87848");
-    coreGrad.addColorStop(1, "#6E4326");
+    const coreR = r * 0.48;
+    const coreGrad = ctx.createRadialGradient(-coreR * 0.18, -coreR * 0.18, 0.4, 0, 0, coreR);
+    coreGrad.addColorStop(0, "#FFFBE4");
+    coreGrad.addColorStop(0.55, "#FFC84A");
+    coreGrad.addColorStop(1, "#C6720C");
     ctx.fillStyle = coreGrad;
     ctx.beginPath();
     ctx.arc(0, 0, coreR, 0, Math.PI * 2);
@@ -1100,16 +1271,28 @@ export function drawPremiumMarble(
     ctx.restore();
   }
 
-  // Crisp studio softbox specular reflection dot
-  ctx.fillStyle = "rgba(255, 255, 255, 0.84)";
+  // Razor-crisp curved studio softbox window reflection (primary + pinpoint)
+  ctx.fillStyle = "rgba(255, 255, 255, 0.96)";
   ctx.beginPath();
-  ctx.ellipse(-r * 0.34, -r * 0.35, r * 0.24, r * 0.14, -0.6, 0, Math.PI * 2);
+  ctx.ellipse(-r * 0.34, -r * 0.36, r * 0.3, r * 0.16, -0.68, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.strokeStyle = brightMode ? "rgba(32, 38, 52, 0.58)" : "rgba(235, 240, 248, 0.52)";
-  ctx.lineWidth = 1.0;
+  ctx.fillStyle = "rgba(255, 255, 255, 0.72)";
   ctx.beginPath();
-  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.ellipse(-r * 0.14, -r * 0.56, r * 0.11, r * 0.06, -0.4, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Secondary lower-right studio bounce catchlight
+  ctx.fillStyle = "rgba(255, 252, 240, 0.55)";
+  ctx.beginPath();
+  ctx.ellipse(r * 0.38, r * 0.38, r * 0.14, r * 0.07, -0.7, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Crisp Fresnel glass rim edge
+  ctx.strokeStyle = "rgba(255, 252, 238, 0.72)";
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.arc(0, 0, r - 0.4, 0, Math.PI * 2);
   ctx.stroke();
 
   ctx.restore();

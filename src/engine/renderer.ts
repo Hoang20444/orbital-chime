@@ -94,7 +94,7 @@ export function screenToWorld(
 }
 
 export interface RenderOptions {
-  mode: "puzzle" | "sandbox";
+  mode: "songs" | "create";
   selectedId: string | null;
   hoveredId: string | null;
   showGhost: boolean;
@@ -392,10 +392,11 @@ function drawPhysicalBar(
     glow?: number;
   },
   isSelected: boolean,
-  isHovered: boolean
+  isHovered: boolean,
+  isBrightWorld = false
 ): void {
   const spec = MATERIALS[bar.material];
-  drawOrganicInstrumentBar(ctx, bar, spec.thickness * 0.5, isSelected, isHovered);
+  drawOrganicInstrumentBar(ctx, bar, spec.thickness * 0.5, isSelected, isHovered, undefined, isBrightWorld);
 }
 
 export function renderWorld(
@@ -621,7 +622,7 @@ export function renderWorld(
     if (focusAlpha < 1) {
       ctx.globalAlpha = focusAlpha;
     }
-    drawPhysicalBar(ctx, bar, isSel, isHov);
+    drawPhysicalBar(ctx, bar, isSel, isHov, isBrightWorld);
 
     // Interactive end handles + pitch tag when hovered or selected
     if (!bar.locked && (isSel || isHov)) {

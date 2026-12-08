@@ -14,7 +14,15 @@ export type ScaleId =
 
 export type ToolType = MaterialType | "bumper" | "splitter" | "emitter" | "rail";
 
-export type RailVariant = "straight" | "v" | "u" | "s" | "custom";
+export type RailVariant =
+  | "straight"
+  | "v"
+  | "u"
+  | "s"
+  | "chute"
+  | "double_s"
+  | "cradle"
+  | "custom";
 
 export interface TransferRailPiece {
   id: string;
@@ -24,11 +32,11 @@ export interface TransferRailPiece {
   rotation: number; // radians
   armLength: number; // px per arm (65..210)
   openingAngle: number; // degrees (50..140)
-  curvature: number; // 0.25..0.85 fraction of armLength used for smooth rounded bottom
-  slopeBias: number; // -0.4..0.4 asymmetric tilt/elevation between entry & exit arms
+  curvature: number; // 0.25..0.94 fraction of armLength used for smooth rounded bottom
+  slopeBias: number; // -0.45..0.45 asymmetric tilt/elevation between entry & exit arms
   railSpacing: number; // 3D front-to-back depth separation in px (9..14.5, default 12.8)
-  bridgeSpacing: number; // arc-length spacing between support bridges in px (28..96, default 52)
-  boost: number; // 0..1 optional momentum-assist along track
+  bridgeSpacing: number; // arc-length spacing between support bridges in px (12..96, default 22)
+  boost: number; // -0.65..1.0 negative = smooth speed-governing brake, positive = momentum assist
   flipped?: boolean;
   locked?: boolean;
   trackChannel?: string;

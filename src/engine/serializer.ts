@@ -358,7 +358,7 @@ export function decodeSandboxShareHash(hash: string): Partial<{
         railSpacing: Math.max(9, Math.min(14.5, r[8] ?? 12.8)),
         boost: r[9] ?? 0.25,
         flipped: r[10] === 1,
-        bridgeSpacing: Math.max(28, Math.min(96, r[11] ?? 52)),
+        bridgeSpacing: Math.max(12, Math.min(96, r[11] ?? 22)),
         trackChannel: r[12],
       })),
       emitters: (parsed.emitters ?? []).map((e, i) => ({

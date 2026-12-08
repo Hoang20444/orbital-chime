@@ -19,7 +19,7 @@ export const RailInspectorPill: React.FC<RailInspectorPillProps> = ({
     <div
       style={{
         position: "fixed",
-        top: 64,
+        top: 102,
         left: "50%",
         transform: "translateX(-50%)",
         zIndex: 22,
@@ -27,12 +27,13 @@ export const RailInspectorPill: React.FC<RailInspectorPillProps> = ({
         alignItems: "center",
         flexWrap: "wrap",
         gap: 9,
-        padding: "6px 12px",
-        backgroundColor: "rgba(25, 30, 48, 0.88)",
+        maxWidth: "min(780px, 92vw)",
+        padding: "7px 14px",
+        backgroundColor: "rgba(25, 30, 48, 0.90)",
         backdropFilter: "blur(14px)",
         color: "var(--ink)",
         border: "1px solid var(--border-strong)",
-        borderRadius: 999,
+        borderRadius: 18,
         boxShadow: "0 10px 26px rgba(10, 12, 22, 0.42)",
         fontSize: 11.5,
       }}
@@ -41,8 +42,8 @@ export const RailInspectorPill: React.FC<RailInspectorPillProps> = ({
         {locale === "vi" ? "Ray đỡ kép" : "Dual Rail"}
       </span>
 
-      <div style={{ display: "flex", gap: 4 }}>
-        {(["u", "s", "v", "straight"] as const).map((v) => {
+      <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+        {(["u", "s", "v", "chute", "double_s", "cradle", "straight"] as const).map((v) => {
           const active = rail.variant === v;
           const label =
             v === "u"
@@ -57,9 +58,21 @@ export const RailInspectorPill: React.FC<RailInspectorPillProps> = ({
                   ? locale === "vi"
                     ? "Chữ V"
                     : "V-Curve"
-                  : locale === "vi"
-                    ? "Thẳng"
-                    : "Straight";
+                  : v === "chute"
+                    ? locale === "vi"
+                      ? "Máng lướt"
+                      : "Chute"
+                    : v === "double_s"
+                      ? locale === "vi"
+                        ? "Sóng đôi"
+                        : "Double-S"
+                      : v === "cradle"
+                        ? locale === "vi"
+                          ? "Vòng hãm"
+                          : "Cradle"
+                        : locale === "vi"
+                          ? "Thẳng"
+                          : "Straight";
           return (
             <button
               key={v}
@@ -172,16 +185,27 @@ export const RailInspectorPill: React.FC<RailInspectorPillProps> = ({
       )}
 
       <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
-        <span style={{ opacity: 0.8 }}>{locale === "vi" ? "Đẩy" : "Boost"}</span>
+        <span style={{ opacity: 0.8 }}>
+          {rail.boost < -0.02
+            ? locale === "vi"
+              ? "Hãm"
+              : "Brake"
+            : locale === "vi"
+              ? "Đẩy"
+              : "Boost"}
+        </span>
         <input
           type="range"
-          min={0}
+          min={-60}
           max={100}
           step={5}
           value={Math.round(rail.boost * 100)}
           onChange={(e) => onUpdateRail({ boost: Number(e.target.value) / 100 })}
-          style={{ width: 42, accentColor: "#C5A77C" }}
+          style={{ width: 50, accentColor: "#C5A77C" }}
         />
+        <span style={{ width: 32, fontFamily: "var(--font-mono)", fontSize: 10.5 }}>
+          {Math.round(rail.boost * 100) > 0 ? `+${Math.round(rail.boost * 100)}%` : `${Math.round(rail.boost * 100)}%`}
+        </span>
       </label>
 
       <button

@@ -33,6 +33,7 @@ interface SongShowcasePopoverProps {
   activeSongId: string | null;
   activeTimbre?: MelodicInstrumentId;
   customSongs: CustomSongDraft[];
+  align?: "center" | "right";
   onLoadSongWorld: (
     world: WorldState,
     songId: string,
@@ -85,6 +86,7 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
   activeSongId,
   activeTimbre,
   customSongs,
+  align = "center",
   onLoadSongWorld,
   onOpenStudio,
   onDeleteCustomSong,
@@ -209,7 +211,9 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
       style={{
         position: "absolute",
         top: "calc(100% + 10px)",
-        right: 0,
+        ...(align === "center"
+          ? { left: "50%", transform: "translateX(-50%)" }
+          : { right: 0 }),
         width: 392,
         maxWidth: "calc(100vw - 24px)",
         maxHeight: "min(78dvh, 620px)",
@@ -432,20 +436,36 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
       </div>
 
       {/* My Songs section */}
-      {customSongs.length > 0 && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          <span
+      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        <span
+          style={{
+            fontSize: 10.5,
+            fontWeight: 600,
+            color: "var(--slate)",
+            letterSpacing: "0.02em",
+          }}
+        >
+          {locale === "vi" ? "Bài của tôi" : "My Songs"}
+          {customSongs.length > 0 ? ` (${customSongs.length})` : ""}
+        </span>
+        {customSongs.length === 0 ? (
+          <div
             style={{
-              fontSize: 10.5,
-              fontWeight: 600,
+              padding: "9px 11px",
+              borderRadius: 10,
+              border: "1px dashed var(--border-strong)",
+              backgroundColor: "rgba(33, 38, 59, 0.55)",
+              fontSize: 11.5,
               color: "var(--slate)",
-              textTransform: "uppercase",
-              letterSpacing: "0.04em",
+              lineHeight: 1.45,
             }}
           >
-            {locale === "vi" ? "Bài của tôi" : "My Songs"}
-          </span>
-          {customSongs.map((cs) => {
+            {locale === "vi"
+              ? "Chưa có bài tự soạn nào. Bấm “+ Tự soạn bài / Nhập nhạc MP3” ở trên để sáng tác giai điệu riêng hoặc chuyển tệp MP3 thành cỗ máy bi lăn."
+              : "No custom songs yet. Click “+ Create Song / Import MP3” above to compose your own melody or turn an MP3 into a marble machine."}
+          </div>
+        ) : (
+          customSongs.map((cs) => {
             const isSelected = activeSongId === cs.id;
             const total = cs.melodyNotes.length + cs.bassNotes.length + cs.drumNotes.length;
             return (
@@ -514,9 +534,9 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
                 </button>
               </div>
             );
-          })}
-        </div>
-      )}
+          })
+        )}
+      </div>
 
       {/* Featured Songs */}
       <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>

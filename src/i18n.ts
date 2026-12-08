@@ -2,14 +2,12 @@ export type Locale = "en" | "vi";
 
 export type Strings = {
   appName: string;
-  puzzleMode: string;
-  sandboxMode: string;
-  trackLabel: string;
+  songsMode: string;
+  createMode: string;
   presetLabel: string;
+  createSongBtn: string;
   play: string;
   pause: string;
-  hint: string;
-  hideHint: string;
   shareLink: string;
   copied: string;
   undo: string;
@@ -19,9 +17,6 @@ export type Strings = {
   mute: string;
   unmute: string;
   deleteSelected: string;
-  nextTrack: string;
-  keepListening: string;
-  trackComplete: string;
   dragTip: string;
   groups: {
     instruments: string;
@@ -50,7 +45,6 @@ export type Strings = {
     rail: string;
     undo: string;
     redo: string;
-    hint: string;
     share: string;
     reset: string;
     clear: string;
@@ -114,14 +108,12 @@ export type Strings = {
 export const I18N: Record<Locale, Strings> = {
   en: {
     appName: "Orbital Chime",
-    puzzleMode: "Puzzle Album",
-    sandboxMode: "Sandbox",
-    trackLabel: "Track",
-    presetLabel: "Preset",
+    songsMode: "Songs",
+    createMode: "Create",
+    presetLabel: "Canvas",
+    createSongBtn: "+ Create Song",
     play: "Play",
     pause: "Pause",
-    hint: "Hint",
-    hideHint: "Hide",
     shareLink: "Share",
     copied: "Copied!",
     undo: "Undo",
@@ -131,9 +123,6 @@ export const I18N: Record<Locale, Strings> = {
     mute: "Muted",
     unmute: "Sound",
     deleteSelected: "Remove",
-    nextTrack: "Next track",
-    keepListening: "Keep listening",
-    trackComplete: "Harmony complete",
     dragTip:
       "Drag on canvas to draw a bar · Drag ends to tune & aim · Right-click removes",
     groups: {
@@ -163,9 +152,8 @@ export const I18N: Record<Locale, Strings> = {
       rail: "Curved Dual-Support Rail · Front/back parallel rods supporting marbles rolling on top",
       undo: "Undo last change [Ctrl+Z]",
       redo: "Redo undone change [Ctrl+Y]",
-      hint: "Show dashed placement guide [H]",
       share: "Copy shareable studio link",
-      reset: "Reset track pieces [R]",
+      reset: "Restore original song layout [R]",
       clear: "Clear studio workspace [R]",
       remove: "Remove selected piece [Del]",
     },
@@ -227,14 +215,12 @@ export const I18N: Record<Locale, Strings> = {
   },
   vi: {
     appName: "Orbital Chime",
-    puzzleMode: "Album 12 Màn",
-    sandboxMode: "Tự do",
-    trackLabel: "Màn",
-    presetLabel: "Mẫu",
+    songsMode: "Bài nhạc",
+    createMode: "Sáng tạo",
+    presetLabel: "Khung mẫu",
+    createSongBtn: "+ Soạn nhạc",
     play: "Chạy",
     pause: "Dừng",
-    hint: "Gợi ý",
-    hideHint: "Ẩn",
     shareLink: "Chia sẻ",
     copied: "Đã chép!",
     undo: "Hoàn tác",
@@ -244,9 +230,6 @@ export const I18N: Record<Locale, Strings> = {
     mute: "Tắt tiếng",
     unmute: "Âm thanh",
     deleteSelected: "Xóa",
-    nextTrack: "Màn tiếp",
-    keepListening: "Nghe tiếp",
-    trackComplete: "Cộng hưởng hoàn hảo",
     dragTip:
       "Kéo trên giấy để vẽ thanh nhạc · Kéo hai đầu để chỉnh nốt & góc · Chuột phải để xóa",
     groups: {
@@ -276,10 +259,9 @@ export const I18N: Record<Locale, Strings> = {
       rail: "Ray đỡ kép 3D · Hai thanh song song nâng đỡ bi lăn bên trên",
       undo: "Hoàn tác bước vừa làm [Ctrl+Z]",
       redo: "Khôi phục bước vừa hoàn tác [Ctrl+Y]",
-      hint: "Hiện khung gợi ý đặt thanh [H]",
       share: "Chép liên kết chia sẻ cỗ máy",
-      reset: "Đặt lại màn chơi [R]",
-      clear: "Dọn trống bàn chơi [R]",
+      reset: "Khôi phục bố cục gốc của bài nhạc [R]",
+      clear: "Dọn trống bàn sáng tạo [R]",
       remove: "Xóa vật thể đang chọn [Del]",
     },
     scales: {

@@ -1,9 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildRailGeometry } from "./railGeometry";
+import { stepFixed } from "./physics";
 import { sculptMarbleSong } from "../music/MarbleSongSculptor";
 import { MARBLE_SONGS } from "../data/marbleSongs";
-import type { TransferRailPiece } from "./types";
+import type { TransferRailPiece, WorldState } from "./types";
 
 function makeTestRail(overrides: Partial<TransferRailPiece>): TransferRailPiece {
   return {
@@ -114,31 +115,199 @@ test("V-curve Dual Rail forms a deep sweeping valley with strong trajectory defl
   );
 });
 
-test("Sculpted built-in songs contain frequent deeply curved Dual Rails, zero straight sticks, and zero stacked/overlapping bars", () => {
-  const sampleIds = [
-    "fur_elise",
-    "havana_groove",
-    "broken_world",
-    "river_flows_in_you",
-    "faded_alan_walker",
-    "shape_of_you",
-  ];
-  const sampleSongs = sampleIds
-    .map((id) => MARBLE_SONGS.find((s) => s.id === id))
-    .filter((s): s is NonNullable<typeof s> => Boolean(s));
+test("Glide Chute, Double Wave, and Brake Cradle Dual Rails have smooth downhill geometry, mirror symmetry, and dense cross-ties", () => {
+  const chute = buildRailGeometry(makeTestRail({ variant: "chute", armLength: 96, curvature: 0.86 }));
+  const chuteSpanX = Math.abs(chute.exitPoint.x - chute.entryPoint.x);
+  assert.ok(chuteSpanX >= 210, `Expected wide chute span >= 210px, got ${chuteSpanX.toFixed(1)}px`);
+  assert.ok(chute.exitPoint.y > chute.entryPoint.y + 45, "Expected chute net downhill drop > 45px");
+  assert.ok(chute.bridges.length >= 10, `Expected dense chute bridges >= 10, got ${chute.bridges.length}`);
 
+  const doubleS = buildRailGeometry(makeTestRail({ variant: "double_s", armLength: 96, curvature: 0.88 }));
+  const doubleSpanX = Math.abs(doubleS.exitPoint.x - doubleS.entryPoint.x);
+  assert.ok(doubleSpanX >= 200, `Expected wide double_s span >= 200px, got ${doubleSpanX.toFixed(1)}px`);
+  assert.ok(doubleS.exitPoint.y > doubleS.entryPoint.y + 45, "Expected double_s net downhill drop > 45px");
+  // Verify twin harmonic undulations in local y slope
+  let slopeSignFlips = 0;
+  let prevDelta = 0;
+  for (let i = 2; i < doubleS.centerPoints.length - 1; i++) {
+    const dy1 = doubleS.centerPoints[i].y - doubleS.centerPoints[i - 1].y;
+    const dy0 = doubleS.centerPoints[i - 1].y - doubleS.centerPoints[i - 2].y;
+    const dd = dy1 - dy0;
+    if (prevDelta !== 0 && Math.sign(dd) !== Math.sign(prevDelta) && Math.abs(dd) > 0.05) {
+      slopeSignFlips++;
+      prevDelta = dd;
+    } else if (prevDelta === 0 && Math.abs(dd) > 0.05) {
+      prevDelta = dd;
+    }
+  }
+  assert.ok(slopeSignFlips >= 2, `Expected multiple wave inflections on double_s, got ${slopeSignFlips}`);
+
+  const cradle = buildRailGeometry(makeTestRail({ variant: "cradle", armLength: 90, curvature: 0.88 }));
+  const cradleChordMidY = (cradle.entryPoint.y + cradle.exitPoint.y) * 0.5;
+  const cradleMaxY = Math.max(...cradle.centerPoints.map((p) => p.y));
+  const cradleSag = cradleMaxY - cradleChordMidY;
+  assert.ok(cradleSag >= 62, `Expected deep decelerating cradle basin >= 62px, got ${cradleSag.toFixed(1)}px`);
+  assert.ok(cradle.exitPoint.y > cradle.entryPoint.y, "Expected cradle net downhill drop");
+
+  for (const variant of ["chute", "double_s", "cradle"] as const) {
+    const flipped = buildRailGeometry(makeTestRail({ variant, armLength: 92, curvature: 0.85, flipped: true }));
+    assert.ok(
+      flipped.entryPoint.x > flipped.exitPoint.x,
+      `Expected flipped ${variant} to enter on right and exit on left`
+    );
+    assert.ok(
+      flipped.exitPoint.y > flipped.entryPoint.y,
+      `Expected flipped ${variant} to preserve downhill gravity flow`
+    );
+    assert.ok(
+      flipped.bridges.length >= 10,
+      `Expected flipped ${variant} dense cross-ties >= 10, got ${flipped.bridges.length}`
+    );
+  }
+});
+
+test("Negative-boost Dual Rail smoothly brakes fast marbles without stalling", () => {
+  const simulateRailExit = (variant: "chute" | "cradle", boost: number) => {
+    const rail = makeTestRail({
+      id: "brake_rail",
+      variant,
+      x: 420,
+      y: 360,
+      armLength: 96,
+      curvature: 0.86,
+      boost,
+    });
+    const geom = buildRailGeometry(rail);
+    const world: WorldState = {
+      bpm: 120,
+      gravity: 690,
+      scaleId: "pentatonic",
+      bars: [],
+      bumpers: [],
+      splitters: [],
+      rails: [rail],
+      emitters: [],
+      rings: [],
+      marbles: [
+        {
+          id: 1,
+          x: geom.entryPoint.x + geom.entryTangent.x * 8 + geom.entryUpNormal.x * (geom.supportHeight + 2),
+          y: geom.entryPoint.y + geom.entryTangent.y * 8 + geom.entryUpNormal.y * (geom.supportHeight + 2),
+          prevX: geom.entryPoint.x + geom.entryTangent.x * 8 + geom.entryUpNormal.x * (geom.supportHeight + 2),
+          prevY: geom.entryPoint.y + geom.entryTangent.y * 8 + geom.entryUpNormal.y * (geom.supportHeight + 2),
+          vx: geom.entryTangent.x * 420,
+          vy: geom.entryTangent.y * 420,
+          radius: 9.5,
+          age: 0,
+          trail: [],
+          cooldowns: {},
+          splitHistory: {},
+          squash: 0,
+          squashAngle: 0,
+        },
+      ],
+      ripples: [],
+      popups: [],
+      beatClock: 0,
+      nextMarbleId: 2,
+      allChargedTimer: 0,
+      levelSolved: false,
+    };
+
+    let exited = false;
+    let exitSpeed = 0;
+    let peakOnRail = 0;
+    for (let tick = 0; tick < 280; tick++) {
+      stepFixed(world, true);
+      const m = world.marbles[0];
+      if (!m) break;
+      const spd = Math.hypot(m.vx, m.vy);
+      if (m.x >= geom.entryPoint.x && m.x <= geom.exitPoint.x) {
+        if (spd > peakOnRail) peakOnRail = spd;
+      }
+      if (m.x > geom.exitPoint.x + 8) {
+        exited = true;
+        exitSpeed = spd;
+        break;
+      }
+    }
+    return { exited, exitSpeed, peakOnRail };
+  };
+
+  for (const variant of ["chute", "cradle"] as const) {
+    const braked = simulateRailExit(variant, -0.36);
+    const boosted = simulateRailExit(variant, 0.25);
+    assert.ok(braked.exited, `Expected braked marble on ${variant} rail to exit cleanly without stalling`);
+    assert.ok(boosted.exited, `Expected boosted marble on ${variant} rail to exit cleanly`);
+    assert.ok(
+      braked.exitSpeed < boosted.exitSpeed - 25,
+      `Expected negative-boost ${variant} exit speed (${braked.exitSpeed.toFixed(1)}) to be noticeably calmer than boosted (${boosted.exitSpeed.toFixed(1)})`
+    );
+    assert.ok(
+      braked.exitSpeed >= 95,
+      `Expected braked ${variant} exit speed (${braked.exitSpeed.toFixed(1)}) to stay lively (>= 95 px/s)`
+    );
+  }
+});
+
+test("All sculpted built-in songs have zero bumpers, diverse curved Dual Rails, calmer gravity, and zero stacked/overlapping bars", () => {
   let totalRails100 = 0;
   let totalRails70 = 0;
   let totalStraight = 0;
+  const variantsSeen = new Set<string>();
+  const variantCounts: Record<string, number> = {};
+  let maxSculptMs = 0;
 
-  for (const song of sampleSongs) {
+  for (const song of MARBLE_SONGS) {
     for (const fallSpeedScale of [0.7, 1.0]) {
+      const t0 = performance.now();
       const world = sculptMarbleSong(song, { fallSpeedScale });
-      if (fallSpeedScale === 1.0) totalRails100 += world.rails.length;
-      else totalRails70 += world.rails.length;
+      const elapsed = performance.now() - t0;
+      if (elapsed > maxSculptMs) maxSculptMs = elapsed;
+
+      // 1. Strictly ZERO bumpers across every song!
+      assert.equal(
+        world.bumpers.length,
+        0,
+        `Song ${song.id} (${fallSpeedScale}x) must have zero bumpers, found ${world.bumpers.length}`
+      );
+
+      // 2. Calmer fall gravity (~25-30% slower than legacy 940)
+      if (fallSpeedScale === 1.0) {
+        assert.ok(
+          world.gravity <= 700,
+          `Song ${song.id} at 1.0x gravity should be <= 700, got ${world.gravity}`
+        );
+        totalRails100 += world.rails.length;
+      } else {
+        assert.ok(
+          world.gravity <= 500,
+          `Song ${song.id} at 0.7x gravity should be <= 500, got ${world.gravity}`
+        );
+        totalRails70 += world.rails.length;
+      }
+
+      // 3. Curved Dual Rail quality, mid-song presence & full-song vertical distribution
+      const midRails = world.rails.filter((r) => r.id.includes("_midrail_"));
+      assert.ok(
+        midRails.length >= 3,
+        `Song ${song.id} (${fallSpeedScale}x) must place mid-song Dual Rails throughout the track (>= 3), got ${midRails.length}`
+      );
+      const barYs = world.bars.map((b) => (b.ay + b.by) * 0.5);
+      const minBarY = Math.min(...barYs);
+      const maxBarY = Math.max(...barYs);
+      const barSpanY = Math.max(1, maxBarY - minBarY);
+      const deepestMidRailPct =
+        ((Math.max(...midRails.map((r) => r.y)) - minBarY) / barSpanY) * 100;
+      assert.ok(
+        deepestMidRailPct >= 60,
+        `Song ${song.id} (${fallSpeedScale}x) mid-song Dual Rails must extend past 60% of song height (not only near emitter), got ${deepestMidRailPct.toFixed(1)}%`
+      );
 
       for (const r of world.rails) {
         if (r.variant === "straight") totalStraight++;
+        variantsSeen.add(r.variant);
+        variantCounts[r.variant] = (variantCounts[r.variant] ?? 0) + 1;
         assert.ok(
           r.curvature >= 0.72,
           `Song ${song.id} (${fallSpeedScale}x) rail ${r.id} curvature too shallow: ${r.curvature}`
@@ -149,7 +318,7 @@ test("Sculpted built-in songs contain frequent deeply curved Dual Rails, zero st
         );
       }
 
-      // Strictly zero stacked/overlapping bars across all chains!
+      // 4. Strictly zero stacked/overlapping bars across all chains!
       let minBarDist = Infinity;
       for (let i = 0; i < world.bars.length; i++) {
         const a = world.bars[i];
@@ -172,11 +341,21 @@ test("Sculpted built-in songs contain frequent deeply curved Dual Rails, zero st
 
   assert.equal(totalStraight, 0, "Expected zero straight stick rails in sculpted songs");
   assert.ok(
-    totalRails100 >= sampleSongs.length * 4,
-    `Expected frequent curved rails at 1.0x (>= ${sampleSongs.length * 4}), got ${totalRails100}`
+    totalRails100 >= MARBLE_SONGS.length * 10,
+    `Expected rich curved Dual Rail density at 1.0x (>= ${MARBLE_SONGS.length * 10}), got ${totalRails100}`
   );
   assert.ok(
-    totalRails70 >= sampleSongs.length * 3,
-    `Expected frequent curved rails at 0.7x (>= ${sampleSongs.length * 3}), got ${totalRails70}`
+    totalRails70 >= MARBLE_SONGS.length * 10,
+    `Expected rich curved Dual Rail density at 0.7x (>= ${MARBLE_SONGS.length * 10}), got ${totalRails70}`
+  );
+  assert.ok(
+    variantsSeen.size >= 5,
+    `Expected at least 5 distinct curved Dual Rail variants across built-in songs, got ${[...variantsSeen].join(", ")}`
+  );
+  const newShapesUsed = ["chute", "double_s", "cradle"].filter((v) => variantsSeen.has(v));
+  assert.ok(
+    newShapesUsed.length === 3,
+    `Expected all 3 new curved variants (chute/double_s/cradle) in built-in songs, got ${newShapesUsed.join(", ")}`
   );
 });
+

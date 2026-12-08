@@ -59,11 +59,15 @@ import {
   ProceduralPbrBank,
 } from "./proceduralPbrMaps.ts";
 import {
+  buildAcousticGrommetGeometry,
+  buildEmitterNozzleGeometry,
+  buildFacetedPrismGeometry,
+  buildMachinedFastenerCapGeometry,
+  buildMachinedWallEscutcheonGeometry,
   buildSmoothBumperDomeGeometry,
   buildSmoothBumperHousingGeometry,
   buildSmoothCabochonGeometry,
   buildSmoothDewdropGeometry,
-  buildSmoothPrismLensGeometry,
   buildTurnedFerruleGeometry,
 } from "./smoothInstrumentGeometry.ts";
 import {
@@ -77,8 +81,15 @@ import {
   type BarRecoilSpring,
 } from "./barShapeGeometry.ts";
 import {
+  MAX_REFLECTED_MARBLES,
   applyConductorMetalShader,
+  applyGlossyMarbleShader,
+  applyMarbleReflectionShader,
   applyTonewoodShader,
+  createGlossyMarbleUniforms,
+  createMarbleReflectionUniforms,
+  type GlossyMarbleUniforms,
+  type MarbleReflectionUniforms,
 } from "./craftPbrShaders.ts";
 import { getWorldAtmosphereSpec } from "../theme/worlds/worldAtmosphereConfig.ts";
 import { createCrepuscularSkyRaysShader } from "../theme/worlds/worldAtmosphereShaders3d.ts";
@@ -109,6 +120,7 @@ interface BarMeshEntry {
   cantileverPivot: THREE.Group;
   cantileverOffset: THREE.Group;
   body: THREE.Mesh;
+  contrastOutline: THREE.Mesh;
   core: THREE.Mesh;
   collarA: THREE.Mesh;
   collarB: THREE.Mesh;
@@ -194,7 +206,9 @@ interface MarbleMeshEntry {
   coreBezelBack: THREE.Mesh;
   inlayDots: THREE.Mesh[];
   innerPearl: THREE.Mesh;
+  innerGlowSprite: THREE.Sprite;
   haloRing: THREE.Mesh;
+  contrastRim: THREE.Mesh;
   rimSprite: THREE.Sprite;
   trailMesh: THREE.Mesh;
   trailDots: THREE.Points;
@@ -242,36 +256,36 @@ function makeImpactStarburstTexture(): THREE.CanvasTexture {
   c.height = size;
   const g = c.getContext("2d")!;
 
-  // Soft warm golden-white radial core
-  const core = g.createRadialGradient(cx, cy, 0, cx, cy, size * 0.48);
-  core.addColorStop(0, "rgba(255, 255, 250, 1.0)");
-  core.addColorStop(0.18, "rgba(255, 240, 198, 0.92)");
-  core.addColorStop(0.42, "rgba(255, 210, 138, 0.34)");
-  core.addColorStop(0.75, "rgba(255, 196, 128, 0.08)");
-  core.addColorStop(1, "rgba(255, 196, 128, 0)");
+  // Tight optical specular pinpoint core (avoids blown-out white cloud haze)
+  const core = g.createRadialGradient(cx, cy, 0, cx, cy, size * 0.36);
+  core.addColorStop(0, "rgba(255, 255, 252, 0.96)");
+  core.addColorStop(0.14, "rgba(255, 246, 220, 0.68)");
+  core.addColorStop(0.38, "rgba(255, 224, 168, 0.18)");
+  core.addColorStop(0.72, "rgba(255, 210, 148, 0.03)");
+  core.addColorStop(1, "rgba(255, 210, 148, 0)");
   g.fillStyle = core;
   g.fillRect(0, 0, size, size);
 
-  // Crisp horizontal & vertical specular star rays
+  // Delicate photographic lens-glint crosshairs
   g.save();
   g.translate(cx, cy);
   const drawRay = (len: number, thick: number, angle: number, alpha: number) => {
     g.save();
     g.rotate(angle);
     const rg = g.createLinearGradient(-len, 0, len, 0);
-    rg.addColorStop(0, "rgba(255,244,214,0)");
-    rg.addColorStop(0.42, `rgba(255,248,224,${(alpha * 0.65).toFixed(2)})`);
+    rg.addColorStop(0, "rgba(255,246,226,0)");
+    rg.addColorStop(0.44, `rgba(255,250,236,${(alpha * 0.48).toFixed(2)})`);
     rg.addColorStop(0.5, `rgba(255,255,255,${alpha.toFixed(2)})`);
-    rg.addColorStop(0.58, `rgba(255,248,224,${(alpha * 0.65).toFixed(2)})`);
-    rg.addColorStop(1, "rgba(255,244,214,0)");
+    rg.addColorStop(0.56, `rgba(255,250,236,${(alpha * 0.48).toFixed(2)})`);
+    rg.addColorStop(1, "rgba(255,246,226,0)");
     g.fillStyle = rg;
     g.fillRect(-len, -thick * 0.5, len * 2, thick);
     g.restore();
   };
-  drawRay(size * 0.48, 3.6, 0, 0.95);
-  drawRay(size * 0.38, 3.0, Math.PI * 0.5, 0.85);
-  drawRay(size * 0.28, 2.0, Math.PI * 0.25, 0.55);
-  drawRay(size * 0.28, 2.0, -Math.PI * 0.25, 0.55);
+  drawRay(size * 0.44, 2.0, 0, 0.85);
+  drawRay(size * 0.34, 1.8, Math.PI * 0.5, 0.72);
+  drawRay(size * 0.22, 1.2, Math.PI * 0.25, 0.4);
+  drawRay(size * 0.22, 1.2, -Math.PI * 0.25, 0.4);
   g.restore();
 
   const tex = new THREE.CanvasTexture(c);
@@ -441,6 +455,12 @@ export class OrbitalRenderer3D {
   private readonly LAMP_LIGHT_COUNT = 6;
   private lampLights: THREE.PointLight[] = [];
   private activeLampCandidates: ActiveLampLight[] = [];
+  private marbleReflectUniforms: MarbleReflectionUniforms = createMarbleReflectionUniforms();
+  private marbleGlossUniforms: GlossyMarbleUniforms = createGlossyMarbleUniforms();
+  private trailRawX = new Float32Array(32);
+  private trailRawY = new Float32Array(32);
+  private trailSmoothX = new Float32Array(64);
+  private trailSmoothY = new Float32Array(64);
   private baseWarmIntensity = 0.22;
   private baseWarmColor = new THREE.Color(0xc5a77c);
 
@@ -462,7 +482,7 @@ export class OrbitalRenderer3D {
   private sharedMarbleCoreGeo = new THREE.CylinderGeometry(3.3, 3.4, 17.3, 24);
   private sharedMarbleBezelGeo = new THREE.TorusGeometry(3.7, 0.42, 12, 28);
   private sharedMarbleInlayGeo = new THREE.SphereGeometry(0.68, 10, 8);
-  private sharedMarbleInnerPearlGeo = new THREE.SphereGeometry(4.2, 24, 18);
+  private sharedMarbleInnerPearlGeo = new THREE.SphereGeometry(4.95, 24, 18);
   private sharedMarbleHaloGeo = new THREE.TorusGeometry(11.3, 0.44, 12, 48);
   private sharedCollarGeo = buildTurnedFerruleGeometry();
   private sharedFinialGeo = buildSmoothCabochonGeometry();
@@ -470,21 +490,26 @@ export class OrbitalRenderer3D {
   private sharedCharmPrismGeo = buildSmoothDewdropGeometry();
   private sharedNodePinGeo = new THREE.CylinderGeometry(1.45, 1.45, 1.8, 20);
   private sharedPearlTipGeo = new THREE.SphereGeometry(2.5, 22, 18);
-  private sharedImpactRingGeo = new THREE.RingGeometry(0.89, 1.0, 48);
-  private sharedRailCapGeo = new THREE.SphereGeometry(1, 16, 12);
-  private sharedBridgeGeo = new THREE.CylinderGeometry(1, 1, 1, 18);
+  private sharedImpactRingGeo = new THREE.RingGeometry(0.935, 1.0, 56);
+  private sharedRailCapGeo = new THREE.SphereGeometry(1, 18, 14);
+  private sharedBridgeGeo = new THREE.CylinderGeometry(1, 1, 1, 20);
   private sharedWashPlaneGeo = new THREE.PlaneGeometry(1, 1);
-  private sharedWallFlangeGeo = new THREE.CylinderGeometry(1, 1.12, 1, 24);
-  private sharedWallTrimGeo = new THREE.TorusGeometry(4.2, 0.52, 10, 24);
-  private sharedPinCapGeo = new THREE.CylinderGeometry(2.35, 2.55, 0.85, 20);
+  private sharedWallFlangeGeo = buildMachinedWallEscutcheonGeometry();
+  private sharedWallTrimGeo = new THREE.TorusGeometry(4.2, 0.52, 12, 28);
+  private sharedPinCapGeo = buildMachinedFastenerCapGeometry();
+  private sharedGrommetGeo = buildAcousticGrommetGeometry();
+  private sharedRivetGeo = new THREE.SphereGeometry(0.95, 12, 10);
 
   private marbleMat: THREE.MeshPhysicalMaterial;
   private marbleSeamMat: THREE.MeshPhysicalMaterial;
   private marbleCoreMat: THREE.MeshPhysicalMaterial;
   private marbleInlayMat: THREE.MeshBasicMaterial;
   private marbleHaloMat: THREE.MeshPhysicalMaterial;
+  private barContrastRimMat: THREE.ShaderMaterial;
+  private marbleContrastRimMat: THREE.ShaderMaterial;
   private silentMaterial: THREE.MeshPhysicalMaterial;
   private boomDarkMat: THREE.MeshPhysicalMaterial;
+  private rubberGrommetMat: THREE.MeshStandardMaterial;
   private collarBrassMat: THREE.MeshPhysicalMaterial;
   private collarRoseMat: THREE.MeshPhysicalMaterial;
   private collarSilverMat: THREE.MeshPhysicalMaterial;
@@ -689,19 +714,20 @@ export class OrbitalRenderer3D {
 
     const metalMaps = this.pbrBank.get("brushed_metal");
 
-    // Shared brushed metallic fittings (explicitly binding studio envMap & fog:false for crisp foreground clarity)
+    // Shared brushed metallic fittings with tangent-space normal maps & photographic studio envMap
     this.brassMat = new THREE.MeshPhysicalMaterial({
       color: 0xd9b472,
       map: metalMaps.map,
       roughnessMap: metalMaps.roughnessMap,
-      bumpMap: metalMaps.bumpMap,
-      bumpScale: 0.2,
-      roughness: 0.54,
-      metalness: 0.9,
-      clearcoat: 0.36,
-      clearcoatRoughness: 0.16,
+      normalMap: metalMaps.normalMap,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      roughness: 0.42,
+      metalness: 0.94,
+      anisotropy: 0.55,
+      clearcoat: 0.14,
+      clearcoatRoughness: 0.22,
       envMap: this.envTexture,
-      envMapIntensity: 1.35,
+      envMapIntensity: 1.48,
       fog: false,
     });
 
@@ -712,7 +738,7 @@ export class OrbitalRenderer3D {
       metalness: 1.0,
       clearcoat: 0.0,
       envMap: this.envTexture,
-      envMapIntensity: 1.15,
+      envMapIntensity: 1.32,
       fog: false,
     });
     applyConductorMetalShader(this.collarBrassMat, {
@@ -728,7 +754,7 @@ export class OrbitalRenderer3D {
       metalness: 1.0,
       clearcoat: 0.0,
       envMap: this.envTexture,
-      envMapIntensity: 1.12,
+      envMapIntensity: 1.28,
       fog: false,
     });
     applyConductorMetalShader(this.collarRoseMat, {
@@ -744,7 +770,7 @@ export class OrbitalRenderer3D {
       metalness: 1.0,
       clearcoat: 0.0,
       envMap: this.envTexture,
-      envMapIntensity: 1.18,
+      envMapIntensity: 1.35,
       fog: false,
     });
     applyConductorMetalShader(this.collarSilverMat, {
@@ -756,97 +782,158 @@ export class OrbitalRenderer3D {
 
     this.silentMaterial = new THREE.MeshPhysicalMaterial({
       color: 0x363a52,
-      roughness: 0.55,
-      metalness: 0.2,
-      clearcoat: 0.22,
+      map: metalMaps.map,
+      roughnessMap: metalMaps.roughnessMap,
+      normalMap: metalMaps.normalMap,
+      normalScale: new THREE.Vector2(0.35, 0.35),
+      roughness: 0.58,
+      metalness: 0.32,
+      clearcoat: 0.14,
       transparent: true,
-      opacity: 0.84,
+      opacity: 0.88,
       envMap: this.envTexture,
-      envMapIntensity: 0.85,
+      envMapIntensity: 0.95,
       fog: false,
     });
 
+    // Precision satin-anodized gunmetal mounting hardware (booms, stems, wall escutcheons)
     this.boomDarkMat = new THREE.MeshPhysicalMaterial({
-      color: 0x2c3344,
+      color: 0x2a3040,
       map: metalMaps.map,
       roughnessMap: metalMaps.roughnessMap,
-      bumpMap: metalMaps.bumpMap,
-      bumpScale: 0.14,
-      roughness: 0.32,
-      metalness: 0.78,
-      clearcoat: 0.4,
-      clearcoatRoughness: 0.18,
+      normalMap: metalMaps.normalMap,
+      normalScale: new THREE.Vector2(0.42, 0.42),
+      roughness: 0.38,
+      metalness: 0.82,
+      anisotropy: 0.38,
+      clearcoat: 0.16,
+      clearcoatRoughness: 0.26,
       envMap: this.envTexture,
-      envMapIntensity: 1.45,
+      envMapIntensity: 1.5,
+      fog: false,
+    });
+
+    // Matte vulcanized neoprene/rubber material for acoustic isolation grommets & bumper dampers
+    this.rubberGrommetMat = new THREE.MeshStandardMaterial({
+      color: 0x1c1f27,
+      roughness: 0.88,
+      metalness: 0.04,
+      envMap: this.envTexture,
+      envMapIntensity: 0.45,
       fog: false,
     });
 
     // Dynamic Ball PBR materials (reconfigured live per active BallStyleId)
     this.marbleMat = new THREE.MeshPhysicalMaterial({
-      color: 0xb6c4dc,
-      map: metalMaps.map,
-      roughnessMap: metalMaps.roughnessMap,
-      bumpMap: metalMaps.bumpMap,
-      bumpScale: 0.12,
-      roughness: 0.28,
-      metalness: 0.86,
+      color: 0xf08c0c,
+      roughness: 0.1,
+      metalness: 0.02,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.04,
-      ior: 1.54,
+      clearcoatRoughness: 0.012,
+      ior: 1.62,
+      specularIntensity: 1.0,
+      specularColor: new THREE.Color(0xffffff),
       envMap: this.envTexture,
-      envMapIntensity: 1.55,
+      envMapIntensity: 0.9,
       fog: false,
     });
+    applyGlossyMarbleShader(this.marbleMat, this.marbleGlossUniforms);
     this.marbleSeamMat = new THREE.MeshPhysicalMaterial({
-      color: 0x262d42,
-      roughness: 0.42,
-      metalness: 0.86,
+      color: 0xffd268,
+      emissive: new THREE.Color(0xffb438),
+      emissiveIntensity: 0.35,
+      roughness: 0.24,
+      metalness: 0.9,
       envMap: this.envTexture,
-      envMapIntensity: 1.1,
+      envMapIntensity: 1.45,
       fog: false,
     });
     this.marbleCoreMat = new THREE.MeshPhysicalMaterial({
-      color: 0xd99654,
-      emissive: new THREE.Color(0xb87638),
-      emissiveIntensity: 0.32,
-      roughness: 0.24,
-      metalness: 0.88,
-      clearcoat: 0.72,
+      color: 0xffe49e,
+      emissive: new THREE.Color(0xffb432),
+      emissiveIntensity: 1.05,
+      roughness: 0.14,
+      metalness: 0.45,
+      clearcoat: 1.0,
       envMap: this.envTexture,
-      envMapIntensity: 1.35,
+      envMapIntensity: 1.65,
       fog: false,
     });
     this.marbleInlayMat = new THREE.MeshBasicMaterial({
       color: 0xfff0d4,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.9,
+      fog: false,
+    });
+    // Kept as zero-opacity placeholders so no cel-shaded cartoon ink outlines ever paint over realistic PBR surfaces
+    this.barContrastRimMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uColor: { value: new THREE.Color(0x232a3e) },
+        uOpacity: { value: 0.0 },
+      },
+      vertexShader: /* glsl */ `
+        void main() {
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uColor;
+        uniform float uOpacity;
+        void main() {
+          gl_FragColor = vec4(uColor, uOpacity);
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+      fog: false,
+    });
+    this.marbleContrastRimMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uColor: { value: new THREE.Color(0x1b2134) },
+        uOpacity: { value: 0.0 },
+      },
+      vertexShader: /* glsl */ `
+        void main() {
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uColor;
+        uniform float uOpacity;
+        void main() {
+          gl_FragColor = vec4(uColor, uOpacity);
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
       fog: false,
     });
     this.marbleHaloMat = new THREE.MeshPhysicalMaterial({
-      color: 0xe8c684,
-      emissive: new THREE.Color(0xc89a4a),
-      emissiveIntensity: 0.36,
-      roughness: 0.22,
-      metalness: 0.94,
-      clearcoat: 0.5,
+      color: 0xffe08a,
+      emissive: new THREE.Color(0xffbd42),
+      emissiveIntensity: 0.85,
+      roughness: 0.16,
+      metalness: 0.88,
+      clearcoat: 0.8,
       envMap: this.envTexture,
-      envMapIntensity: 1.45,
+      envMapIntensity: 1.7,
       fog: false,
     });
 
     // Sculptural brushed Dual-Support Rail materials (dynamically styled by HardwareStyleId)
     this.railGraphiteMat = new THREE.MeshPhysicalMaterial({
-      color: 0x43465a,
+      color: 0x3b4054,
       map: metalMaps.map,
       roughnessMap: metalMaps.roughnessMap,
-      bumpMap: metalMaps.bumpMap,
-      bumpScale: 0.16,
-      roughness: 0.58,
-      metalness: 0.76,
-      clearcoat: 0.34,
-      clearcoatRoughness: 0.2,
+      normalMap: metalMaps.normalMap,
+      normalScale: new THREE.Vector2(0.42, 0.42),
+      roughness: 0.36,
+      metalness: 0.88,
+      anisotropy: 0.52,
+      clearcoat: 0.18,
+      clearcoatRoughness: 0.22,
       envMap: this.envTexture,
-      envMapIntensity: 1.1,
+      envMapIntensity: 1.48,
       fog: false,
     });
 
@@ -854,14 +941,15 @@ export class OrbitalRenderer3D {
       color: 0xd6b276,
       map: metalMaps.map,
       roughnessMap: metalMaps.roughnessMap,
-      bumpMap: metalMaps.bumpMap,
-      bumpScale: 0.14,
-      roughness: 0.48,
-      metalness: 0.88,
-      clearcoat: 0.38,
-      clearcoatRoughness: 0.18,
+      normalMap: metalMaps.normalMap,
+      normalScale: new THREE.Vector2(0.38, 0.38),
+      roughness: 0.28,
+      metalness: 0.95,
+      anisotropy: 0.6,
+      clearcoat: 0.12,
+      clearcoatRoughness: 0.2,
       envMap: this.envTexture,
-      envMapIntensity: 1.35,
+      envMapIntensity: 1.52,
       fog: false,
     });
 
@@ -1085,45 +1173,45 @@ export class OrbitalRenderer3D {
     this.brassMat.color.setHex(hw.collarHex);
     this.brassMat.map = maps.map;
     this.brassMat.roughnessMap = maps.roughnessMap;
-    this.brassMat.bumpMap = maps.bumpMap;
-    this.brassMat.roughness = Math.min(0.92, hw.roughness + 0.25);
-    this.brassMat.metalness = hw.metalness;
-    this.brassMat.clearcoat = hw.clearcoat;
+    this.brassMat.normalMap = maps.normalMap;
+    this.brassMat.roughness = Math.min(0.76, hw.roughness + 0.18);
+    this.brassMat.metalness = Math.max(0.45, hw.metalness);
+    this.brassMat.clearcoat = Math.min(0.28, hw.clearcoat);
     this.brassMat.envMap = this.envTexture;
     this.brassMat.needsUpdate = true;
 
     this.railGraphiteMat.color.setHex(hw.railPrimaryHex);
     this.railGraphiteMat.map = maps.map;
     this.railGraphiteMat.roughnessMap = maps.roughnessMap;
-    this.railGraphiteMat.bumpMap = maps.bumpMap;
-    this.railGraphiteMat.metalness = Math.max(0.15, hw.metalness * 0.85);
-    this.railGraphiteMat.roughness = Math.min(0.9, hw.roughness + 0.28);
-    this.railGraphiteMat.clearcoat = hw.clearcoat;
+    this.railGraphiteMat.normalMap = maps.normalMap;
+    this.railGraphiteMat.metalness = Math.max(0.25, hw.metalness * 0.92);
+    this.railGraphiteMat.roughness = Math.min(0.78, hw.roughness + 0.2);
+    this.railGraphiteMat.clearcoat = Math.min(0.32, hw.clearcoat);
     this.railGraphiteMat.envMap = this.envTexture;
     this.railGraphiteMat.needsUpdate = true;
 
     this.railChampagneMat.color.setHex(hw.railTrimHex);
     this.railChampagneMat.map = maps.map;
     this.railChampagneMat.roughnessMap = maps.roughnessMap;
-    this.railChampagneMat.bumpMap = maps.bumpMap;
-    this.railChampagneMat.metalness = Math.max(0.4, hw.metalness);
-    this.railChampagneMat.roughness = Math.min(0.85, hw.roughness + 0.2);
+    this.railChampagneMat.normalMap = maps.normalMap;
+    this.railChampagneMat.metalness = Math.max(0.55, hw.metalness);
+    this.railChampagneMat.roughness = Math.min(0.72, hw.roughness + 0.14);
     this.railChampagneMat.envMap = this.envTexture;
     this.railChampagneMat.needsUpdate = true;
 
     const hwId = this.activeStyle.hardwareStyle;
     this.boomDarkMat.color.setHex(
       hwId === "obsidian_gold"
-        ? 0x161922
+        ? 0x1b1f2a
         : hwId === "porcelain_jade"
-          ? 0x1f2828
+          ? 0x243030
           : hwId === "frosted_crystal"
-            ? 0x222938
-            : 0x1a1d28
+            ? 0x283142
+            : 0x262c3b
     );
     this.boomDarkMat.map = maps.map;
     this.boomDarkMat.roughnessMap = maps.roughnessMap;
-    this.boomDarkMat.bumpMap = maps.bumpMap;
+    this.boomDarkMat.normalMap = maps.normalMap;
     this.boomDarkMat.envMap = this.envTexture;
     this.boomDarkMat.needsUpdate = true;
   }
@@ -1131,107 +1219,149 @@ export class OrbitalRenderer3D {
   private applyBallStyleMaterials(): void {
     const style = this.activeStyle.ballStyle;
     const mat = this.marbleMat;
+    const u = this.marbleGlossUniforms;
+
     mat.envMap = this.envTexture;
     mat.transparent = false;
+    mat.depthWrite = true;
     mat.opacity = 1.0;
+    mat.map = null;
+    mat.roughnessMap = null;
+    mat.normalMap = null;
+    mat.normalScale.set(0.12, 0.12);
     mat.iridescence = 0;
-    mat.iridescenceIOR = 1.35;
+    mat.iridescenceIOR = 1.42;
+    mat.ior = 1.64;
+    mat.anisotropy = 0;
+    mat.specularIntensity = 1.0;
+    mat.specularColor.setHex(0xffffff);
+    mat.clearcoat = 1.0;
+    mat.clearcoatRoughness = 0.012;
     mat.emissive.setHex(0x000000);
     mat.emissiveIntensity = 0;
+    this.marbleSeamMat.emissive.setHex(0x000000);
+    this.marbleSeamMat.emissiveIntensity = 0;
 
     if (style === "murano_orb") {
-      const maps = this.pbrBank.get("crystal");
-      mat.color.setHex(0xd4e8ff);
-      mat.map = maps.map;
-      mat.roughnessMap = maps.roughnessMap;
-      mat.bumpMap = maps.bumpMap;
-      mat.bumpScale = 0.08;
-      mat.roughness = 0.28;
-      mat.metalness = 0.06;
-      mat.anisotropy = 0;
-      mat.clearcoat = 1.0;
-      mat.clearcoatRoughness = 0.03;
-      mat.iridescence = 0.42;
-      mat.transparent = true;
-      mat.opacity = 0.56;
-      mat.envMapIntensity = 1.65;
+      // Mirror-gloss solar-amber blown glass sphere matching the piano-lacquer bar quality
+      mat.color.setHex(0xf28d0c);
+      mat.roughness = 0.1;
+      mat.metalness = 0.02;
+      mat.iridescence = 0.32;
+      mat.emissive.setHex(0xc85400);
+      mat.emissiveIntensity = 0.14;
+      mat.envMapIntensity = 0.88;
+      u.uOrbCoreColor.value.setHex(0xffe060);
+      u.uOrbShadowColor.value.setHex(0x5c1800);
+      u.uOrbRimColor.value.setHex(0xfff6d8);
+      u.uOrbGlossStrength.value = 1.14;
+      u.uOrbCausticStrength.value = 0.96;
     } else if (style === "kintsugi_pearl") {
+      // Mirror-glazed royal indigo porcelain sphere traced with glowing molten-gold seams
       const maps = this.pbrBank.get("kintsugi");
-      mat.color.setHex(0x3a4152);
+      mat.color.setHex(0x223c8c);
       mat.map = maps.map;
       mat.roughnessMap = maps.roughnessMap;
-      mat.bumpMap = maps.bumpMap;
-      mat.bumpScale = 0.34;
-      mat.roughness = 0.9;
-      mat.metalness = 0.22;
-      mat.anisotropy = 0;
-      mat.clearcoat = 0.42;
-      mat.clearcoatRoughness = 0.18;
-      mat.envMapIntensity = 1.3;
-      this.marbleSeamMat.color.setHex(0xe8c06e);
-      this.marbleSeamMat.metalness = 0.94;
-      this.marbleSeamMat.roughness = 0.22;
-    } else if (style === "brushed_gold") {
-      const maps = this.pbrBank.get("brushed_metal");
-      mat.color.setHex(0xe5be70);
-      mat.map = maps.map;
-      mat.roughnessMap = maps.roughnessMap;
-      mat.bumpMap = maps.bumpMap;
-      mat.bumpScale = 0.18;
-      mat.roughness = 0.25;
-      mat.metalness = 1.0;
-      mat.anisotropy = 0.82;
-      mat.clearcoat = 0.0;
-      mat.clearcoatRoughness = 0.16;
-      mat.envMapIntensity = 1.18;
-      this.marbleSeamMat.color.setHex(0x9a7230);
-      this.marbleSeamMat.metalness = 1.0;
-      this.marbleSeamMat.roughness = 0.3;
-    } else if (style === "jade_marble") {
-      const maps = this.pbrBank.get("jade");
-      mat.color.setHex(0x42ad88);
-      mat.map = maps.map;
-      mat.roughnessMap = maps.roughnessMap;
-      mat.bumpMap = maps.bumpMap;
-      mat.bumpScale = 0.18;
-      mat.roughness = 0.46;
-      mat.metalness = 0.04;
-      mat.anisotropy = 0;
+      mat.normalMap = maps.normalMap;
+      mat.normalScale.set(0.24, 0.24);
+      mat.roughness = 0.12;
+      mat.metalness = 0.14;
       mat.clearcoat = 1.0;
-      mat.clearcoatRoughness = 0.05;
-      mat.envMapIntensity = 1.4;
-    } else if (style === "celestial_opal") {
-      const maps = this.pbrBank.get("crystal");
-      mat.color.setHex(0xe4ecfc);
-      mat.map = maps.map;
-      mat.roughnessMap = maps.roughnessMap;
-      mat.bumpMap = maps.bumpMap;
-      mat.bumpScale = 0.08;
-      mat.roughness = 0.42;
-      mat.metalness = 0.08;
-      mat.anisotropy = 0;
-      mat.clearcoat = 0.92;
-      mat.clearcoatRoughness = 0.08;
-      mat.iridescence = 0.96;
-      mat.iridescenceIOR = 1.38;
-      mat.envMapIntensity = 1.48;
-    } else {
-      // obsidian_chrome
+      mat.clearcoatRoughness = 0.014;
+      mat.emissive.setHex(0x14245a);
+      mat.emissiveIntensity = 0.1;
+      mat.envMapIntensity = 1.08;
+      u.uOrbCoreColor.value.setHex(0x5282f5);
+      u.uOrbShadowColor.value.setHex(0x0a1230);
+      u.uOrbRimColor.value.setHex(0xe2eeff);
+      u.uOrbGlossStrength.value = 1.12;
+      u.uOrbCausticStrength.value = 0.56;
+      this.marbleSeamMat.color.setHex(0xffe07a);
+      this.marbleSeamMat.emissive.setHex(0xffbe32);
+      this.marbleSeamMat.emissiveIntensity = 1.1;
+      this.marbleSeamMat.metalness = 0.92;
+      this.marbleSeamMat.roughness = 0.12;
+    } else if (style === "brushed_gold") {
+      // Mirror-polished 24k sunlit gold orb with crisp studio softbox gleam
       const maps = this.pbrBank.get("brushed_metal");
-      mat.color.setHex(0xb8c6de);
+      mat.color.setHex(0xf6ba28);
       mat.map = maps.map;
       mat.roughnessMap = maps.roughnessMap;
-      mat.bumpMap = maps.bumpMap;
-      mat.bumpScale = 0.12;
-      mat.roughness = 0.24;
-      mat.metalness = 0.92;
+      mat.normalMap = maps.normalMap;
+      mat.normalScale.set(0.14, 0.14);
+      mat.roughness = 0.14;
+      mat.metalness = 0.76;
       mat.anisotropy = 0.55;
-      mat.clearcoat = 0.18;
-      mat.clearcoatRoughness = 0.06;
-      mat.envMapIntensity = 1.32;
-      this.marbleSeamMat.color.setHex(0x262d42);
+      mat.clearcoat = 1.0;
+      mat.clearcoatRoughness = 0.016;
+      mat.emissive.setHex(0x9a5800);
+      mat.emissiveIntensity = 0.12;
+      mat.envMapIntensity = 1.25;
+      u.uOrbCoreColor.value.setHex(0xffeb88);
+      u.uOrbShadowColor.value.setHex(0x522800);
+      u.uOrbRimColor.value.setHex(0xfff6ca);
+      u.uOrbGlossStrength.value = 1.1;
+      u.uOrbCausticStrength.value = 0.65;
+      this.marbleSeamMat.color.setHex(0xfff0b0);
+      this.marbleSeamMat.emissive.setHex(0xffc84a);
+      this.marbleSeamMat.emissiveIntensity = 0.55;
       this.marbleSeamMat.metalness = 0.9;
-      this.marbleSeamMat.roughness = 0.36;
+      this.marbleSeamMat.roughness = 0.14;
+    } else if (style === "jade_marble") {
+      // Mirror-gloss imperial emerald-jade glass orb with internal mint-green caustic glow
+      mat.color.setHex(0x04b874);
+      mat.roughness = 0.1;
+      mat.metalness = 0.02;
+      mat.iridescence = 0.22;
+      mat.emissive.setHex(0x008a52);
+      mat.emissiveIntensity = 0.12;
+      mat.envMapIntensity = 0.88;
+      u.uOrbCoreColor.value.setHex(0x5cffc8);
+      u.uOrbShadowColor.value.setHex(0x023822);
+      u.uOrbRimColor.value.setHex(0xd8fff2);
+      u.uOrbGlossStrength.value = 1.14;
+      u.uOrbCausticStrength.value = 0.92;
+    } else if (style === "celestial_opal") {
+      // Mirror-gloss iridescent violet-moonstone pearl with bright crystalline rim
+      mat.color.setHex(0x885cf6);
+      mat.roughness = 0.09;
+      mat.metalness = 0.04;
+      mat.iridescence = 0.92;
+      mat.iridescenceIOR = 1.44;
+      mat.emissive.setHex(0x562ec4);
+      mat.emissiveIntensity = 0.14;
+      mat.envMapIntensity = 0.95;
+      u.uOrbCoreColor.value.setHex(0xf2dcff);
+      u.uOrbShadowColor.value.setHex(0x281062);
+      u.uOrbRimColor.value.setHex(0xffffff);
+      u.uOrbGlossStrength.value = 1.16;
+      u.uOrbCausticStrength.value = 0.9;
+    } else {
+      // obsidian_chrome -> Mirror-polished liquid starlight silver-cobalt orb with golden core medallion
+      const maps = this.pbrBank.get("brushed_metal");
+      mat.color.setHex(0x98b4e6);
+      mat.map = maps.map;
+      mat.roughnessMap = maps.roughnessMap;
+      mat.normalMap = maps.normalMap;
+      mat.normalScale.set(0.1, 0.1);
+      mat.roughness = 0.09;
+      mat.metalness = 0.72;
+      mat.anisotropy = 0.42;
+      mat.clearcoat = 1.0;
+      mat.clearcoatRoughness = 0.012;
+      mat.emissive.setHex(0x24365c);
+      mat.emissiveIntensity = 0.1;
+      mat.envMapIntensity = 1.32;
+      u.uOrbCoreColor.value.setHex(0xe8f2ff);
+      u.uOrbShadowColor.value.setHex(0x16223c);
+      u.uOrbRimColor.value.setHex(0xffffff);
+      u.uOrbGlossStrength.value = 1.16;
+      u.uOrbCausticStrength.value = 0.58;
+      this.marbleSeamMat.color.setHex(0xffd878);
+      this.marbleSeamMat.emissive.setHex(0xffb838);
+      this.marbleSeamMat.emissiveIntensity = 0.68;
+      this.marbleSeamMat.metalness = 0.88;
+      this.marbleSeamMat.roughness = 0.14;
     }
 
     mat.needsUpdate = true;
@@ -1251,82 +1381,111 @@ export class OrbitalRenderer3D {
         color: tone.baseHex,
         emissive: new THREE.Color(tone.emissiveHex),
         emissiveIntensity: 0,
-        roughness: 0.23,
+        roughness: 0.16,
         metalness: 1.0,
         clearcoat: 0.0,
         anisotropy: 0.82,
         envMap: this.envTexture,
-        envMapIntensity: 1.24,
+        envMapIntensity: 1.65,
         fog: false,
       });
       applyConductorMetalShader(metalMat, {
         f0Hex: tone.baseHex,
-        baseRoughness: 0.23,
-        brushedStrength: 0.88,
+        baseRoughness: 0.16,
+        brushedStrength: 0.82,
         seed,
+      });
+      applyMarbleReflectionShader(metalMat, this.marbleReflectUniforms, {
+        strength: 1.05,
+        roughness: 0.16,
       });
       return metalMat;
     }
 
     if (barStyle === "artisan_marimba") {
-      const darkCol = new THREE.Color(tone.baseHex).multiplyScalar(0.74);
+      const darkCol = new THREE.Color(tone.baseHex).multiplyScalar(0.76);
       const woodMat = new THREE.MeshPhysicalMaterial({
         color: 0xffffff,
         emissive: new THREE.Color(tone.emissiveHex),
         emissiveIntensity: 0,
-        roughness: 0.46,
+        roughness: 0.28,
         metalness: 0.0,
-        ior: 1.44,
-        specularIntensity: 0.72,
-        clearcoat: 0.24,
-        clearcoatRoughness: 0.34,
+        ior: 1.54,
+        specularIntensity: 1.0,
+        specularColor: new THREE.Color(0xffffff),
+        clearcoat: 0.85,
+        clearcoatRoughness: 0.06,
         envMap: this.envTexture,
-        envMapIntensity: 1.08,
+        envMapIntensity: 1.48,
         fog: false,
       });
       applyTonewoodShader(woodMat, {
         paleHex: tone.litHex,
         darkHex: darkCol.getHex(),
-        baseRoughness: 0.46,
+        baseRoughness: 0.28,
         seed,
+      });
+      applyMarbleReflectionShader(woodMat, this.marbleReflectUniforms, {
+        strength: 0.78,
+        roughness: 0.26,
       });
       return woodMat;
     }
 
-    // Calibrate roughness multiplier with each procedural roughnessMap so surfaces look organic, never plastic
+    // Razor-clean dual-layer piano-lacquer finish: deep pigmented basecoat under mirror clearcoat
+    const isMirrorLacquer = barStyle === "murano_crystal" || barStyle === "aurora_ribbon";
     const roughMul =
       barStyle === "kintsugi_stone"
-        ? 0.94
+        ? 0.42
         : barStyle === "celadon_porcelain"
-          ? 0.56
+          ? 0.18
           : barStyle === "aurora_ribbon"
-            ? 0.86
-            : 0.42; // murano_crystal
+            ? 0.14
+            : 0.14; // deep pigmented basecoat beneath mirror clearcoat: 1.0
 
-    return new THREE.MeshPhysicalMaterial({
+    const normalAmt =
+      barStyle === "kintsugi_stone"
+        ? 0.36
+        : barStyle === "celadon_porcelain"
+          ? 0.12
+          : 0.0;
+
+    const mat = new THREE.MeshPhysicalMaterial({
       color: tone.baseHex,
-      map: maps.map,
-      roughnessMap: maps.roughnessMap,
-      bumpMap: maps.bumpMap,
-      bumpScale: spec.bumpScale,
+      map: isMirrorLacquer ? null : maps.map,
+      roughnessMap: isMirrorLacquer ? null : maps.roughnessMap,
+      normalMap: isMirrorLacquer ? null : maps.normalMap,
+      normalScale: new THREE.Vector2(normalAmt, normalAmt),
       emissive: new THREE.Color(tone.emissiveHex),
       emissiveIntensity: 0,
       roughness: roughMul,
-      metalness: spec.metalness,
-      clearcoat: spec.clearcoat,
-      clearcoatRoughness: spec.clearcoatRoughness,
-      iridescence: spec.iridescence,
-      iridescenceIOR: 1.38,
-      ior: spec.ior,
-      specularIntensity: 0.95,
-      specularColor: new THREE.Color(tone.litHex),
-      transparent: spec.opacity < 0.98,
-      opacity: spec.opacity,
+      metalness: isMirrorLacquer ? 0.0 : spec.metalness,
+      clearcoat: barStyle === "kintsugi_stone" ? 0.92 : 1.0,
+      clearcoatRoughness: isMirrorLacquer ? 0.018 : Math.max(0.018, spec.clearcoatRoughness),
+      iridescence: barStyle === "aurora_ribbon" ? spec.iridescence : 0.06,
+      iridescenceIOR: 1.48,
+      ior: isMirrorLacquer ? 1.54 : spec.ior,
+      specularIntensity: isMirrorLacquer ? 0.58 : 0.78,
+      specularColor: new THREE.Color(0xffffff),
+      transparent: false,
+      opacity: 1.0,
       depthWrite: true,
       envMap: this.envTexture,
-      envMapIntensity: spec.envMapIntensity,
+      envMapIntensity: isMirrorLacquer ? 0.72 : spec.envMapIntensity * 0.68,
       fog: false,
     });
+
+    const reflOpts =
+      barStyle === "murano_crystal"
+        ? { strength: 1.35, roughness: 0.045 }
+        : barStyle === "celadon_porcelain"
+          ? { strength: 1.22, roughness: 0.08 }
+          : barStyle === "aurora_ribbon"
+            ? { strength: 1.2, roughness: 0.09 }
+            : { strength: 0.9, roughness: 0.2 }; // kintsugi_stone
+    applyMarbleReflectionShader(mat, this.marbleReflectUniforms, reflOpts);
+
+    return mat;
   }
 
   private getCollarMaterialForTone(tone: StyledBarTone): THREE.MeshPhysicalMaterial {
@@ -1422,7 +1581,9 @@ export class OrbitalRenderer3D {
             m.geometry !== this.sharedRailCapGeo &&
             m.geometry !== this.sharedWallFlangeGeo &&
             m.geometry !== this.sharedWallTrimGeo &&
-            m.geometry !== this.sharedPinCapGeo
+            m.geometry !== this.sharedPinCapGeo &&
+            m.geometry !== this.sharedGrommetGeo &&
+            m.geometry !== this.sharedRivetGeo
           ) {
             disposedGeos.add(m.geometry);
             m.geometry.dispose();
@@ -1436,6 +1597,7 @@ export class OrbitalRenderer3D {
             mat !== this.marbleSeamMat &&
             mat !== this.brassMat &&
             mat !== this.boomDarkMat &&
+            mat !== this.rubberGrommetMat &&
             mat !== this.railGraphiteMat &&
             mat !== this.railChampagneMat
           ) {
@@ -1486,84 +1648,118 @@ export class OrbitalRenderer3D {
     const ledMat = silent ? null : this.createBarLedDiffuserMat(tone);
     entry.ledMat = ledMat;
 
-    // Slim Cantilever Wire-Rod Under-Bracket running along the LONG Z shelf axis
+    // Precision Machined Cantilever Acoustic Bracket Assembly running along the LONG Z shelf axis
     const midZ = (dim.frontZ + dim.backZ) * 0.5;
-    const rodY = dim.bottomY - 11.2;
-    const zStart = BACKWALL_Z + 1.4;
-    const zRear = dim.backZ + Math.min(18, dim.lengthZ * 0.16);
-    const zFront = dim.frontZ - Math.min(20, dim.lengthZ * 0.18);
-    const zEnd = zFront + 1.4;
+    const rodY = dim.bottomY - 11.4;
+    const zStart = BACKWALL_Z + 1.8;
+    const zRear = dim.backZ + Math.min(20, dim.lengthZ * 0.19);
+    const zFront = dim.frontZ - Math.min(22, dim.lengthZ * 0.21);
+    const zEnd = zFront + 2.4;
 
-    // 1. Stationary Compact Dark Wall-Socket Plug (flush on BACKWALL_Z)
+    // 1. Stationary Stepped CNC Wall Escutcheon Rosette + Brass Bezel Ring + Swivel Knuckle
     const wallFlange = new THREE.Mesh(this.sharedWallFlangeGeo, this.boomDarkMat);
     wallFlange.rotation.x = Math.PI * 0.5;
-    wallFlange.scale.set(3.6, 1.5, 3.6);
-    wallFlange.position.set(0, rodY, BACKWALL_Z + 0.75);
+    wallFlange.scale.set(4.8, 3.2, 4.8);
+    wallFlange.position.set(0, rodY, BACKWALL_Z + 0.1);
     wallFlange.castShadow = true;
     wallFlange.receiveShadow = true;
     entry.wallSocketGroup.add(wallFlange);
 
     const wallTrimRing = new THREE.Mesh(this.sharedWallTrimGeo, collarMat);
-    wallTrimRing.scale.setScalar(0.65);
-    wallTrimRing.position.set(0, rodY, BACKWALL_Z + 1.35);
+    wallTrimRing.scale.setScalar(0.98);
+    wallTrimRing.position.set(0, rodY, BACKWALL_Z + 1.45);
     entry.wallSocketGroup.add(wallTrimRing);
 
+    const swivelCollar = new THREE.Mesh(this.sharedCollarGeo, collarMat);
+    swivelCollar.rotation.x = Math.PI * 0.5;
+    swivelCollar.scale.set(2.55, 2.8, 2.55);
+    swivelCollar.position.set(0, rodY, BACKWALL_Z + 3.2);
+    swivelCollar.castShadow = true;
+    entry.wallSocketGroup.add(swivelCollar);
+
     const ballJointHub = new THREE.Mesh(this.sharedRailCapGeo, this.boomDarkMat);
-    ballJointHub.scale.setScalar(1.95);
-    ballJointHub.position.set(0, rodY, zStart);
+    ballJointHub.scale.setScalar(2.45);
+    ballJointHub.position.set(0, rodY, zStart + 1.2);
     ballJointHub.castShadow = true;
     entry.wallSocketGroup.add(ballJointHub);
 
-    // 2. Slim Dark Horizontal Cantilever Rod shooting straight forward from wall (-Z -> +Z)
+    // 2. Substantial Machined Gunmetal Acoustic Boom Arm + Turned Brass End-Ferrule
     const boomLen = Math.max(20, zEnd - zStart);
     const supportBoom = new THREE.Mesh(this.sharedBridgeGeo, this.boomDarkMat);
     supportBoom.rotation.x = Math.PI * 0.5;
-    supportBoom.scale.set(1.28, boomLen, 1.28);
+    supportBoom.scale.set(1.78, boomLen, 1.78);
     supportBoom.position.set(0, rodY, (zStart + zEnd) * 0.5);
     supportBoom.castShadow = true;
     supportBoom.receiveShadow = true;
     entry.accentGroup.add(supportBoom);
 
-    const boomTipCap = new THREE.Mesh(this.sharedRailCapGeo, this.boomDarkMat);
-    boomTipCap.scale.setScalar(1.32);
-    boomTipCap.position.set(0, rodY, zEnd);
+    const boomEndSleeve = new THREE.Mesh(this.sharedCollarGeo, collarMat);
+    boomEndSleeve.rotation.x = Math.PI * 0.5;
+    boomEndSleeve.scale.set(2.05, 2.6, 2.05);
+    boomEndSleeve.position.set(0, rodY, zEnd - 0.6);
+    boomEndSleeve.castShadow = true;
+    entry.accentGroup.add(boomEndSleeve);
+
+    const boomTipCap = new THREE.Mesh(this.sharedRailCapGeo, collarMat);
+    boomTipCap.scale.setScalar(1.88);
+    boomTipCap.position.set(0, rodY, zEnd + 0.45);
     boomTipCap.castShadow = true;
     entry.accentGroup.add(boomTipCap);
 
-    // 3. Two Slim Vertical Riser Posts + Two Crisp Flush Top Pin Dots (along Z centerline)
+    // 3. Acoustic Nodal Suspension Posts + Neoprene Isolation Grommets + Turned Top Cap Fasteners
     const riserBot = rodY;
-    const riserTop = dim.bottomY + 0.35;
+    const riserTop = dim.bottomY - 0.55;
     const riserH = Math.max(4, riserTop - riserBot);
-    const pinMat = barShape === "wall_shelf" ? this.boomDarkMat : collarMat;
     for (const zPos of [zRear, zFront]) {
+      // Turned brass sleeve clamping the boom around each riser T-junction
+      const boomClamp = new THREE.Mesh(this.sharedCollarGeo, collarMat);
+      boomClamp.rotation.x = Math.PI * 0.5;
+      boomClamp.scale.set(2.22, 3.2, 2.22);
+      boomClamp.position.set(0, rodY, zPos);
+      boomClamp.castShadow = true;
+      entry.accentGroup.add(boomClamp);
+
+      // Vertical machined steel pedestal post
       const riser = new THREE.Mesh(this.sharedBridgeGeo, this.boomDarkMat);
-      riser.scale.set(1.08, riserH, 1.08);
+      riser.scale.set(1.38, riserH, 1.38);
       riser.position.set(0, (riserBot + riserTop) * 0.5, zPos);
       riser.castShadow = true;
       riser.receiveShadow = true;
       entry.accentGroup.add(riser);
 
-      const tCollar = new THREE.Mesh(this.sharedCollarGeo, this.boomDarkMat);
-      tCollar.scale.set(1.5, 1.0, 1.5);
-      tCollar.position.set(0, rodY + 0.8, zPos);
-      entry.accentGroup.add(tCollar);
+      // Matte black vulcanized neoprene acoustic isolation grommet cradling the bar underside
+      const grommet = new THREE.Mesh(this.sharedGrommetGeo, this.rubberGrommetMat);
+      grommet.scale.set(1.12, 1.15, 1.12);
+      grommet.position.set(0, dim.bottomY - 0.95, zPos);
+      grommet.castShadow = true;
+      grommet.receiveShadow = true;
+      entry.accentGroup.add(grommet);
 
-      const pinCap = new THREE.Mesh(this.sharedPinCapGeo, pinMat);
-      pinCap.scale.setScalar(0.76);
-      pinCap.position.set(0, dim.topY + 0.13, zPos);
+      // Turned brass acoustic saddle washer seating the neoprene grommet onto the pedestal post
+      const grommetSaddle = new THREE.Mesh(this.sharedCollarGeo, collarMat);
+      grommetSaddle.scale.set(2.85, 0.95, 2.85);
+      grommetSaddle.position.set(0, dim.bottomY - 1.55, zPos);
+      grommetSaddle.castShadow = true;
+      grommetSaddle.receiveShadow = true;
+      entry.accentGroup.add(grommetSaddle);
+
+      // Precision turned countersunk brass/steel nodal fastener cap seated cleanly on the top striking face
+      const pinCap = new THREE.Mesh(this.sharedPinCapGeo, collarMat);
+      pinCap.scale.setScalar(0.92);
+      pinCap.position.set(0, dim.topY + 0.02, zPos);
       pinCap.castShadow = true;
+      pinCap.receiveShadow = true;
       entry.accentGroup.add(pinCap);
     }
 
     // 4. Per-Shape Signature Architectural Accents aligned along the LONG Z shelf
     if (barShape === "wall_shelf") {
-      // Clean uninterrupted rounded shelf silhouette with a subtle underside luminous diffuser
       if (ledMat) {
         const led = new THREE.Mesh(
-          new THREE.BoxGeometry(Math.max(10, dim.widthX * 0.62), 0.58, Math.max(24, dim.lengthZ * 0.66)),
+          new THREE.BoxGeometry(2.1, 0.42, Math.max(18, Math.abs(zFront - zRear) * 0.86)),
           ledMat
         );
-        led.position.set(0, dim.bottomY - 0.18, midZ);
+        led.position.set(0, rodY + 1.82, midZ);
         entry.accentGroup.add(led);
       }
       return;
@@ -1771,6 +1967,10 @@ export class OrbitalRenderer3D {
         body.castShadow = true;
         body.receiveShadow = true;
 
+        const contrastOutline = new THREE.Mesh(body.geometry, this.barContrastRimMat);
+        contrastOutline.visible = this.isBrightWorld;
+        contrastOutline.renderOrder = -1;
+
         const coreMat = new THREE.MeshBasicMaterial({
           color: tone.coreHex,
           transparent: true,
@@ -1883,6 +2083,7 @@ export class OrbitalRenderer3D {
 
         cantileverOffset.add(
           body,
+          contrastOutline,
           core,
           collarA,
           collarB,
@@ -1903,6 +2104,7 @@ export class OrbitalRenderer3D {
           cantileverPivot,
           cantileverOffset,
           body,
+          contrastOutline,
           core,
           collarA,
           collarB,
@@ -1952,6 +2154,7 @@ export class OrbitalRenderer3D {
           activeBarStyle,
           isStructuralWall
         );
+        entry.contrastOutline.geometry = entry.body.geometry;
         entry.core.geometry = this.getCoreGeometry(
           halfLen,
           halfThick,
@@ -2032,18 +2235,20 @@ export class OrbitalRenderer3D {
         isStructuralWall
       );
 
-      // Idle paddles stay crisp & luminous; struck paddles surge with pure saturated color (never chalky white washout!)
+      // Pure, deep-saturated glossy PBR lacquer color with zero milky ACES wash
+      // (zero rest emissive on bright worlds preserves rich dark bevel shadows & unmistakable hue)
       if (!bar.silent) {
-        const brightAtten = this.isBrightWorld ? 0.88 : 1.0;
-        const litBlend = (activeImpactStyle === "zen_whisper" ? bulbEase * 0.28 : bulbEase * 0.42) * brightAtten;
+        entry.contrastOutline.visible = false;
+        const brightAtten = this.isBrightWorld ? 0.72 : 1.0;
+        const litBlend = (activeImpactStyle === "zen_whisper" ? bulbEase * 0.08 : bulbEase * 0.14) * brightAtten;
         if (activeBarStyle === "artisan_marimba") {
-          this.tmpColorA.setHex(0xffffff);
+          this.tmpColorA.setHex(this.isBrightWorld ? 0xfaf4ea : 0xffffff);
           this.tmpColorB.setHex(tone.litHex);
-          bodyMat.color.copy(this.tmpColorA).lerp(this.tmpColorB, litBlend * 0.65);
+          bodyMat.color.copy(this.tmpColorA).lerp(this.tmpColorB, litBlend * 0.45);
         } else if (activeBarStyle === "sculpted_brass") {
           this.tmpColorA.setHex(tone.baseHex);
           this.tmpColorB.setHex(tone.litHex);
-          this.tmpColorA.lerp(this.tmpColorB, litBlend * 0.45);
+          this.tmpColorA.lerp(this.tmpColorB, litBlend * 0.35);
           bodyMat.color.setRGB(
             Math.min(1, Math.max(0.22, this.tmpColorA.r)),
             Math.min(1, Math.max(0.22, this.tmpColorA.g)),
@@ -2056,32 +2261,32 @@ export class OrbitalRenderer3D {
           bodyMat.color.copy(this.tmpColorA).lerp(this.tmpColorB, litBlend);
         }
 
-        // Preserve vibrant chroma under AgX tone mapping: anchor emissive on tone.emissiveHex,
-        // tinting only slightly toward tone.litHex on peak impact instead of washing out to pure white.
+        // Pure saturated impact glow (restEmissive 0.0 on bright worlds eliminates chalky pastel look)
         this.tmpColorA.setHex(tone.emissiveHex);
         this.tmpColorB.setHex(tone.litHex);
-        bodyMat.emissive.copy(this.tmpColorA).lerp(this.tmpColorB, bulbEase * 0.14 + pulseEnv.contactPeak * 0.18);
+        bodyMat.emissive.copy(this.tmpColorA).lerp(this.tmpColorB, bulbEase * 0.04 + pulseEnv.contactPeak * 0.06);
         const emissiveMul =
           (activeImpactStyle === "kintsugi_bloom"
-            ? 2.35
+            ? 1.08
             : activeImpactStyle === "zen_whisper"
-              ? 1.55
-              : 2.15) * brightAtten;
-        const restEmissive = this.isBrightWorld ? 0.36 : 0.72;
+              ? 0.72
+              : 0.92) * brightAtten;
+        const restEmissive = this.isBrightWorld ? 0.0 : 0.03;
         bodyMat.emissiveIntensity = isSel
-          ? Math.max(0.95, restEmissive + bulbEase * emissiveMul)
+          ? Math.max(0.36, restEmissive + bulbEase * emissiveMul)
           : restEmissive + bulbEase * emissiveMul;
-        finialMat.emissiveIntensity = (0.24 + bulbEase * 1.15) * brightAtten;
+        finialMat.emissiveIntensity = (0.14 + bulbEase * 0.68) * brightAtten;
 
         if (entry.ledMat) {
           this.tmpColorA.setHex(tone.emissiveHex);
           this.tmpColorB.setHex(tone.litHex);
-          entry.ledMat.emissive.copy(this.tmpColorA).lerp(this.tmpColorB, pulseEnv.contactPeak * 0.18);
+          entry.ledMat.emissive.copy(this.tmpColorA).lerp(this.tmpColorB, pulseEnv.contactPeak * 0.16);
           entry.ledMat.emissiveIntensity =
-            (activeBarShape === "neon_plinth" ? 0.82 : 0.62) +
-            bulbEase * (activeBarShape === "neon_plinth" ? 2.25 : 1.85) * brightAtten;
+            (this.isBrightWorld ? 0.42 : activeBarShape === "neon_plinth" ? 0.82 : 0.56) +
+            bulbEase * (activeBarShape === "neon_plinth" ? 1.5 : 1.15) * brightAtten;
         }
       } else {
+        entry.contrastOutline.visible = false;
         bodyMat.emissive.setHex(0xc5a77c);
         bodyMat.emissiveIntensity = isSel ? 0.18 : 0;
         finialMat.emissiveIntensity = 0;
@@ -2089,9 +2294,9 @@ export class OrbitalRenderer3D {
 
       const coreMat = entry.core.material as THREE.MeshBasicMaterial;
       const showCore = activeBarShape === "slender_bar" || activeBarShape === "crystal_prism";
-      const coreStrength = activeImpactStyle === "kintsugi_bloom" ? 0.78 : 0.65;
+      const coreStrength = activeImpactStyle === "kintsugi_bloom" ? 0.58 : 0.48;
       coreMat.opacity =
-        !showCore || bar.silent ? 0 : bulbEase > 0.01 ? bulbEase * coreStrength * (this.isBrightWorld ? 0.8 : 1.0) : 0;
+        !showCore || bar.silent ? 0 : bulbEase > 0.01 ? bulbEase * coreStrength * (this.isBrightWorld ? 0.45 : 0.85) : 0;
 
       if (entry.pendantA && entry.pendantB) {
         const sway =
@@ -2101,117 +2306,12 @@ export class OrbitalRenderer3D {
         entry.pendantB.rotation.z = -sway * 0.92;
       }
 
-      // Localized Impact-Point Contact Highlight (clamped cleanly onto visible shelf width)
-      if (!bar.silent && (pulseEnv.active || bulbEase > 0.03)) {
-        const hitXLocal = THREE.MathUtils.clamp(
-          entry.lastLocalHitX,
-          -shapeDim.halfX * 0.82,
-          shapeDim.halfX * 0.82
-        );
-        const strikeY = shapeDim.topY + 0.9;
-        const brightScale = this.isBrightWorld ? 0.84 : 1.0;
-
-        // 1. Vibrant colored contact starburst flare matching the struck bar
-        const flashPower = Math.max(pulseEnv.contactPeak, bulbEase * 0.55);
-        const flashMat = entry.impactFlash.material as THREE.SpriteMaterial;
-        flashMat.color.setHex(
-          activeImpactStyle === "kintsugi_bloom"
-            ? 0xffc842
-            : activeImpactStyle === "zen_whisper"
-              ? tone.litHex
-              : tone.emissiveHex
-        );
-        const flashGain = (activeImpactStyle === "zen_whisper" ? 0.52 : 0.78) * brightScale;
-        entry.impactFlash.visible = flashPower > 0.02;
-        entry.impactFlash.position.set(hitXLocal, strikeY + 0.8, 2.5);
-        const flashScale =
-          (activeImpactStyle === "zen_whisper" ? 16 : 22) + flashPower * 26;
-        entry.impactFlash.scale.set(flashScale * 1.38, flashScale * 0.92, 1);
-        flashMat.opacity = Math.min(0.84, flashPower * flashGain);
-
-        // 2. Crisp colored acoustic contact rings matching the bar's vivid palette
-        const ripProg = pulseEnv.active ? pulseEnv.rippleProgress : 1 - bulbEase;
-        const ripAlpha = (pulseEnv.active ? pulseEnv.rippleAlpha : bulbEase * 0.55) * 0.72;
-        const matA = entry.impactRippleA.material as THREE.MeshBasicMaterial;
-        const matB = entry.impactRippleB.material as THREE.MeshBasicMaterial;
-        const matC = entry.impactRippleC.material as THREE.MeshBasicMaterial;
-
-        if (activeImpactStyle === "water_caustic") {
-          matA.color.setHex(tone.emissiveHex);
-          matB.color.setHex(tone.litHex);
-          matC.color.setHex(tone.emissiveHex);
-        } else if (activeImpactStyle === "kintsugi_bloom") {
-          matA.color.setHex(0xffc438);
-          matB.color.setHex(tone.emissiveHex);
-          matC.color.setHex(0xff9a28);
-        } else if (activeImpactStyle === "zen_whisper") {
-          matA.color.setHex(tone.litHex);
-        } else {
-          matA.color.setHex(tone.emissiveHex);
-          matB.color.setHex(tone.litHex);
-          matC.color.setHex(tone.emissiveHex);
-        }
-
-        if (ripAlpha > 0.02) {
-          const ringReach = activeImpactStyle === "water_caustic" ? 42 : 36;
-          entry.impactRippleA.visible = true;
-          entry.impactRippleA.position.set(hitXLocal, strikeY + 1.0, 2.5);
-          const rA = 9 + ripProg * ringReach;
-          entry.impactRippleA.scale.set(rA, rA, 1);
-          matA.opacity = Math.min(0.92, ripAlpha * (activeImpactStyle === "zen_whisper" ? 0.72 : 0.92));
-
-          const multiRing = activeImpactStyle !== "zen_whisper";
-          entry.impactRippleB.visible = multiRing && ripProg > 0.06;
-          entry.impactRippleB.position.set(hitXLocal, strikeY + 1.4, 2.8);
-          const rB = 6 + Math.max(0, ripProg - 0.06) * (ringReach * 0.72);
-          entry.impactRippleB.scale.set(rB, rB, 1);
-          matB.opacity = Math.min(0.75, ripAlpha * 0.68);
-
-          entry.impactRippleC.visible = false;
-        } else {
-          entry.impactRippleA.visible = false;
-          entry.impactRippleB.visible = false;
-          entry.impactRippleC.visible = false;
-        }
-
-        // 3. Rising colored impact sparkles
-        if (
-          activeImpactStyle !== "zen_whisper" &&
-          pulseEnv.active &&
-          pulseEnv.sparkleAlpha > 0.02 &&
-          impactState
-        ) {
-          entry.impactSparkles.visible = true;
-          const tSec = impactState.age;
-          const posAttr = entry.impactSparkles.geometry.getAttribute(
-            "position"
-          ) as THREE.BufferAttribute;
-          const spMat = entry.impactSparkles.material as THREE.PointsMaterial;
-          spMat.color.setHex(
-            activeImpactStyle === "kintsugi_bloom" ? 0xffc642 : tone.emissiveHex
-          );
-          for (let i = 0; i < entry.sparkleSeeds.length; i++) {
-            const sd = entry.sparkleSeeds[i];
-            const ease = 1 - Math.exp(-tSec * 3.4);
-            posAttr.setXYZ(
-              i,
-              hitXLocal + sd.vx * ease * 1.15,
-              strikeY + sd.vy * ease * 1.1,
-              sd.vz * ease + 2.5
-            );
-          }
-          posAttr.needsUpdate = true;
-          spMat.opacity = Math.min(0.95, pulseEnv.sparkleAlpha * 0.95);
-        } else {
-          entry.impactSparkles.visible = false;
-        }
-      } else {
-        entry.impactFlash.visible = false;
-        entry.impactRippleA.visible = false;
-        entry.impactRippleB.visible = false;
-        entry.impactRippleC.visible = false;
-        entry.impactSparkles.visible = false;
-      }
+      // Keep bar collisions physically crisp (clean spring recoil & glossy marble reflection, no halo/rings/sparks)
+      entry.impactFlash.visible = false;
+      entry.impactRippleA.visible = false;
+      entry.impactRippleB.visible = false;
+      entry.impactRippleC.visible = false;
+      entry.impactSparkles.visible = false;
 
       // Grounded directional cast drop-shadow on backdrop wall (scaled for protruding shelf at BACKWALL_Z = -66)
       const shadowMat = entry.dropShadow.material as THREE.MeshBasicMaterial;
@@ -2228,52 +2328,12 @@ export class OrbitalRenderer3D {
       );
       entry.dropShadow.rotation.z = -angle + entry.recoil.tiltZ * 0.6;
       entry.dropShadow.scale.set(shapeShadowW, shapeShadowH, 1);
-      const shadowBaseOp = this.renderer.shadowMap.enabled ? 0.3 : 0.48;
-      shadowMat.opacity = shadowBaseOp * (1 - bulbEase * 0.2);
+      const shadowBaseOp = (this.renderer.shadowMap.enabled ? 0.34 : 0.52) * (this.isBrightWorld ? 1.28 : 1.0);
+      shadowMat.opacity = Math.min(0.68, shadowBaseOp);
 
-      // Vibrant Dual-Layer Colored Illumination behind each bar (lively halo on strike + subtle idle aura)
-      const washMat = entry.wallWash.material as THREE.MeshBasicMaterial;
-      const bloomMat = entry.bgBloomWash.material as THREE.MeshBasicMaterial;
-      if (!bar.silent) {
-        const brightGuard = this.isBrightWorld ? 0.66 : 1.0;
-        const spillGain =
-          (activeImpactStyle === "zen_whisper"
-            ? 0.85
-            : activeBarShape === "neon_plinth"
-              ? 1.25
-              : 1.12) * brightGuard;
-        const idleHalo = this.isBrightWorld ? 0.08 : 0.15;
-
-        entry.wallWash.visible = true;
-        entry.wallWash.position.set(midX, -midY - 4 + entry.recoil.dispY * 0.4, BACKWALL_Z + 0.9);
-        entry.wallWash.rotation.z = -angle + entry.recoil.tiltZ * 0.5;
-        const wx = Math.max(155, shapeDim.lengthZ * 1.72) * (0.9 + bulbEase * 0.22);
-        const wy = Math.max(130, shapeDim.lengthZ * 1.38) * (0.9 + bulbEase * 0.22);
-        entry.wallWash.scale.set(wx, wy, 1);
-        washMat.opacity = Math.min(0.64, (idleHalo + bulbEase * 0.54) * spillGain);
-
-        if (bulbEase > 0.02) {
-          entry.bgBloomWash.visible = true;
-          entry.bgBloomWash.position.set(midX, -midY - 3, BACKWALL_Z + 0.65);
-          entry.bgBloomWash.rotation.z = 0;
-          const bloomSize = Math.max(300, shapeDim.lengthZ * 2.75) * (0.88 + bulbEase * 0.22);
-          entry.bgBloomWash.scale.set(bloomSize * 1.14, bloomSize * 0.94, 1);
-          bloomMat.opacity = Math.min(0.4, bulbEase * 0.34 * spillGain);
-
-          this.activeLampCandidates.push({
-            x: midX,
-            y: -midY - 4,
-            color: tone.emissiveHex,
-            power: bulbEase * (this.isBrightWorld ? 3.2 : 5.2),
-            radius: 380,
-          });
-        } else {
-          entry.bgBloomWash.visible = false;
-        }
-      } else {
-        entry.wallWash.visible = false;
-        entry.bgBloomWash.visible = false;
-      }
+      // No glowing halo wash behind struck bars
+      entry.wallWash.visible = false;
+      entry.bgBloomWash.visible = false;
 
       // Stationary wall-socket anchor + hinged cantilevered boom & protruding shelf
       const selOffsetZ = isSel ? 4 : 0;
@@ -2338,66 +2398,101 @@ export class OrbitalRenderer3D {
             color: hw.railPrimaryHex,
             map: hwMaps.map,
             roughnessMap: hwMaps.roughnessMap,
-            bumpMap: hwMaps.bumpMap,
-            bumpScale: 0.16,
-            roughness: Math.min(0.88, hw.roughness + 0.25),
-            metalness: Math.max(0.18, hw.metalness * 0.85),
-            clearcoat: hw.clearcoat,
+            normalMap: hwMaps.normalMap,
+            normalScale: new THREE.Vector2(0.42, 0.42),
+            roughness: Math.min(0.76, hw.roughness + 0.16),
+            metalness: Math.max(0.32, hw.metalness * 0.92),
+            anisotropy: 0.48,
+            clearcoat: Math.min(0.32, hw.clearcoat),
             envMap: this.envTexture,
-            envMapIntensity: 1.25,
+            envMapIntensity: 1.48,
+            fog: false,
           })
         );
         collar.castShadow = true;
+        collar.receiveShadow = true;
+
+        // Matte vulcanized rubber shock-absorber gasket separating outer metallic bezel from cushion dome
+        const rubberGasket = new THREE.Mesh(
+          new THREE.TorusGeometry(Math.max(6, bmp.radius * 0.93), 1.45, 12, 36),
+          this.rubberGrommetMat
+        );
+        rubberGasket.position.z = 3.4;
+        rubberGasket.castShadow = true;
+
+        // Turned brass outer bevel trim ring + 6 precision perimeter micro-rivets
+        const brassOuterRim = new THREE.Mesh(
+          new THREE.TorusGeometry(Math.max(7, bmp.radius * 1.04), 0.72, 10, 36),
+          this.brassMat
+        );
+        brassOuterRim.position.z = 1.6;
+        const rivetR = Math.max(6.5, bmp.radius * 0.99);
+        for (let k = 0; k < 6; k++) {
+          const ang = (k / 6) * Math.PI * 2;
+          const rivet = new THREE.Mesh(this.sharedRivetGeo, this.collarBrassMat);
+          rivet.scale.set(0.85, 0.85, 0.55);
+          rivet.position.set(Math.cos(ang) * rivetR, Math.sin(ang) * rivetR, 4.4);
+          group.add(rivet);
+        }
 
         const dome = new THREE.Mesh(
-          buildSmoothBumperDomeGeometry(bmp.radius),
+          buildSmoothBumperDomeGeometry(bmp.radius * 0.88),
           new THREE.MeshPhysicalMaterial({
             color: hw.domeHex,
             map: hwMaps.map,
             roughnessMap: hwMaps.roughnessMap,
-            bumpMap: hwMaps.bumpMap,
-            bumpScale: 0.12,
-            roughness: 0.36,
-            metalness: hwId === "atelier_brass" ? 0.12 : 0.08,
-            clearcoat: 0.92,
-            clearcoatRoughness: 0.08,
+            normalMap: hwMaps.normalMap,
+            normalScale: new THREE.Vector2(0.28, 0.28),
+            roughness: 0.34,
+            metalness: hwId === "atelier_brass" ? 0.16 : 0.1,
+            clearcoat: 0.82,
+            clearcoatRoughness: 0.1,
             emissive: new THREE.Color(hw.collarHex),
-            emissiveIntensity: 0.04,
+            emissiveIntensity: 0.03,
             envMap: this.envTexture,
-            envMapIntensity: 1.38,
+            envMapIntensity: 1.5,
+            fog: false,
           })
         );
-        dome.position.z = 2.0;
+        dome.position.z = 2.2;
         dome.castShadow = true;
+        dome.receiveShadow = true;
 
         const ringTube = new THREE.Mesh(
-          new THREE.TorusGeometry(Math.max(7, bmp.radius * 0.96), 0.9, 12, 40),
+          new THREE.TorusGeometry(Math.max(6.5, bmp.radius * 0.86), 0.65, 12, 40),
           new THREE.MeshBasicMaterial({
             color: hw.collarHex,
             transparent: true,
-            opacity: 0.3,
+            opacity: 0.34,
+            fog: false,
           })
         );
-        ringTube.position.z = 4.6;
+        ringTube.position.z = 5.0;
 
         const wallWash = this.makeWallWashMesh(hw.collarHex);
         this.scene.add(wallWash);
 
-        // Cantilever stem & round wall socket anchoring bumper back to BACKWALL_Z
+        // Stepped CNC wall escutcheon + brass collar + machined gunmetal cantilever stem
         const stemLen = Math.max(8, Math.abs(BACKWALL_Z));
         const stem = new THREE.Mesh(this.sharedBridgeGeo, this.boomDarkMat);
         stem.rotation.x = Math.PI * 0.5;
-        stem.scale.set(2.1, stemLen, 2.1);
+        stem.scale.set(2.4, stemLen, 2.4);
         stem.position.set(0, 0, BACKWALL_Z * 0.5);
         stem.castShadow = true;
+        stem.receiveShadow = true;
+
+        const stemCollar = new THREE.Mesh(this.sharedCollarGeo, this.collarBrassMat);
+        stemCollar.rotation.x = Math.PI * 0.5;
+        stemCollar.scale.set(3.0, 3.2, 3.0);
+        stemCollar.position.set(0, 0, BACKWALL_Z + 3.2);
 
         const flange = new THREE.Mesh(this.sharedWallFlangeGeo, this.boomDarkMat);
         flange.rotation.x = Math.PI * 0.5;
-        flange.scale.set(5.2, 2.0, 5.2);
-        flange.position.set(0, 0, BACKWALL_Z + 1.0);
+        flange.scale.set(5.8, 3.4, 5.8);
+        flange.position.set(0, 0, BACKWALL_Z + 0.1);
         flange.castShadow = true;
 
-        group.add(flange, stem, collar, dome, ringTube);
+        group.add(flange, stemCollar, stem, collar, brassOuterRim, rubberGasket, dome, ringTube);
         this.scene.add(group);
         entry = { group, collar, dome, ringTube, wallWash, hardwareStyle: hwId };
         this.bumperMeshes.set(bmp.id, entry);
@@ -2408,15 +2503,15 @@ export class OrbitalRenderer3D {
         cMat.color.setHex(hw.railPrimaryHex);
         cMat.map = hwMaps.map;
         cMat.roughnessMap = hwMaps.roughnessMap;
-        cMat.bumpMap = hwMaps.bumpMap;
-        cMat.metalness = Math.max(0.18, hw.metalness * 0.85);
-        cMat.roughness = Math.min(0.88, hw.roughness + 0.25);
+        cMat.normalMap = hwMaps.normalMap;
+        cMat.metalness = Math.max(0.32, hw.metalness * 0.92);
+        cMat.roughness = Math.min(0.76, hw.roughness + 0.16);
         cMat.needsUpdate = true;
 
         const dMat = entry.dome.material as THREE.MeshPhysicalMaterial;
         dMat.map = hwMaps.map;
         dMat.roughnessMap = hwMaps.roughnessMap;
-        dMat.bumpMap = hwMaps.bumpMap;
+        dMat.normalMap = hwMaps.normalMap;
         dMat.emissive.setHex(hw.collarHex);
         dMat.needsUpdate = true;
 
@@ -2429,32 +2524,32 @@ export class OrbitalRenderer3D {
       const bulb = pulse > 0 ? Math.pow(pulse, 0.72) : 0;
       const p = 1 + pulse * 0.08;
       entry.group.position.set(bmp.x, -bmp.y, 0);
-      entry.collar.scale.set(p, p, 1 - pulse * 0.14);
-      entry.dome.scale.set(p, p, 1 - pulse * 0.14);
+      entry.collar.scale.set(p, p, 1 - pulse * 0.12);
+      entry.dome.scale.set(p, p, 1 - pulse * 0.16);
       entry.ringTube.scale.set(p, p, 1);
 
       const domeMat = entry.dome.material as THREE.MeshPhysicalMaterial;
       this.tmpColorA.setHex(hw.domeHex);
       this.tmpColorB.setHex(hw.domeLitHex);
-      domeMat.color.copy(this.tmpColorA).lerp(this.tmpColorB, bulb * 0.85);
-      domeMat.emissiveIntensity = 0.04 + bulb * 0.85;
+      domeMat.color.copy(this.tmpColorA).lerp(this.tmpColorB, bulb * 0.75);
+      domeMat.emissiveIntensity = 0.03 + bulb * (this.isBrightWorld ? 0.45 : 0.78);
 
-      (entry.ringTube.material as THREE.MeshBasicMaterial).opacity = 0.24 + bulb * 0.56;
+      (entry.ringTube.material as THREE.MeshBasicMaterial).opacity = 0.24 + bulb * 0.5;
 
       const washMat = entry.wallWash.material as THREE.MeshBasicMaterial;
-      if (bulb > 0.02) {
+      if (bulb > 0.02 && !this.isBrightWorld) {
         entry.wallWash.visible = true;
         entry.wallWash.position.set(bmp.x, -bmp.y, BACKWALL_Z + 0.9);
-        const ws = bmp.radius * 9.5 * (0.84 + bulb * 0.2);
+        const ws = bmp.radius * 8.2 * (0.84 + bulb * 0.18);
         entry.wallWash.scale.set(ws, ws, 1);
-        washMat.opacity = bulb * 0.18;
+        washMat.opacity = bulb * 0.14;
 
         this.activeLampCandidates.push({
           x: bmp.x,
           y: -bmp.y,
           color: hw.collarHex,
-          power: bulb * 1.6,
-          radius: 220,
+          power: bulb * 1.4,
+          radius: 210,
         });
       } else {
         entry.wallWash.visible = false;
@@ -2465,12 +2560,7 @@ export class OrbitalRenderer3D {
       if (!alive.has(id)) {
         this.scene.remove(entry.group);
         this.scene.remove(entry.wallWash);
-        entry.collar.geometry.dispose();
-        (entry.collar.material as THREE.Material).dispose();
-        entry.dome.geometry.dispose();
-        (entry.dome.material as THREE.Material).dispose();
-        entry.ringTube.geometry.dispose();
-        (entry.ringTube.material as THREE.Material).dispose();
+        this.disposeGroupSafely(entry.group);
         (entry.wallWash.material as THREE.Material).dispose();
         this.bumperMeshes.delete(id);
       }
@@ -2488,34 +2578,69 @@ export class OrbitalRenderer3D {
       let entry = this.splitterMeshes.get(spl.id);
       if (!entry) {
         const group = new THREE.Group();
-        const geo = buildSmoothPrismLensGeometry(spl.radius);
+        const geo = buildFacetedPrismGeometry(spl.radius);
         const crystal = new THREE.Mesh(
           geo,
           new THREE.MeshPhysicalMaterial({
             color: hw.prismHex,
             map: lensMaps.map,
             roughnessMap: lensMaps.roughnessMap,
-            bumpMap: lensMaps.bumpMap,
-            bumpScale: 0.1,
-            roughness: hwId === "frosted_crystal" ? 0.56 : 0.24,
-            metalness: hwId === "obsidian_gold" ? 0.25 : 0.08,
+            normalMap: lensMaps.normalMap,
+            normalScale: new THREE.Vector2(0.22, 0.22),
+            roughness: hwId === "frosted_crystal" ? 0.36 : 0.12,
+            metalness: hwId === "obsidian_gold" ? 0.28 : 0.08,
+            ior: 1.72,
             clearcoat: 1.0,
-            clearcoatRoughness: 0.05,
-            iridescence: hwId === "frosted_crystal" ? 0.85 : 0.35,
+            clearcoatRoughness: 0.02,
+            iridescence: hwId === "frosted_crystal" ? 0.85 : 0.55,
+            iridescenceIOR: 1.44,
             emissive: new THREE.Color(hw.prismHex),
-            emissiveIntensity: 0.06,
+            emissiveIntensity: 0.04,
             transparent: hwId !== "obsidian_gold",
-            opacity: hwId === "obsidian_gold" ? 0.98 : 0.88,
+            opacity: hwId === "obsidian_gold" ? 0.98 : 0.9,
             envMap: this.envTexture,
-            envMapIntensity: 1.48,
+            envMapIntensity: 1.75,
+            fog: false,
           })
         );
         crystal.castShadow = true;
 
+        // Precision brass gimbal pivot caps + curved gunmetal cradle yoke + wall standoff
+        const capOffsetY = spl.radius * 0.98;
+        const topPivotCap = new THREE.Mesh(this.sharedCollarGeo, this.collarBrassMat);
+        topPivotCap.scale.set(2.8, 3.0, 2.8);
+        topPivotCap.position.set(0, capOffsetY, 0);
+        const botPivotCap = new THREE.Mesh(this.sharedCollarGeo, this.collarBrassMat);
+        botPivotCap.scale.set(2.8, 3.0, 2.8);
+        botPivotCap.position.set(0, -capOffsetY, 0);
+
+        const yokeArc = new THREE.Mesh(
+          new THREE.TorusGeometry(spl.radius * 1.18, 1.35, 10, 28, Math.PI),
+          this.boomDarkMat
+        );
+        yokeArc.rotation.y = Math.PI * 0.5;
+        yokeArc.rotation.z = Math.PI * 0.5;
+        yokeArc.position.z = -1.8;
+        yokeArc.castShadow = true;
+
+        const zWallLocal = BACKWALL_Z - 2;
+        const stemLen = Math.max(8, -spl.radius * 1.18 - zWallLocal);
+        const stem = new THREE.Mesh(this.sharedBridgeGeo, this.boomDarkMat);
+        stem.rotation.x = Math.PI * 0.5;
+        stem.scale.set(1.85, stemLen, 1.85);
+        stem.position.set(0, 0, zWallLocal + stemLen * 0.5);
+        stem.castShadow = true;
+
+        const flange = new THREE.Mesh(this.sharedWallFlangeGeo, this.boomDarkMat);
+        flange.rotation.x = Math.PI * 0.5;
+        flange.scale.set(4.6, 3.0, 4.6);
+        flange.position.set(0, 0, zWallLocal + 0.1);
+        flange.castShadow = true;
+
         const wallWash = this.makeWallWashMesh(hw.prismLitHex);
         this.scene.add(wallWash);
 
-        group.add(crystal);
+        group.add(flange, stem, yokeArc, topPivotCap, botPivotCap, crystal);
         this.scene.add(group);
         entry = { group, crystal, wallWash, hardwareStyle: hwId };
         this.splitterMeshes.set(spl.id, entry);
@@ -2525,13 +2650,13 @@ export class OrbitalRenderer3D {
         const cMat = entry.crystal.material as THREE.MeshPhysicalMaterial;
         cMat.map = lensMaps.map;
         cMat.roughnessMap = lensMaps.roughnessMap;
-        cMat.bumpMap = lensMaps.bumpMap;
-        cMat.roughness = hwId === "frosted_crystal" ? 0.56 : 0.24;
-        cMat.metalness = hwId === "obsidian_gold" ? 0.25 : 0.08;
-        cMat.iridescence = hwId === "frosted_crystal" ? 0.85 : 0.35;
+        cMat.normalMap = lensMaps.normalMap;
+        cMat.roughness = hwId === "frosted_crystal" ? 0.36 : 0.12;
+        cMat.metalness = hwId === "obsidian_gold" ? 0.28 : 0.08;
+        cMat.iridescence = hwId === "frosted_crystal" ? 0.85 : 0.55;
         cMat.emissive.setHex(hw.prismHex);
         cMat.transparent = hwId !== "obsidian_gold";
-        cMat.opacity = hwId === "obsidian_gold" ? 0.98 : 0.88;
+        cMat.opacity = hwId === "obsidian_gold" ? 0.98 : 0.9;
         cMat.needsUpdate = true;
         (entry.wallWash.material as THREE.MeshBasicMaterial).color.setHex(hw.prismLitHex);
         entry.hardwareStyle = hwId;
@@ -2541,29 +2666,29 @@ export class OrbitalRenderer3D {
       const bulb = pulse > 0 ? Math.pow(pulse, 0.72) : 0;
       const p = 1 + pulse * 0.1;
       entry.group.position.set(spl.x, -spl.y, 2);
-      entry.group.scale.set(p, p, p);
+      entry.crystal.scale.set(p, p, p);
       entry.crystal.rotation.y += dt * 0.65;
 
       const cMat = entry.crystal.material as THREE.MeshPhysicalMaterial;
       this.tmpColorA.setHex(hw.prismHex);
       this.tmpColorB.setHex(hw.prismLitHex);
-      cMat.color.copy(this.tmpColorA).lerp(this.tmpColorB, bulb * 0.8);
-      cMat.emissiveIntensity = 0.06 + bulb * 0.78;
+      cMat.color.copy(this.tmpColorA).lerp(this.tmpColorB, bulb * 0.75);
+      cMat.emissiveIntensity = 0.04 + bulb * (this.isBrightWorld ? 0.42 : 0.72);
 
       const washMat = entry.wallWash.material as THREE.MeshBasicMaterial;
-      if (bulb > 0.02) {
+      if (bulb > 0.02 && !this.isBrightWorld) {
         entry.wallWash.visible = true;
         entry.wallWash.position.set(spl.x, -spl.y, BACKWALL_Z + 0.9);
-        const ws = spl.radius * 9.0 * (0.85 + bulb * 0.2);
+        const ws = spl.radius * 8.0 * (0.85 + bulb * 0.18);
         entry.wallWash.scale.set(ws, ws * 0.85, 1);
-        washMat.opacity = bulb * 0.18;
+        washMat.opacity = bulb * 0.14;
 
         this.activeLampCandidates.push({
           x: spl.x,
           y: -spl.y,
           color: hw.prismLitHex,
-          power: bulb * 1.5,
-          radius: 220,
+          power: bulb * 1.35,
+          radius: 210,
         });
       } else {
         entry.wallWash.visible = false;
@@ -2574,8 +2699,7 @@ export class OrbitalRenderer3D {
       if (!alive.has(id)) {
         this.scene.remove(entry.group);
         this.scene.remove(entry.wallWash);
-        entry.crystal.geometry.dispose();
-        (entry.crystal.material as THREE.Material).dispose();
+        this.disposeGroupSafely(entry.group);
         (entry.wallWash.material as THREE.Material).dispose();
         this.splitterMeshes.delete(id);
       }
@@ -2591,64 +2715,92 @@ export class OrbitalRenderer3D {
       let entry = this.emitterMeshes.get(em.id);
       if (!entry) {
         const group = new THREE.Group();
+        // Lathe-turned clockwork brass aperture chute with recessed bore
         const bezel = new THREE.Mesh(
-          buildSmoothBumperHousingGeometry(14.2),
+          buildEmitterNozzleGeometry(15.2),
           this.brassMat
         );
         bezel.castShadow = true;
+        bezel.receiveShadow = true;
 
+        // Matte dark recessed bore chamber inside aperture nozzle
         const face = new THREE.Mesh(
-          new THREE.CylinderGeometry(10.5, 10.5, 10.6, 32),
+          new THREE.CylinderGeometry(10.2, 10.2, 5.2, 32),
           new THREE.MeshPhysicalMaterial({
             color: hw.emitterFaceHex,
-            roughness: 0.32,
-            clearcoat: 0.6,
+            roughness: 0.68,
+            metalness: 0.25,
+            clearcoat: 0.18,
             envMap: this.envTexture,
-            envMapIntensity: 1.1,
+            envMapIntensity: 0.75,
+            fog: false,
           })
         );
         face.rotation.x = Math.PI * 0.5;
+        face.position.z = -0.8;
 
+        // 4 machined brass indexing lugs on the aperture flange face
+        for (let k = 0; k < 4; k++) {
+          const ang = (k / 4) * Math.PI * 2 + Math.PI * 0.25;
+          const stud = new THREE.Mesh(this.sharedRivetGeo, this.boomDarkMat);
+          stud.scale.set(1.05, 1.05, 0.7);
+          stud.position.set(Math.cos(ang) * 14.0, Math.sin(ang) * 14.0, 5.3);
+          group.add(stud);
+        }
+
+        // Precision brushed brass rotating escapement index arc
         const spinRing = new THREE.Mesh(
-          new THREE.TorusGeometry(18.5, 0.8, 10, 48, Math.PI * 1.35),
-          new THREE.MeshBasicMaterial({
+          new THREE.TorusGeometry(18.6, 0.9, 12, 48, Math.PI * 1.35),
+          new THREE.MeshPhysicalMaterial({
             color: hw.collarHex,
+            roughness: 0.28,
+            metalness: 0.92,
             transparent: true,
-            opacity: 0.52,
+            opacity: 0.76,
+            envMap: this.envTexture,
+            envMapIntensity: 1.4,
+            fog: false,
           })
         );
-        spinRing.position.z = 3;
+        spinRing.position.z = 3.2;
 
+        // Optical inner jewel sensor recessed inside the dark nozzle bore
         const core = new THREE.Mesh(
-          new THREE.SphereGeometry(4.2, 22, 16),
+          new THREE.SphereGeometry(3.8, 22, 16),
           new THREE.MeshPhysicalMaterial({
             color: hw.domeLitHex,
-            roughness: 0.16,
-            clearcoat: 0.9,
+            roughness: 0.14,
+            clearcoat: 1.0,
             emissive: new THREE.Color(hw.collarHex),
             emissiveIntensity: 0.24,
             envMap: this.envTexture,
-            envMapIntensity: 1.35,
+            envMapIntensity: 1.45,
+            fog: false,
           })
         );
-        core.position.z = 5.2;
+        core.position.z = 2.4;
 
-        // Cantilever stem & round wall socket anchoring emitter back to BACKWALL_Z
-        const stemZStart = BACKWALL_Z - 2 + 1.0;
+        // Stepped CNC wall escutcheon + brass collar + substantial gunmetal stem anchoring back to BACKWALL_Z
+        const stemZStart = BACKWALL_Z - 2;
         const stemLen = Math.max(8, Math.abs(stemZStart));
         const stem = new THREE.Mesh(this.sharedBridgeGeo, this.boomDarkMat);
         stem.rotation.x = Math.PI * 0.5;
-        stem.scale.set(2.4, stemLen, 2.4);
+        stem.scale.set(2.8, stemLen, 2.8);
         stem.position.set(0, 0, stemZStart * 0.5);
         stem.castShadow = true;
 
+        const wallCollar = new THREE.Mesh(this.sharedCollarGeo, this.collarBrassMat);
+        wallCollar.rotation.x = Math.PI * 0.5;
+        wallCollar.scale.set(3.4, 3.6, 3.4);
+        wallCollar.position.set(0, 0, stemZStart + 3.4);
+
         const flange = new THREE.Mesh(this.sharedWallFlangeGeo, this.boomDarkMat);
         flange.rotation.x = Math.PI * 0.5;
-        flange.scale.set(6.0, 2.2, 6.0);
-        flange.position.set(0, 0, stemZStart);
+        flange.scale.set(6.4, 3.6, 6.4);
+        flange.position.set(0, 0, stemZStart + 0.1);
         flange.castShadow = true;
 
-        group.add(flange, stem, bezel, face, spinRing, core);
+        group.add(flange, wallCollar, stem, bezel, face, spinRing, core);
         this.scene.add(group);
         entry = { group, bezel, face, spinRing, core, hardwareStyle: hwId };
         this.emitterMeshes.set(em.id, entry);
@@ -2656,7 +2808,7 @@ export class OrbitalRenderer3D {
 
       if (entry.hardwareStyle !== hwId) {
         (entry.face.material as THREE.MeshPhysicalMaterial).color.setHex(hw.emitterFaceHex);
-        (entry.spinRing.material as THREE.MeshBasicMaterial).color.setHex(hw.collarHex);
+        (entry.spinRing.material as THREE.MeshPhysicalMaterial).color.setHex(hw.collarHex);
         const coreMat = entry.core.material as THREE.MeshPhysicalMaterial;
         coreMat.color.setHex(hw.domeLitHex);
         coreMat.emissive.setHex(hw.collarHex);
@@ -2675,13 +2827,7 @@ export class OrbitalRenderer3D {
     for (const [id, entry] of this.emitterMeshes.entries()) {
       if (!alive.has(id)) {
         this.scene.remove(entry.group);
-        entry.bezel.geometry.dispose();
-        entry.face.geometry.dispose();
-        (entry.face.material as THREE.Material).dispose();
-        entry.spinRing.geometry.dispose();
-        (entry.spinRing.material as THREE.Material).dispose();
-        entry.core.geometry.dispose();
-        (entry.core.material as THREE.Material).dispose();
+        this.disposeGroupSafely(entry.group);
         this.emitterMeshes.delete(id);
       }
     }
@@ -2696,19 +2842,44 @@ export class OrbitalRenderer3D {
       if (!entry) {
         const group = new THREE.Group();
         const torus = new THREE.Mesh(
-          new THREE.TorusGeometry(r.radius, 3.0, 16, 48),
+          new THREE.TorusGeometry(r.radius, 3.0, 18, 52),
           new THREE.MeshPhysicalMaterial({
             color: hw.collarHex,
-            roughness: 0.28,
-            metalness: 0.78,
-            clearcoat: 0.4,
+            roughness: 0.24,
+            metalness: 0.92,
+            clearcoat: 0.25,
             emissive: new THREE.Color(hw.collarHex),
             emissiveIntensity: 0.04,
             envMap: this.envTexture,
-            envMapIntensity: 1.35,
+            envMapIntensity: 1.5,
+            fog: false,
           })
         );
         torus.castShadow = true;
+
+        // Inner dark anodized machined bezel ring + 4 cardinal tuning lugs + top wall anchor stem
+        const innerRing = new THREE.Mesh(
+          new THREE.TorusGeometry(Math.max(8, r.radius - 2.6), 1.0, 12, 48),
+          this.boomDarkMat
+        );
+        for (let k = 0; k < 4; k++) {
+          const ang = (k / 4) * Math.PI * 2;
+          const lug = new THREE.Mesh(this.sharedCollarGeo, this.boomDarkMat);
+          lug.scale.set(2.4, 2.8, 2.4);
+          lug.rotation.z = ang + Math.PI * 0.5;
+          lug.position.set(Math.cos(ang) * r.radius, Math.sin(ang) * r.radius, 0);
+          group.add(lug);
+        }
+        const stemLen = Math.max(8, Math.abs(BACKWALL_Z));
+        const stem = new THREE.Mesh(this.sharedBridgeGeo, this.boomDarkMat);
+        stem.rotation.x = Math.PI * 0.5;
+        stem.scale.set(1.65, stemLen, 1.65);
+        stem.position.set(0, r.radius, BACKWALL_Z * 0.5);
+        const flange = new THREE.Mesh(this.sharedWallFlangeGeo, this.boomDarkMat);
+        flange.rotation.x = Math.PI * 0.5;
+        flange.scale.set(4.2, 2.6, 4.2);
+        flange.position.set(0, r.radius, BACKWALL_Z + 0.1);
+
         const core = new THREE.Mesh(
           new THREE.CircleGeometry(r.radius - 3, 36),
           new THREE.MeshBasicMaterial({
@@ -2721,7 +2892,7 @@ export class OrbitalRenderer3D {
         );
         const wallWash = this.makeWallWashMesh(hw.domeLitHex);
         this.scene.add(wallWash);
-        group.add(torus, core);
+        group.add(flange, stem, torus, innerRing, core);
         this.scene.add(group);
         entry = { group, torus, core, wallWash };
         this.ringMeshes.set(r.id, entry);
@@ -2759,10 +2930,7 @@ export class OrbitalRenderer3D {
       if (!alive.has(id)) {
         this.scene.remove(entry.group);
         this.scene.remove(entry.wallWash);
-        entry.torus.geometry.dispose();
-        (entry.torus.material as THREE.Material).dispose();
-        entry.core.geometry.dispose();
-        (entry.core.material as THREE.Material).dispose();
+        this.disposeGroupSafely(entry.group);
         (entry.wallWash.material as THREE.Material).dispose();
         this.ringMeshes.delete(id);
       }
@@ -2774,6 +2942,7 @@ export class OrbitalRenderer3D {
     const isMurano = style === "murano_orb";
     const isKintsugi = style === "kintsugi_pearl";
     const isGold = style === "brushed_gold";
+    const isJade = style === "jade_marble";
     const isOpal = style === "celestial_opal";
 
     entry.seamRing.visible = isChrome || isKintsugi || isGold;
@@ -2781,33 +2950,80 @@ export class OrbitalRenderer3D {
     entry.coreBezel.visible = isChrome;
     entry.coreBezelBack.visible = isChrome;
     for (const dot of entry.inlayDots) dot.visible = isChrome;
-    entry.innerPearl.visible = isMurano;
+    // Solid optical-gloss sphere renders internal caustic belly cleanly via applyGlossyMarbleShader
+    entry.innerPearl.visible = false;
     entry.haloRing.visible = isOpal;
+    entry.sphere.renderOrder = 2;
+
+    // Never draw an opaque billboard sprite over the front of the glossy 3D sphere
+    entry.innerGlowSprite.visible = false;
 
     const rimMat = entry.rimSprite.material as THREE.SpriteMaterial;
-    rimMat.color.setHex(
-      isMurano
-        ? 0xffe4b2
-        : isKintsugi
-          ? 0xf0c874
-          : isGold
-            ? 0xffe8a8
-            : style === "jade_marble"
-              ? 0x9cf0cc
-              : isOpal
-                ? 0xe8d8ff
-                : 0xd6dfff
-    );
+    const auraHex = isMurano
+      ? this.isBrightWorld ? 0xffa824 : 0xffcb48
+      : isKintsugi
+        ? 0x5688ff
+        : isGold
+          ? 0xffc838
+          : isJade
+            ? 0x1ce89c
+            : isOpal
+              ? 0xb682ff
+              : 0xa6ccff;
+
+    rimMat.color.setHex(auraHex);
     entry.ballStyle = style;
   }
 
   /**
-   * Multi-craft Physical Percussion Ball & Motion Trail — supports all 6 BallStyleIds
-   * and all 5 TrailStyleIds seamlessly in real time.
+   * Multi-craft Mirror-Gloss Percussion Orb & Sculptural Motion Trails —
+   * supports all 6 BallStyleIds and all 7 TrailStyleIds seamlessly in real time.
    */
   private syncMarbles(marbles: Marble[], alpha: number, dt: number): void {
     const ballStyle = this.activeStyle.ballStyle;
     const trailStyle = this.activeStyle.trailStyle;
+
+    // Style-matched luminous orb reflection hue for glossy musical bars
+    const orbReflHex =
+      ballStyle === "jade_marble"
+        ? 0x2cffae
+        : ballStyle === "celestial_opal"
+          ? 0xc89eff
+          : ballStyle === "kintsugi_pearl"
+            ? 0x70a2ff
+            : ballStyle === "brushed_gold"
+              ? 0xffcf40
+              : ballStyle === "obsidian_chrome"
+                ? 0xc4e0ff
+                : 0xffc83c; // murano_orb rich solar-amber crystal orb
+
+    // Style-matched comet ribbon palette [tailRGB, midRGB, coreRGB]
+    let silkTail: [number, number, number] = [1.0, 0.42, 0.08];
+    let silkHead: [number, number, number] = [1.0, 0.84, 0.24];
+    let silkCore: [number, number, number] = [1.0, 0.98, 0.82];
+    if (ballStyle === "jade_marble") {
+      silkTail = [0.02, 0.68, 0.44];
+      silkHead = [0.22, 0.98, 0.72];
+      silkCore = [0.86, 1.0, 0.95];
+    } else if (ballStyle === "celestial_opal") {
+      silkTail = [0.46, 0.24, 0.94];
+      silkHead = [0.92, 0.48, 1.0];
+      silkCore = [0.99, 0.94, 1.0];
+    } else if (ballStyle === "kintsugi_pearl") {
+      silkTail = [0.14, 0.34, 0.88];
+      silkHead = [1.0, 0.78, 0.28];
+      silkCore = [1.0, 0.96, 0.82];
+    } else if (ballStyle === "brushed_gold") {
+      silkTail = [0.88, 0.46, 0.06];
+      silkHead = [1.0, 0.82, 0.22];
+      silkCore = [1.0, 0.97, 0.78];
+    } else if (ballStyle === "obsidian_chrome") {
+      silkTail = [0.26, 0.56, 0.96];
+      silkHead = [0.76, 0.9, 1.0];
+      silkCore = [1.0, 0.96, 0.88];
+    }
+
+    let reflCount = 0;
 
     const alive = new Set<number>();
     for (const m of marbles) {
@@ -2844,84 +3060,108 @@ export class OrbitalRenderer3D {
           bodySpin.add(dot);
         }
 
-        // Luminous warm amber inner pearl for Murano Dew Orb
         const innerPearl = new THREE.Mesh(
           this.sharedMarbleInnerPearlGeo,
           new THREE.MeshPhysicalMaterial({
-            color: 0xffdf9e,
-            emissive: new THREE.Color(0xf5a942),
-            emissiveIntensity: 0.65,
-            roughness: 0.14,
-            metalness: 0.15,
+            color: 0xfff8dc,
+            emissive: new THREE.Color(0xffb830),
+            emissiveIntensity: 1.4,
+            roughness: 0.08,
+            metalness: 0.05,
             clearcoat: 1.0,
-            envMap: this.envTexture,
-            envMapIntensity: 1.2,
+            fog: false,
           })
         );
         innerPearl.visible = false;
 
-        // Smooth golden floating orbital halo for Moonstone Opal
+        // Smooth luminous golden floating orbital halo for Moonstone Opal
         const haloRing = new THREE.Mesh(this.sharedMarbleHaloGeo, this.marbleHaloMat);
         haloRing.rotation.x = 1.08;
         haloRing.visible = false;
 
         bodySpin.add(sphere, seamRing, coreMedallion, coreBezel, coreBezelBack, innerPearl);
 
+        // Disabled front sprite (kept on entry for clean disposal)
+        const innerGlowSprite = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: this.softDot,
+            color: 0xffe89c,
+            transparent: true,
+            opacity: 0.0,
+            depthWrite: false,
+            fog: false,
+          })
+        );
+        innerGlowSprite.visible = false;
+
+        // Subtle back-only aura glow strictly BEHIND the glossy 3D sphere so specular highlights stay razor crisp
         const rimSprite = new THREE.Sprite(
           new THREE.SpriteMaterial({
             map: this.softDot,
-            color: 0xd6dfff,
+            color: 0xffc848,
             transparent: true,
-            opacity: 0.16,
+            opacity: 0.28,
             blending: THREE.AdditiveBlending,
             depthWrite: false,
+            fog: false,
           })
         );
-        rimSprite.scale.set(22, 22, 1);
+        rimSprite.position.set(0, 0, -5.2);
+        rimSprite.scale.set(25, 25, 1);
+        rimSprite.renderOrder = -2;
 
-        // Ribbon trail buffer (accommodates single or twin parallel wake: up to 13 segs * 2 ribbons * 6 verts)
-        const maxVerts = 13 * 2 * 6;
+        // Multi-layer RGBA ribbon trail buffer: up to 51 segs * 3 simultaneous ribbons * 6 verts = 918 verts
+        const maxVerts = 51 * 3 * 6;
         const posArr = new Float32Array(maxVerts * 3);
-        const colArr = new Float32Array(maxVerts * 3);
+        const colArr = new Float32Array(maxVerts * 4);
         const trailGeo = new THREE.BufferGeometry();
         trailGeo.setAttribute("position", new THREE.BufferAttribute(posArr, 3));
-        trailGeo.setAttribute("color", new THREE.BufferAttribute(colArr, 3));
+        trailGeo.setAttribute("color", new THREE.BufferAttribute(colArr, 4));
         const trailMesh = new THREE.Mesh(
           trailGeo,
           new THREE.MeshBasicMaterial({
             vertexColors: true,
             transparent: true,
-            opacity: 0.45,
+            opacity: 0.86,
             side: THREE.DoubleSide,
-            blending: THREE.AdditiveBlending,
+            blending: THREE.NormalBlending,
             depthWrite: false,
+            fog: false,
           })
         );
+        trailMesh.renderOrder = -1;
         trailMesh.frustumCulled = false;
         this.scene.add(trailMesh);
 
-        // Soft glowing stardust droplets trail (for stardust_mist)
+        // Shimmering RGBA star-mote trail particles (used standalone in stardust_mist & paired with comet/helix/gold ribbons)
+        const maxDots = 48;
         const dotGeo = new THREE.BufferGeometry();
-        dotGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(14 * 3), 3));
-        dotGeo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(14 * 3), 3));
+        dotGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(maxDots * 3), 3));
+        dotGeo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(maxDots * 4), 4));
         const trailDots = new THREE.Points(
           dotGeo,
           new THREE.PointsMaterial({
-            map: this.softDot,
+            map: this.impactStarTex,
             vertexColors: true,
-            size: 11.5,
+            size: 13.5,
             sizeAttenuation: true,
             transparent: true,
-            opacity: 0.78,
-            blending: THREE.AdditiveBlending,
+            opacity: 0.92,
+            blending: THREE.NormalBlending,
             depthWrite: false,
+            fog: false,
           })
         );
+        trailDots.renderOrder = 0;
         trailDots.frustumCulled = false;
         trailDots.visible = false;
         this.scene.add(trailDots);
 
-        group.add(bodySpin, haloRing, rimSprite);
+        const contrastRim = new THREE.Mesh(this.sharedMarbleGeo, this.marbleContrastRimMat);
+        contrastRim.visible = false;
+        contrastRim.renderOrder = -1;
+
+        group.add(rimSprite, bodySpin, innerGlowSprite, contrastRim, haloRing);
         this.scene.add(group);
         entry = {
           group,
@@ -2933,7 +3173,9 @@ export class OrbitalRenderer3D {
           coreBezelBack,
           inlayDots,
           innerPearl,
+          innerGlowSprite,
           haloRing,
+          contrastRim,
           rimSprite,
           trailMesh,
           trailDots,
@@ -2953,6 +3195,30 @@ export class OrbitalRenderer3D {
 
       const sScale = m.radius / 8;
       const pulse = Math.max(0, Math.min(1, m.squash ?? 0));
+      const breathe = 0.5 + 0.5 * Math.sin(this.clock * 4.2 + m.id * 1.7);
+
+      // Feed live orb position & radiant glow into every glossy bar's reflection shader (zero allocations)
+      if (reflCount < MAX_REFLECTED_MARBLES) {
+        this.marbleReflectUniforms.uMarblePos.value[reflCount].set(ix, -iy, 2.5);
+        const reflGain = (this.isBrightWorld ? 1.18 : 1.4) + breathe * 0.14 + pulse * 0.65;
+        this.marbleReflectUniforms.uMarbleColor.value[reflCount]
+          .setHex(orbReflHex)
+          .multiplyScalar(reflGain);
+        this.marbleReflectUniforms.uMarbleRadius.value[reflCount] = m.radius * 1.12;
+        reflCount++;
+
+        // Gentle moving point light for up to 2 leading marbles so brass arms & bevels also catch orb light
+        if (reflCount <= 2) {
+          this.activeLampCandidates.push({
+            x: ix,
+            y: -iy,
+            color: orbReflHex,
+            power: (this.isBrightWorld ? 1.65 : 2.35) + pulse * 1.4,
+            radius: 175,
+          });
+        }
+      }
+
       entry.bodySpin.scale.setScalar(sScale);
       entry.bodySpin.rotation.z -= (m.vx * dt) / Math.max(4, m.radius);
       entry.bodySpin.rotation.x += (m.vy * dt * 0.22) / Math.max(4, m.radius);
@@ -2963,152 +3229,484 @@ export class OrbitalRenderer3D {
         entry.haloRing.rotation.y = Math.sin(this.clock * 1.4 + m.id) * 0.35;
       }
 
-      if (entry.innerPearl.visible) {
-        const pMat = entry.innerPearl.material as THREE.MeshPhysicalMaterial;
-        pMat.emissiveIntensity = 0.55 + pulse * 0.8;
-      }
+      entry.contrastRim.visible = false;
+      entry.innerGlowSprite.visible = false;
 
       const coreMat = entry.coreMedallion.material as THREE.MeshPhysicalMaterial;
-      coreMat.emissiveIntensity = 0.16 + pulse * 0.65;
-      entry.rimSprite.scale.setScalar(sScale * (21 + pulse * 6));
-      (entry.rimSprite.material as THREE.SpriteMaterial).opacity = 0.14 + pulse * 0.24;
+      coreMat.emissiveIntensity = 1.05 + breathe * 0.18 + pulse * 0.85;
 
-      // Update motion trail according to active TrailStyleId
+      // Subtle back-only luminous aura behind the glossy sphere (never obscures clearcoat reflections!)
+      const rimMat = entry.rimSprite.material as THREE.SpriteMaterial;
+      const targetAuraBlend = this.isBrightWorld ? THREE.NormalBlending : THREE.AdditiveBlending;
+      if (rimMat.blending !== targetAuraBlend) {
+        rimMat.blending = targetAuraBlend;
+        this.configureMarbleSubparts(entry, ballStyle);
+        rimMat.needsUpdate = true;
+      }
+      entry.rimSprite.visible = true;
+      entry.rimSprite.position.set(0, 0, -5.2);
+      entry.rimSprite.scale.setScalar(
+        sScale * ((this.isBrightWorld ? 24.5 : 27.5) + breathe * 1.6 + pulse * 5.0)
+      );
+      rimMat.opacity = this.isBrightWorld
+        ? 0.24 + pulse * 0.12
+        : 0.32 + pulse * 0.16;
+
+      // Build spline-smoothed trajectory points (Chaikin subdivision, zero GC allocations)
       const pts = m.trail;
-      const maxPts = 14;
-      const sampleCount = Math.min(maxPts, pts.length + 1);
-      if (sampleCount >= 2) {
-        const startIdx = Math.max(0, pts.length - (maxPts - 1));
-        const sampled: Array<{ x: number; y: number }> = [];
-        for (let i = 0; i < sampleCount; i++) {
-          const isHead = i === sampleCount - 1;
-          const p = isHead ? { x: ix, y: iy } : pts[startIdx + i];
-          sampled.push({ x: p.x, y: -p.y });
+      const maxRaw = 27;
+      const rawCount = Math.min(maxRaw, pts.length + 1);
+      if (rawCount >= 2) {
+        const startIdx = Math.max(0, pts.length - (maxRaw - 1));
+        for (let i = 0; i < rawCount; i++) {
+          if (i === rawCount - 1) {
+            this.trailRawX[i] = ix;
+            this.trailRawY[i] = -iy;
+          } else {
+            const p = pts[startIdx + i];
+            this.trailRawX[i] = p.x;
+            this.trailRawY[i] = -p.y;
+          }
         }
 
-        if (trailStyle === "stardust_mist") {
-          entry.trailMesh.visible = false;
-          entry.trailDots.visible = true;
-          const dPos = entry.trailDots.geometry.getAttribute("position") as THREE.BufferAttribute;
-          const dCol = entry.trailDots.geometry.getAttribute("color") as THREE.BufferAttribute;
-          for (let i = 0; i < sampleCount; i++) {
-            const f = i / Math.max(1, sampleCount - 1);
-            const jitter = Math.sin(i * 2.7 + m.id) * (1 - f) * 3.0;
-            dPos.setXYZ(i, sampled[i].x + jitter, sampled[i].y, 1.5);
-            const glow = f * f;
-            dCol.setXYZ(i, 1.0 * glow, 0.92 * glow, 0.78 * glow);
+        let sampleCount = 0;
+        if (rawCount <= 3) {
+          for (let i = 0; i < rawCount; i++) {
+            this.trailSmoothX[i] = this.trailRawX[i];
+            this.trailSmoothY[i] = this.trailRawY[i];
           }
-          entry.trailDots.geometry.setDrawRange(0, sampleCount);
-          dPos.needsUpdate = true;
-          dCol.needsUpdate = true;
+          sampleCount = rawCount;
         } else {
-          entry.trailDots.visible = false;
-          entry.trailMesh.visible = true;
-          const tMat = entry.trailMesh.material as THREE.MeshBasicMaterial;
-          tMat.opacity =
-            trailStyle === "minimal_pure"
-              ? 0.24
-              : trailStyle === "gold_calligraphy"
-                ? 0.52
-                : 0.44;
-
-          const posAttr = entry.trailMesh.geometry.getAttribute("position") as THREE.BufferAttribute;
-          const colAttr = entry.trailMesh.geometry.getAttribute("color") as THREE.BufferAttribute;
-          const segCount = sampleCount - 1;
-          let vIdx = 0;
-
-          const pushRibbon = (
-            lateralOffset: number,
-            widthScale: number,
-            rgbTail: [number, number, number],
-            rgbHead: [number, number, number]
-          ) => {
-            for (let i = 0; i < segCount; i++) {
-              const p0 = sampled[i];
-              const p1 = sampled[i + 1];
-              const ddx = p1.x - p0.x;
-              const ddy = p1.y - p0.y;
-              const dlen = Math.max(0.001, Math.hypot(ddx, ddy));
-              const nx = -ddy / dlen;
-              const ny = ddx / dlen;
-
-              const f0 = i / segCount;
-              const f1 = (i + 1) / segCount;
-              const w0 =
-                trailStyle === "gold_calligraphy"
-                  ? (0.5 + Math.sin(f0 * Math.PI * 0.88) * 5.6) * widthScale
-                  : (0.45 + f0 * f0 * 5.0) * widthScale;
-              const w1 =
-                trailStyle === "gold_calligraphy"
-                  ? (0.5 + Math.sin(f1 * Math.PI * 0.88) * 5.6) * widthScale
-                  : (0.45 + f1 * f1 * 5.0) * widthScale;
-
-              const a0 = f0 * f0 * 0.92;
-              const a1 = f1 * f1 * 0.92;
-              const r0 = (rgbTail[0] + (rgbHead[0] - rgbTail[0]) * f0) * a0;
-              const g0 = (rgbTail[1] + (rgbHead[1] - rgbTail[1]) * f0) * a0;
-              const b0 = (rgbTail[2] + (rgbHead[2] - rgbTail[2]) * f0) * a0;
-              const r1 = (rgbTail[0] + (rgbHead[0] - rgbTail[0]) * f1) * a1;
-              const g1 = (rgbTail[1] + (rgbHead[1] - rgbTail[1]) * f1) * a1;
-              const b1 = (rgbTail[2] + (rgbHead[2] - rgbTail[2]) * f1) * a1;
-
-              const ox0 = p0.x + nx * lateralOffset * f0;
-              const oy0 = p0.y + ny * lateralOffset * f0;
-              const ox1 = p1.x + nx * lateralOffset * f1;
-              const oy1 = p1.y + ny * lateralOffset * f1;
-
-              const ax = ox0 + nx * w0;
-              const ay = oy0 + ny * w0;
-              const bx = ox0 - nx * w0;
-              const by = oy0 - ny * w0;
-              const cx = ox1 + nx * w1;
-              const cy = oy1 + ny * w1;
-              const dx2 = ox1 - nx * w1;
-              const dy2 = oy1 - ny * w1;
-
-              posAttr.setXYZ(vIdx, ax, ay, 1.4);
-              colAttr.setXYZ(vIdx, r0, g0, b0);
-              vIdx++;
-              posAttr.setXYZ(vIdx, bx, by, 1.4);
-              colAttr.setXYZ(vIdx, r0, g0, b0);
-              vIdx++;
-              posAttr.setXYZ(vIdx, cx, cy, 1.4);
-              colAttr.setXYZ(vIdx, r1, g1, b1);
-              vIdx++;
-
-              posAttr.setXYZ(vIdx, bx, by, 1.4);
-              colAttr.setXYZ(vIdx, r0, g0, b0);
-              vIdx++;
-              posAttr.setXYZ(vIdx, dx2, dy2, 1.4);
-              colAttr.setXYZ(vIdx, r1, g1, b1);
-              vIdx++;
-              posAttr.setXYZ(vIdx, cx, cy, 1.4);
-              colAttr.setXYZ(vIdx, r1, g1, b1);
-              vIdx++;
+          // 1-pass Chaikin corner-cutting smooth curve capped cleanly at 52 points
+          this.trailSmoothX[sampleCount] = this.trailRawX[0];
+          this.trailSmoothY[sampleCount] = this.trailRawY[0];
+          sampleCount++;
+          for (let i = 0; i < rawCount - 1 && sampleCount < 50; i++) {
+            const x0 = this.trailRawX[i];
+            const y0 = this.trailRawY[i];
+            const x1 = this.trailRawX[i + 1];
+            const y1 = this.trailRawY[i + 1];
+            this.trailSmoothX[sampleCount] = x0 * 0.75 + x1 * 0.25;
+            this.trailSmoothY[sampleCount] = y0 * 0.75 + y1 * 0.25;
+            sampleCount++;
+            if (sampleCount < 51) {
+              this.trailSmoothX[sampleCount] = x0 * 0.25 + x1 * 0.75;
+              this.trailSmoothY[sampleCount] = y0 * 0.25 + y1 * 0.75;
+              sampleCount++;
             }
-          };
-
-          if (trailStyle === "prism_wake") {
-            pushRibbon(3.6, 0.34, [0.52, 0.82, 1.0], [0.82, 0.96, 1.0]);
-            pushRibbon(-3.6, 0.34, [0.82, 0.64, 1.0], [0.96, 0.86, 1.0]);
-          } else if (trailStyle === "gold_calligraphy") {
-            pushRibbon(0, 1.05, [0.82, 0.62, 0.28], [1.0, 0.92, 0.72]);
-          } else if (trailStyle === "minimal_pure") {
-            pushRibbon(0, 0.36, [0.76, 0.82, 0.92], [0.95, 0.97, 1.0]);
-          } else {
-            // silk_ribbon
-            pushRibbon(0, 1.0, [0.68, 0.74, 1.0], [0.84, 0.88, 1.0]);
           }
+          this.trailSmoothX[sampleCount] = this.trailRawX[rawCount - 1];
+          this.trailSmoothY[sampleCount] = this.trailRawY[rawCount - 1];
+          sampleCount++;
+        }
 
+        const segCount = sampleCount - 1;
+        const speedNorm = Math.min(1.35, Math.max(0.65, Math.hypot(m.vx, m.vy) / 520));
+        const tMat = entry.trailMesh.material as THREE.MeshBasicMaterial;
+        const dMat = entry.trailDots.material as THREE.PointsMaterial;
+        const targetBlend = this.isBrightWorld ? THREE.NormalBlending : THREE.AdditiveBlending;
+        if (tMat.blending !== targetBlend) {
+          tMat.blending = targetBlend;
+          tMat.needsUpdate = true;
+        }
+        if (dMat.blending !== targetBlend) {
+          dMat.blending = targetBlend;
+          dMat.needsUpdate = true;
+        }
+
+        const posAttr = entry.trailMesh.geometry.getAttribute("position") as THREE.BufferAttribute;
+        const colAttr = entry.trailMesh.geometry.getAttribute("color") as THREE.BufferAttribute;
+        const dPos = entry.trailDots.geometry.getAttribute("position") as THREE.BufferAttribute;
+        const dCol = entry.trailDots.geometry.getAttribute("color") as THREE.BufferAttribute;
+
+        let vIdx = 0;
+        let dotCount = 0;
+        const clk = this.clock;
+        const brightBoost = this.isBrightWorld ? 0.92 : 1.0;
+
+        // Smooth HSV-like rainbow helper (pure vivid spectral colors, zero allocations)
+        const evalAuroraRgb = (tHue: number, out: [number, number, number]): void => {
+          const h = (((tHue % 1) + 1) % 1) * 6;
+          const x = 1 - Math.abs((h % 2) - 1);
+          let r = 0, g = 0, b = 0;
+          if (h < 1) { r = 1; g = x; b = 0.08; }
+          else if (h < 2) { r = x; g = 1; b = 0.24; }
+          else if (h < 3) { r = 0.06; g = 0.94; b = 0.55 + x * 0.45; }
+          else if (h < 4) { r = 0.14; g = x * 0.92; b = 1; }
+          else if (h < 5) { r = 0.52 + x * 0.48; g = 0.18; b = 1; }
+          else { r = 1; g = 0.18; b = 0.45 + x * 0.55; }
+          out[0] = r;
+          out[1] = g;
+          out[2] = b;
+        };
+        const tmpRgb0: [number, number, number] = [1, 1, 1];
+        const tmpRgb1: [number, number, number] = [1, 1, 1];
+
+        const pushCustomRibbon = (
+          widthFn: (f: number) => number,
+          offsetFn: (f: number) => number,
+          zFn: (f: number) => number,
+          colorFn: (f: number, out: [number, number, number]) => void,
+          alphaFn: (f: number) => number
+        ) => {
+          let prevNx = 0;
+          let prevNy = 1;
+          for (let i = 0; i < segCount; i++) {
+            const x0 = this.trailSmoothX[i];
+            const y0 = this.trailSmoothY[i];
+            const x1 = this.trailSmoothX[i + 1];
+            const y1 = this.trailSmoothY[i + 1];
+            const ddx = x1 - x0;
+            const ddy = y1 - y0;
+            const dlen = Math.hypot(ddx, ddy);
+            const nx = dlen > 0.01 ? -ddy / dlen : prevNx;
+            const ny = dlen > 0.01 ? ddx / dlen : prevNy;
+            prevNx = nx;
+            prevNy = ny;
+
+            const f0 = i / segCount;
+            const f1 = (i + 1) / segCount;
+            const w0 = widthFn(f0);
+            const w1 = widthFn(f1);
+            const off0 = offsetFn(f0);
+            const off1 = offsetFn(f1);
+            const z0 = zFn(f0);
+            const z1 = zFn(f1);
+            const a0 = Math.max(0, Math.min(1, alphaFn(f0)));
+            const a1 = Math.max(0, Math.min(1, alphaFn(f1)));
+
+            colorFn(f0, tmpRgb0);
+            colorFn(f1, tmpRgb1);
+
+            const ox0 = x0 + nx * off0;
+            const oy0 = y0 + ny * off0;
+            const ox1 = x1 + nx * off1;
+            const oy1 = y1 + ny * off1;
+
+            const ax = ox0 + nx * w0;
+            const ay = oy0 + ny * w0;
+            const bx = ox0 - nx * w0;
+            const by = oy0 - ny * w0;
+            const cx = ox1 + nx * w1;
+            const cy = oy1 + ny * w1;
+            const dx2 = ox1 - nx * w1;
+            const dy2 = oy1 - ny * w1;
+
+            posAttr.setXYZ(vIdx, ax, ay, z0);
+            colAttr.setXYZW(vIdx, tmpRgb0[0], tmpRgb0[1], tmpRgb0[2], a0);
+            vIdx++;
+            posAttr.setXYZ(vIdx, bx, by, z0);
+            colAttr.setXYZW(vIdx, tmpRgb0[0], tmpRgb0[1], tmpRgb0[2], a0);
+            vIdx++;
+            posAttr.setXYZ(vIdx, cx, cy, z1);
+            colAttr.setXYZW(vIdx, tmpRgb1[0], tmpRgb1[1], tmpRgb1[2], a1);
+            vIdx++;
+
+            posAttr.setXYZ(vIdx, bx, by, z0);
+            colAttr.setXYZW(vIdx, tmpRgb0[0], tmpRgb0[1], tmpRgb0[2], a0);
+            vIdx++;
+            posAttr.setXYZ(vIdx, dx2, dy2, z1);
+            colAttr.setXYZW(vIdx, tmpRgb1[0], tmpRgb1[1], tmpRgb1[2], a1);
+            vIdx++;
+            posAttr.setXYZ(vIdx, cx, cy, z1);
+            colAttr.setXYZW(vIdx, tmpRgb1[0], tmpRgb1[1], tmpRgb1[2], a1);
+            vIdx++;
+          }
+        };
+
+        const addTrailSparkles = (
+          count: number,
+          spread: number,
+          colorPicker: (f: number, idx: number, out: [number, number, number]) => void,
+          alphaGain: number
+        ) => {
+          const usable = Math.min(48 - dotCount, count);
+          for (let k = 0; k < usable; k++) {
+            const frac = (k + 0.5) / Math.max(1, usable);
+            const f = 0.08 + frac * 0.88;
+            const idxF = f * (sampleCount - 1);
+            const i0 = Math.min(sampleCount - 2, Math.floor(idxF));
+            const t = idxF - i0;
+            const px = this.trailSmoothX[i0] + (this.trailSmoothX[i0 + 1] - this.trailSmoothX[i0]) * t;
+            const py = this.trailSmoothY[i0] + (this.trailSmoothY[i0 + 1] - this.trailSmoothY[i0]) * t;
+            const dx = this.trailSmoothX[i0 + 1] - this.trailSmoothX[i0];
+            const dy = this.trailSmoothY[i0 + 1] - this.trailSmoothY[i0];
+            const dl = Math.max(0.01, Math.hypot(dx, dy));
+            const nx = -dy / dl;
+            const ny = dx / dl;
+
+            const drift = Math.sin(k * 3.17 + m.id * 2.3 + clk * 2.6) * spread * (1.12 - f * 0.65);
+            const twinkle = 0.42 + 0.58 * Math.pow(0.5 + 0.5 * Math.sin(clk * 7.8 + k * 2.41 + m.id), 2.0);
+            colorPicker(f, k, tmpRgb0);
+            const a = Math.min(1, Math.pow(f, 0.95) * twinkle * alphaGain);
+            dPos.setXYZ(dotCount, px + nx * drift, py + ny * drift, 1.85);
+            dCol.setXYZW(dotCount, tmpRgb0[0], tmpRgb0[1], tmpRgb0[2], a);
+            dotCount++;
+          }
+        };
+
+        if (trailStyle === "aurora_comet") {
+          // 1. Wide flowing rainbow aurora veil
+          pushCustomRibbon(
+            (f) => (0.35 + Math.pow(f, 1.3) * 7.2) * sScale,
+            (f) => Math.sin(f * 10.5 - clk * 6.2 + m.id) * 2.2 * (1.0 - f * 0.72),
+            () => 1.25,
+            (f, out) => evalAuroraRgb(0.54 + f * 0.52 - clk * 0.28 + m.id * 0.13, out),
+            (f) => Math.pow(f, 1.45) * 0.76 * brightBoost
+          );
+          // 2. Crisp luminous inner prism ribbon
+          pushCustomRibbon(
+            (f) => (0.15 + Math.pow(f, 1.55) * 2.65) * sScale,
+            (f) => Math.sin(f * 10.5 - clk * 6.2 + m.id) * 0.7 * (1.0 - f * 0.72),
+            () => 1.5,
+            (f, out) => {
+              evalAuroraRgb(0.54 + f * 0.52 - clk * 0.28 + m.id * 0.13, out);
+              out[0] = out[0] * 0.42 + 0.58;
+              out[1] = out[1] * 0.42 + 0.58;
+              out[2] = out[2] * 0.42 + 0.58;
+            },
+            (f) => Math.pow(f, 1.75) * 0.92
+          );
+          // 3. Prismatic star flecks
+          addTrailSparkles(
+            24,
+            9.5 * sScale,
+            (f, _k, out) => {
+              evalAuroraRgb(0.54 + f * 0.52 - clk * 0.28 + m.id * 0.13, out);
+              out[0] = Math.min(1, out[0] * 0.75 + 0.25);
+              out[1] = Math.min(1, out[1] * 0.75 + 0.25);
+              out[2] = Math.min(1, out[2] * 0.75 + 0.25);
+            },
+            0.96
+          );
+          tMat.opacity = this.isBrightWorld ? 0.84 : 0.92;
+          dMat.size = 13.5 * sScale;
+          dMat.opacity = 0.92;
+        } else if (trailStyle === "helix_ribbon") {
+          // Twin intertwining 3D DNA light ribbons + crisp crystal spine
+          pushCustomRibbon(
+            (f) => (0.35 + Math.pow(f, 1.15) * 2.5) * sScale,
+            (f) => Math.sin(f * 15.5 - clk * 9.0 + m.id) * (3.2 + (1 - f) * 4.4) * sScale,
+            (f) => 1.45 + Math.cos(f * 15.5 - clk * 9.0 + m.id) * 1.1,
+            (f, out) => {
+              out[0] = 0.06 + f * 0.24;
+              out[1] = 0.84 + f * 0.16;
+              out[2] = 0.72 + f * 0.24;
+            },
+            (f) => Math.pow(f, 1.25) * 0.88 * brightBoost
+          );
+          pushCustomRibbon(
+            (f) => (0.35 + Math.pow(f, 1.15) * 2.5) * sScale,
+            (f) => -Math.sin(f * 15.5 - clk * 9.0 + m.id) * (3.2 + (1 - f) * 4.4) * sScale,
+            (f) => 1.45 - Math.cos(f * 15.5 - clk * 9.0 + m.id) * 1.1,
+            (f, out) => {
+              out[0] = 0.96;
+              out[1] = 0.26 + f * 0.42;
+              out[2] = 0.68 + f * 0.24;
+            },
+            (f) => Math.pow(f, 1.25) * 0.88 * brightBoost
+          );
+          pushCustomRibbon(
+            (f) => (0.14 + Math.pow(f, 1.4) * 1.85) * sScale,
+            () => 0,
+            () => 1.45,
+            (_f, out) => {
+              out[0] = 1.0;
+              out[1] = 0.95;
+              out[2] = 0.78;
+            },
+            (f) => Math.pow(f, 1.55) * 0.78
+          );
+          addTrailSparkles(
+            16,
+            6.5 * sScale,
+            (_f, k, out) => {
+              if (k % 2 === 0) {
+                out[0] = 0.35; out[1] = 1.0; out[2] = 0.88;
+              } else {
+                out[0] = 1.0; out[1] = 0.56; out[2] = 0.86;
+              }
+            },
+            0.88
+          );
+          tMat.opacity = this.isBrightWorld ? 0.86 : 0.94;
+          dMat.size = 12.0 * sScale;
+          dMat.opacity = 0.9;
+        } else if (trailStyle === "stardust_mist") {
+          // Subtle luminous gossamer thread + dense 44-star constellation wake
+          pushCustomRibbon(
+            (f) => (0.2 + Math.pow(f, 1.4) * 3.1) * sScale,
+            () => 0,
+            () => 1.2,
+            (f, out) => {
+              out[0] = silkTail[0] + (silkHead[0] - silkTail[0]) * f;
+              out[1] = silkTail[1] + (silkHead[1] - silkTail[1]) * f;
+              out[2] = silkTail[2] + (silkHead[2] - silkTail[2]) * f;
+            },
+            (f) => Math.pow(f, 1.8) * 0.34
+          );
+          addTrailSparkles(
+            44,
+            12.0 * sScale,
+            (_f, k, out) => {
+              const band = k % 3;
+              if (band === 0) {
+                out[0] = 1.0; out[1] = 0.86; out[2] = 0.38;
+              } else if (band === 1) {
+                out[0] = 0.36; out[1] = 0.88; out[2] = 1.0;
+              } else {
+                out[0] = 0.86; out[1] = 0.54; out[2] = 1.0;
+              }
+            },
+            1.0
+          );
+          tMat.opacity = 0.6;
+          dMat.size = 15.5 * sScale;
+          dMat.opacity = 0.96;
+        } else if (trailStyle === "gold_calligraphy") {
+          // Expressive speed-reactive molten-gold ink stroke + glowing core + ember flecks
+          pushCustomRibbon(
+            (f) => (0.4 + Math.sin(f * Math.PI * 0.92) * 6.8 * speedNorm) * sScale,
+            () => 0,
+            () => 1.25,
+            (f, out) => {
+              out[0] = 0.84 + f * 0.16;
+              out[1] = 0.44 + f * 0.38;
+              out[2] = 0.06 + f * 0.2;
+            },
+            (f) => Math.pow(f, 1.3) * 0.84 * brightBoost
+          );
+          pushCustomRibbon(
+            (f) => (0.15 + Math.sin(f * Math.PI * 0.9) * 2.5 * speedNorm) * sScale,
+            () => 0,
+            () => 1.5,
+            (f, out) => {
+              out[0] = 1.0;
+              out[1] = 0.86 + f * 0.12;
+              out[2] = 0.42 + f * 0.44;
+            },
+            (f) => Math.pow(f, 1.6) * 0.92
+          );
+          addTrailSparkles(
+            18,
+            8.2 * sScale,
+            (_f, _k, out) => {
+              out[0] = 1.0; out[1] = 0.82; out[2] = 0.32;
+            },
+            0.9
+          );
+          tMat.opacity = this.isBrightWorld ? 0.86 : 0.92;
+          dMat.size = 11.8 * sScale;
+          dMat.opacity = 0.88;
+        } else if (trailStyle === "prism_wake") {
+          // Three vibrating parallel chromatic acoustic filaments
+          pushCustomRibbon(
+            (f) => (0.25 + Math.pow(f, 1.2) * 1.95) * sScale,
+            (f) => (4.2 + Math.sin(f * 18.0 - clk * 11.0 + m.id) * 1.35) * f * sScale,
+            () => 1.35,
+            (f, out) => {
+              out[0] = 0.1 + f * 0.35;
+              out[1] = 0.78 + f * 0.2;
+              out[2] = 1.0;
+            },
+            (f) => Math.pow(f, 1.35) * 0.82 * brightBoost
+          );
+          pushCustomRibbon(
+            (f) => (0.2 + Math.pow(f, 1.35) * 2.15) * sScale,
+            (f) => Math.sin(f * 14.0 - clk * 9.5 + m.id) * 0.65 * sScale,
+            () => 1.5,
+            (_f, out) => {
+              out[0] = 1.0;
+              out[1] = 0.92;
+              out[2] = 0.68;
+            },
+            (f) => Math.pow(f, 1.45) * 0.86
+          );
+          pushCustomRibbon(
+            (f) => (0.25 + Math.pow(f, 1.2) * 1.95) * sScale,
+            (f) => (-4.2 - Math.sin(f * 18.0 - clk * 11.0 + m.id) * 1.35) * f * sScale,
+            () => 1.35,
+            (f, out) => {
+              out[0] = 0.68 + f * 0.28;
+              out[1] = 0.28 + f * 0.38;
+              out[2] = 1.0;
+            },
+            (f) => Math.pow(f, 1.35) * 0.82 * brightBoost
+          );
+          tMat.opacity = this.isBrightWorld ? 0.84 : 0.9;
+        } else if (trailStyle === "minimal_pure") {
+          // Ultra-sleek translucent crystalline glass filament
+          pushCustomRibbon(
+            (f) => (0.14 + Math.pow(f, 1.45) * 2.1) * sScale,
+            () => 0,
+            () => 1.4,
+            (f, out) => {
+              out[0] = this.isBrightWorld ? 0.34 + f * 0.28 : 0.78 + f * 0.2;
+              out[1] = this.isBrightWorld ? 0.42 + f * 0.28 : 0.84 + f * 0.14;
+              out[2] = this.isBrightWorld ? 0.6 + f * 0.24 : 0.96;
+            },
+            (f) => Math.pow(f, 1.65) * (this.isBrightWorld ? 0.56 : 0.52)
+          );
+          tMat.opacity = 0.72;
+        } else {
+          // Default: silk_ribbon — Dual-layer Luminous Comet Silk matched to the active orb + micro-sparkles
+          pushCustomRibbon(
+            (f) => (0.35 + Math.pow(f, 1.28) * 6.8 * (0.88 + speedNorm * 0.16)) * sScale,
+            () => 0,
+            () => 1.25,
+            (f, out) => {
+              out[0] = silkTail[0] + (silkHead[0] - silkTail[0]) * f;
+              out[1] = silkTail[1] + (silkHead[1] - silkTail[1]) * f;
+              out[2] = silkTail[2] + (silkHead[2] - silkTail[2]) * f;
+            },
+            (f) => Math.pow(f, 1.48) * 0.78 * brightBoost
+          );
+          pushCustomRibbon(
+            (f) => (0.16 + Math.pow(f, 1.55) * 2.75) * sScale,
+            () => 0,
+            () => 1.52,
+            (f, out) => {
+              out[0] = silkHead[0] + (silkCore[0] - silkHead[0]) * f;
+              out[1] = silkHead[1] + (silkCore[1] - silkHead[1]) * f;
+              out[2] = silkHead[2] + (silkCore[2] - silkHead[2]) * f;
+            },
+            (f) => Math.pow(f, 1.72) * 0.92
+          );
+          addTrailSparkles(
+            20,
+            8.0 * sScale,
+            (f, _k, out) => {
+              out[0] = silkHead[0] * (1 - f * 0.35) + silkCore[0] * (f * 0.35);
+              out[1] = silkHead[1] * (1 - f * 0.35) + silkCore[1] * (f * 0.35);
+              out[2] = silkHead[2] * (1 - f * 0.35) + silkCore[2] * (f * 0.35);
+            },
+            0.9
+          );
+          tMat.opacity = this.isBrightWorld ? 0.84 : 0.92;
+          dMat.size = 12.2 * sScale;
+          dMat.opacity = 0.9;
+        }
+
+        entry.trailMesh.visible = vIdx > 0;
+        if (vIdx > 0) {
           entry.trailMesh.geometry.setDrawRange(0, vIdx);
           posAttr.needsUpdate = true;
           colAttr.needsUpdate = true;
+        }
+
+        entry.trailDots.visible = dotCount > 0;
+        if (dotCount > 0) {
+          entry.trailDots.geometry.setDrawRange(0, dotCount);
+          dPos.needsUpdate = true;
+          dCol.needsUpdate = true;
         }
       } else {
         entry.trailMesh.visible = false;
         entry.trailDots.visible = false;
       }
     }
+
+    this.marbleReflectUniforms.uMarbleCount.value = reflCount;
 
     for (const [id, entry] of this.marbleMeshes.entries()) {
       if (!alive.has(id)) {
@@ -3117,6 +3715,7 @@ export class OrbitalRenderer3D {
         this.scene.remove(entry.trailDots);
         (entry.coreMedallion.material as THREE.Material).dispose();
         (entry.innerPearl.material as THREE.Material).dispose();
+        (entry.innerGlowSprite.material as THREE.Material).dispose();
         (entry.rimSprite.material as THREE.Material).dispose();
         entry.trailMesh.geometry.dispose();
         (entry.trailMesh.material as THREE.Material).dispose();
@@ -3428,13 +4027,6 @@ export class OrbitalRenderer3D {
 
     const agxScale = lerpNum(fromAtmo.agxExposureScale, toAtmo.agxExposureScale);
     this.renderer.toneMappingExposure = lerpNum(fl.exposure, tl.exposure) * agxScale;
-
-    // Preserve subtle brightness adaptation ONLY for default Obsidian Chrome ball style
-    if (this.activeStyle.ballStyle === "obsidian_chrome") {
-      const isBright = toTheme.readability.luminance === "bright";
-      this.tmpColorA.setHex(isBright ? 0x626b7e : 0xcad2df);
-      this.marbleMat.color.lerp(this.tmpColorA, 0.25);
-    }
   }
 
   private updateDiorama(
@@ -3538,9 +4130,10 @@ export class OrbitalRenderer3D {
         const caps: THREE.Mesh[] = [];
         for (const zOff of [halfS, -halfS]) {
           for (const pt of capPoints) {
+            // Turned brass end-cap finial + stepped collar sleeve on each rail tip
             const cap = new THREE.Mesh(this.sharedRailCapGeo, this.railChampagneMat);
             cap.position.set(pt.x, -pt.y, zOff);
-            cap.scale.setScalar(rodR * 0.99);
+            cap.scale.setScalar(rodR * 1.12);
             cap.castShadow = true;
             cap.receiveShadow = true;
             caps.push(cap);
@@ -3549,17 +4142,25 @@ export class OrbitalRenderer3D {
 
         const bridges: THREE.Mesh[] = [];
         for (const br of localGeom.bridges) {
+          const bx = br.point.x - br.upNormal.x * 1.65;
+          const by = -(br.point.y - br.upNormal.y * 1.65);
           const bridge = new THREE.Mesh(this.sharedBridgeGeo, this.railChampagneMat);
           bridge.rotation.x = Math.PI * 0.5;
-          bridge.scale.set(1.65, localGeom.railSpacing + rodR * 1.2, 1.65);
-          bridge.position.set(
-            br.point.x - br.upNormal.x * 1.65,
-            -(br.point.y - br.upNormal.y * 1.65),
-            0
-          );
+          bridge.scale.set(1.68, localGeom.railSpacing + rodR * 1.5, 1.68);
+          bridge.position.set(bx, by, 0);
           bridge.castShadow = true;
           bridge.receiveShadow = true;
           bridges.push(bridge);
+
+          // Machined brass clamping collars seated cleanly where each cross-tie grips front & back rails
+          for (const zClamp of [halfS, -halfS]) {
+            const clamp = new THREE.Mesh(this.sharedCollarGeo, this.railChampagneMat);
+            clamp.rotation.x = Math.PI * 0.5;
+            clamp.scale.set(rodR * 1.24, 2.2, rodR * 1.24);
+            clamp.position.set(br.point.x, -br.point.y, zClamp);
+            clamp.castShadow = true;
+            bridges.push(clamp);
+          }
         }
 
         const standoffs: THREE.Mesh[] = [];
@@ -3570,24 +4171,30 @@ export class OrbitalRenderer3D {
           const sy = -(st.point.y - st.upNormal.y * 1.0);
           const post = new THREE.Mesh(this.sharedBridgeGeo, this.boomDarkMat);
           post.rotation.x = Math.PI * 0.5;
-          post.scale.set(1.75, postLen, 1.75);
+          post.scale.set(1.95, postLen, 1.95);
           post.position.set(sx, sy, zWallLocal + postLen * 0.5);
           post.castShadow = true;
           post.receiveShadow = true;
           standoffs.push(post);
 
+          const collar = new THREE.Mesh(this.sharedCollarGeo, this.railChampagneMat);
+          collar.rotation.x = Math.PI * 0.5;
+          collar.scale.set(2.55, 2.6, 2.55);
+          collar.position.set(sx, sy, zWallLocal + 2.8);
+          standoffs.push(collar);
+
           const flange = new THREE.Mesh(this.sharedWallFlangeGeo, this.boomDarkMat);
           flange.rotation.x = Math.PI * 0.5;
-          flange.scale.set(4.4, 1.8, 4.4);
-          flange.position.set(sx, sy, zWallLocal + 0.9);
+          flange.scale.set(4.8, 3.0, 4.8);
+          flange.position.set(sx, sy, zWallLocal + 0.1);
           flange.castShadow = true;
           standoffs.push(flange);
         }
 
         const stripMatFront = new THREE.MeshBasicMaterial({
-          color: 0xd9be94,
+          color: 0xe6d2b0,
           transparent: true,
-          opacity: 0.28,
+          opacity: 0.18,
           fog: false,
         });
         const stripMatBack = stripMatFront.clone();
@@ -3623,7 +4230,7 @@ export class OrbitalRenderer3D {
               fog: false,
             })
           );
-          sp.scale.set(12, 12, 1);
+          sp.scale.set(10, 10, 1);
           return sp;
         };
         const frontContactSprite = makeContactSprite();
@@ -3670,11 +4277,11 @@ export class OrbitalRenderer3D {
       const wallMat = entry.frontMesh.material as THREE.MeshPhysicalMaterial;
       this.tmpColorA.setHex(hw.railPrimaryHex);
       this.tmpColorB.setHex(hw.railTrimHex);
-      wallMat.color.copy(this.tmpColorA).lerp(this.tmpColorB, bulb * 0.55);
+      wallMat.color.copy(this.tmpColorA).lerp(this.tmpColorB, bulb * 0.42);
       wallMat.emissive.setHex(isSel ? hw.collarHex : hw.railTrimHex);
-      wallMat.emissiveIntensity = isSel ? Math.max(0.28, bulb * 0.55) : 0.02 + bulb * 0.55;
+      wallMat.emissiveIntensity = isSel ? Math.max(0.24, bulb * 0.4) : 0.01 + bulb * 0.35;
 
-      const stripOp = 0.24 + bulb * 0.44;
+      const stripOp = 0.14 + bulb * 0.28;
       (entry.frontStrip.material as THREE.MeshBasicMaterial).opacity = stripOp;
       (entry.backStrip.material as THREE.MeshBasicMaterial).opacity = stripOp;
 
@@ -3894,20 +4501,11 @@ export class OrbitalRenderer3D {
           ctx.fillText(text, labelPos.x, labelPos.y);
         }
       } else if (bar.noteLabel && labelPos.visible) {
-        const bulb = Math.max(bar.glow ?? 0, Math.min(1, Math.abs(bar.flexOffset ?? 0) * 0.14));
-        const variantCss = getStyledBarTone(
-          bar.id,
-          bar.material,
-          this.activeStyle.barStyle
-        ).css;
         ctx.font = `600 10px ${FONTS.mono}`;
-        ctx.fillStyle =
-          bulb > 0.06
-            ? activeReadability.labelLitOverrideCss ?? variantCss
-            : activeReadability.labelRestCss;
+        ctx.fillStyle = activeReadability.labelRestCss;
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText(bar.noteLabel, labelPos.x, labelPos.y - bulb * 3);
+        ctx.fillText(bar.noteLabel, labelPos.x, labelPos.y);
       }
     }
 
@@ -3967,21 +4565,7 @@ export class OrbitalRenderer3D {
       ctx.restore();
     }
 
-    // 5. Note popups
-    for (const pop of world.popups) {
-      const p = this.projectToScreen(pop.x, pop.y, 14, viewW, viewH);
-      if (!p.visible) continue;
-      const t = Math.min(1, pop.age / pop.duration);
-      const pop01 = t < 0.18 ? 0.85 + (t / 0.18) * 0.25 : 1.1 - Math.min(0.1, (t - 0.18) * 0.3);
-      ctx.save();
-      ctx.globalAlpha = Math.max(0, 1 - t);
-      ctx.font = `700 ${Math.round(13 * pop01)}px ${FONTS.mono}`;
-      ctx.fillStyle = pop.color;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(pop.text, p.x, p.y - t * 22);
-      ctx.restore();
-    }
+    // Note popups intentionally omitted for a clean physical instrument view
 
     // Layer 5: Gentle soft vignette matching current theme palette
     const ts = this.currentThemeState;
@@ -4053,17 +4637,22 @@ export class OrbitalRenderer3D {
     this.sharedWallFlangeGeo.dispose();
     this.sharedWallTrimGeo.dispose();
     this.sharedPinCapGeo.dispose();
+    this.sharedGrommetGeo.dispose();
+    this.sharedRivetGeo.dispose();
     this.marbleMat.dispose();
     this.marbleSeamMat.dispose();
     this.marbleCoreMat.dispose();
     this.marbleInlayMat.dispose();
     this.marbleHaloMat.dispose();
+    this.barContrastRimMat.dispose();
+    this.marbleContrastRimMat.dispose();
     this.brassMat.dispose();
     this.collarBrassMat.dispose();
     this.collarRoseMat.dispose();
     this.collarSilverMat.dispose();
     this.silentMaterial.dispose();
     this.boomDarkMat.dispose();
+    this.rubberGrommetMat.dispose();
     this.railGraphiteMat.dispose();
     this.railChampagneMat.dispose();
     for (const entry of this.barMeshes.values()) {
@@ -4071,36 +4660,21 @@ export class OrbitalRenderer3D {
     }
     this.barMeshes.clear();
     for (const entry of this.bumperMeshes.values()) {
-      entry.collar.geometry.dispose();
-      (entry.collar.material as THREE.Material).dispose();
-      entry.dome.geometry.dispose();
-      (entry.dome.material as THREE.Material).dispose();
-      entry.ringTube.geometry.dispose();
-      (entry.ringTube.material as THREE.Material).dispose();
+      this.disposeGroupSafely(entry.group);
       (entry.wallWash.material as THREE.Material).dispose();
     }
     this.bumperMeshes.clear();
     for (const entry of this.splitterMeshes.values()) {
-      entry.crystal.geometry.dispose();
-      (entry.crystal.material as THREE.Material).dispose();
+      this.disposeGroupSafely(entry.group);
       (entry.wallWash.material as THREE.Material).dispose();
     }
     this.splitterMeshes.clear();
     for (const entry of this.emitterMeshes.values()) {
-      entry.bezel.geometry.dispose();
-      entry.face.geometry.dispose();
-      (entry.face.material as THREE.Material).dispose();
-      entry.spinRing.geometry.dispose();
-      (entry.spinRing.material as THREE.Material).dispose();
-      entry.core.geometry.dispose();
-      (entry.core.material as THREE.Material).dispose();
+      this.disposeGroupSafely(entry.group);
     }
     this.emitterMeshes.clear();
     for (const entry of this.ringMeshes.values()) {
-      entry.torus.geometry.dispose();
-      (entry.torus.material as THREE.Material).dispose();
-      entry.core.geometry.dispose();
-      (entry.core.material as THREE.Material).dispose();
+      this.disposeGroupSafely(entry.group);
       (entry.wallWash.material as THREE.Material).dispose();
     }
     this.ringMeshes.clear();
@@ -4120,6 +4694,7 @@ export class OrbitalRenderer3D {
     for (const entry of this.marbleMeshes.values()) {
       (entry.coreMedallion.material as THREE.Material).dispose();
       (entry.innerPearl.material as THREE.Material).dispose();
+      (entry.innerGlowSprite.material as THREE.Material).dispose();
       (entry.rimSprite.material as THREE.Material).dispose();
       entry.trailMesh.geometry.dispose();
       (entry.trailMesh.material as THREE.Material).dispose();

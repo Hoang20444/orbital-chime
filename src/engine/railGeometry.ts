@@ -176,6 +176,71 @@ export function buildRailGeometry(rail: TransferRailPiece): RailGeometry {
       }
       break;
     }
+    case "chute": {
+      // Long gentle decelerating Glide Chute (Máng lướt êm):
+      // rounded tangential catch lip -> extended low-slope horizontal glide run -> soft downward exit lip
+      const steps = 64;
+      const halfSpan = armLen * 1.18;
+      const dropSpan = armLen * (0.44 + curv * 0.22);
+      const troughAmp = armLen * (0.24 + curv * 0.22);
+      for (let i = 0; i <= steps; i++) {
+        const u = i / steps;
+        const x = -halfSpan + 2 * halfSpan * u;
+        // Ease-out drop concentrates descent near the entry catch, flattening into a calm mid-run glide
+        const easedDrop = (1 - Math.pow(1 - u, 1.55) - 0.5) * dropSpan * (1 + bias * 0.45);
+        const cradleBelly = Math.sin(Math.PI * Math.pow(u, 0.72)) * troughAmp;
+        const exitLip = Math.pow(Math.max(0, u - 0.72) / 0.28, 2) * armLen * 0.10;
+        localPts.push({
+          x,
+          y: easedDrop + cradleBelly + exitLip - troughAmp * 0.36,
+        });
+      }
+      break;
+    }
+    case "double_s": {
+      // Extended Twin-Wave Serpentine Ribbon (Sóng đôi):
+      // two smooth harmonic wave valleys cascading gently across wide musical rests
+      const steps = 72;
+      const halfSpan = armLen * 1.14;
+      const dropSpan = armLen * (0.62 + curv * 0.24);
+      const bellyAmp = armLen * (0.20 + curv * 0.18);
+      const twinWaveAmp = armLen * (0.14 + curv * 0.14);
+      for (let i = 0; i <= steps; i++) {
+        const u = i / steps;
+        const x = -halfSpan + 2 * halfSpan * u;
+        const drop = (u - 0.5) * dropSpan * (1 + bias * 0.42);
+        const belly = Math.sin(Math.PI * u) * bellyAmp;
+        // Two smooth downhill ripples (first trough near u=0.22, second trough near u=0.72)
+        const twinWave = Math.sin(4 * Math.PI * u) * twinWaveAmp * (0.55 + 0.45 * Math.sin(Math.PI * u));
+        localPts.push({
+          x,
+          y: drop + belly + twinWave - bellyAmp * 0.30,
+        });
+      }
+      break;
+    }
+    case "cradle": {
+      // Deep Wrap-Around Decelerating Scoop (Vòng ôm giảm tốc):
+      // steep tangential catch -> deep wide energy-absorbing basin -> long gentle decelerating rise -> calm release lip
+      const steps = 68;
+      const halfSpan = armLen * 0.88;
+      const depth = armLen * (0.56 + curv * 0.44);
+      for (let i = 0; i <= steps; i++) {
+        const u = i / steps;
+        // Subtle inward curl near entry and graceful horizontal sweep toward exit
+        const xBase = -halfSpan + 2 * halfSpan * u;
+        const xCurl = -Math.sin(Math.PI * u) * armLen * 0.10 * curv;
+        const drop = (u - 0.5) * depth * (0.52 + bias * 0.45);
+        // Asymmetric deep basin biased toward first half so marble climbs gently in second half to bleed speed
+        const deepBasin = Math.sin(Math.PI * Math.pow(u, 0.66)) * depth * (0.72 + curv * 0.24);
+        const releaseCurl = Math.pow(Math.max(0, u - 0.76) / 0.24, 2) * depth * 0.14;
+        localPts.push({
+          x: xBase + xCurl,
+          y: drop + deepBasin + releaseCurl - depth * 0.30,
+        });
+      }
+      break;
+    }
     case "v":
     default: {
       // Deep swooping parabolic valley: incoming plunge -> generous G1 curved trough -> redirecting exit ramp

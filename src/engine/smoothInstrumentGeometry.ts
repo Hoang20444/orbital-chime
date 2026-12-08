@@ -286,3 +286,109 @@ export function buildSmoothPrismLensGeometry(radius: number): THREE.LatheGeometr
   geo.computeVertexNormals();
   return geo;
 }
+
+/**
+ * Stepped CNC-turned wall escutcheon rosette (unit radius, oriented along Y;
+ * rotateX(PI/2) to mount flush on BACKWALL_Z). Replaces plain flat wall dots
+ * with a realistic beveled instrument mounting plate + collar boss.
+ */
+export function buildMachinedWallEscutcheonGeometry(): THREE.LatheGeometry {
+  const pts: THREE.Vector2[] = [
+    new THREE.Vector2(0.02, 0.0),
+    new THREE.Vector2(1.18, 0.0),
+    new THREE.Vector2(1.18, 0.24),
+    new THREE.Vector2(1.04, 0.44),
+    new THREE.Vector2(0.84, 0.48),
+    new THREE.Vector2(0.76, 0.78),
+    new THREE.Vector2(0.62, 0.96),
+    new THREE.Vector2(0.02, 1.0),
+  ];
+  const geo = new THREE.LatheGeometry(pts, 28);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Contoured neoprene/rubber acoustic isolation grommet seated under each bar's
+ * nodal suspension point (unit radius ~2.2, height ~1.5).
+ */
+export function buildAcousticGrommetGeometry(): THREE.LatheGeometry {
+  const pts: THREE.Vector2[] = [
+    new THREE.Vector2(1.25, -0.78),
+    new THREE.Vector2(2.3, -0.68),
+    new THREE.Vector2(2.42, -0.25),
+    new THREE.Vector2(1.96, 0.0),
+    new THREE.Vector2(2.36, 0.34),
+    new THREE.Vector2(2.12, 0.74),
+    new THREE.Vector2(1.2, 0.8),
+  ];
+  const geo = new THREE.LatheGeometry(pts, 24);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Precision turned acoustic nodal cap fastener with beveled washer shoulder
+ * and subtle domed crown sitting cleanly on the top bar striking surface.
+ */
+export function buildMachinedFastenerCapGeometry(): THREE.LatheGeometry {
+  const pts: THREE.Vector2[] = [
+    new THREE.Vector2(2.45, 0.0),
+    new THREE.Vector2(2.45, 0.22),
+    new THREE.Vector2(2.15, 0.36),
+    new THREE.Vector2(1.88, 0.38),
+    new THREE.Vector2(1.76, 0.68),
+    new THREE.Vector2(1.24, 0.88),
+    new THREE.Vector2(0.54, 0.96),
+    new THREE.Vector2(0.02, 0.98),
+  ];
+  const geo = new THREE.LatheGeometry(pts, 24);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Precision lathe-turned brass aperture nozzle for marble Emitters:
+ * stepped outer bezel, chamfered intake lip, and deeply recessed dark bore.
+ */
+export function buildEmitterNozzleGeometry(radius = 15.2): THREE.LatheGeometry {
+  const r = Math.max(10, radius);
+  const pts: THREE.Vector2[] = [
+    new THREE.Vector2(r * 0.86, -6.5),
+    new THREE.Vector2(r * 1.04, -5.8),
+    new THREE.Vector2(r * 1.1, -2.0),
+    new THREE.Vector2(r * 1.1, 2.2),
+    new THREE.Vector2(r * 1.02, 4.8),
+    new THREE.Vector2(r * 0.88, 5.6),
+    new THREE.Vector2(r * 0.76, 5.1),
+    new THREE.Vector2(r * 0.7, 2.2),
+    new THREE.Vector2(r * 0.68, -2.5),
+    new THREE.Vector2(0.05, -2.8),
+  ];
+  const geo = new THREE.LatheGeometry(pts, 40);
+  geo.rotateX(Math.PI * 0.5);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Sharp jewel-cut 8-sided optical diamond/octahedron prism for Splitters
+ * with beveled girdle & flat crisp optical facets so studio light flashes cleanly.
+ */
+export function buildFacetedPrismGeometry(radius: number): THREE.BufferGeometry {
+  const r = Math.max(7, radius);
+  const pts: THREE.Vector2[] = [
+    new THREE.Vector2(0.02, -r * 0.94),
+    new THREE.Vector2(r * 0.58, -r * 0.52),
+    new THREE.Vector2(r * 1.04, -r * 0.1),
+    new THREE.Vector2(r * 1.04, r * 0.1),
+    new THREE.Vector2(r * 0.58, r * 0.52),
+    new THREE.Vector2(0.02, r * 0.94),
+  ];
+  const indexed = new THREE.LatheGeometry(pts, 8);
+  const nonIndexed = indexed.toNonIndexed();
+  indexed.dispose();
+  nonIndexed.computeVertexNormals();
+  return nonIndexed;
+}
+

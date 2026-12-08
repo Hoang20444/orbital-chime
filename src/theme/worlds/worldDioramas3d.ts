@@ -4,413 +4,408 @@ import type {
   BackgroundThemeId,
   GraphicsQuality,
 } from "../backgroundThemes.ts";
-import { createSakuraWaterShader, createVinylDiscShader } from "./worldShaders3d.ts";
 import {
-  applyUnderwaterDappleShader,
-  createVolumetricUnderwaterShader,
-  createWorldSpaceLeafSystem,
-} from "./worldAtmosphereShaders3d.ts";
+  createAmbientMoteField,
+  createAtmosphericHorizonShader,
+  createCurvedArchitecturalRib,
+  createFlutedAcousticBay,
+  createSmoothHorizonRidge,
+  createVolumetricLightCurtainShader,
+  makeBrushedMetalMaterial,
+  makeMatteArchitecturalMaterial,
+} from "./architecturalPrimitives3d.ts";
+import { applyWorldFocusStage, markRole } from "./worldComposition.ts";
+import { buildExtraDioramaForWorld } from "./worldDioramas3dExtra.ts";
+import { buildDiverseDioramaForWorld } from "./worldDioramasDiverse3d.ts";
+import {
+  createAbyssalGodRayShader,
+  createSakuraWaterShader,
+  createVinylDiscShader,
+} from "./worldShaders3d.ts";
 import {
   createBackdropMaterial,
   disposeObjectDeep,
   makeOpacityController,
   type WorldDiorama3D,
 } from "./worldShared3d.ts";
-import { buildExtraDioramaForWorld } from "./worldDioramas3dExtra.ts";
-import { buildDiverseDioramaForWorld } from "./worldDioramasDiverse3d.ts";
-import { applyWorldFocusStage } from "./worldComposition.ts";
 
 export type { WorldDiorama3D } from "./worldShared3d.ts";
 
-/* ================================================================== */
-/*  01. SAKURA SANCTUARY — Japanese Garden, Blossoms, Lanterns, Pond  */
-/* ================================================================== */
+/**
+ * Flagship Core Worlds:
+ * - sakura_sanctuary (Twilight Japanese Engawa Pavilion & Mirror Pond)
+ * - vinyl_memories (Fluted Walnut Listening Lounge & Spinning LP — Default World)
+ * - abyssal_bloom (Midnight Ocean Stone Atrium & Refracted Caustics)
+ */
+
+function createSakuraBlossomGeometry(): THREE.ShapeGeometry {
+  const s = new THREE.Shape();
+  const petals = 5;
+  for (let i = 0; i < petals; i++) {
+    const a0 = (i / petals) * Math.PI * 2;
+    const aMid = ((i + 0.5) / petals) * Math.PI * 2;
+    const a1 = ((i + 1) / petals) * Math.PI * 2;
+    const rInner = 0.24;
+    const rOuter = 1.0;
+    const x0 = Math.cos(a0) * rInner;
+    const y0 = Math.sin(a0) * rInner;
+    if (i === 0) s.moveTo(x0, y0);
+    s.quadraticCurveTo(
+      Math.cos(a0 + 0.28) * rOuter,
+      Math.sin(a0 + 0.28) * rOuter,
+      Math.cos(aMid) * (rOuter * 0.92),
+      Math.sin(aMid) * (rOuter * 0.92)
+    );
+    s.quadraticCurveTo(
+      Math.cos(a1 - 0.28) * rOuter,
+      Math.sin(a1 - 0.28) * rOuter,
+      Math.cos(a1) * rInner,
+      Math.sin(a1) * rInner
+    );
+  }
+  s.closePath();
+  return new THREE.ShapeGeometry(s, 6);
+}
 
 function createSakuraSanctuary(quality: GraphicsQuality): WorldDiorama3D {
   const group = new THREE.Group();
   const backdropMaterial = createBackdropMaterial("sakura_sanctuary");
-  const waterMat = createSakuraWaterShader();
-  waterMat.userData.__keepTransparent = true;
-  const shaderMats = [backdropMaterial, waterMat];
+  const shaderMats: THREE.ShaderMaterial[] = [backdropMaterial];
 
-  // Expansive serene spring pond along lower horizon (zero edge cutoffs)
-  const pond = new THREE.Mesh(new THREE.PlaneGeometry(3400, 620), waterMat);
-  pond.position.set(60, -565, -180);
-  pond.rotation.x = -0.22;
-  group.add(pond);
-
-  // Soft distant sage-celadon foothills pushed cleanly behind the pond horizon
-  const farHillGeo = new THREE.SphereGeometry(540, 28, 14, 0, Math.PI * 2, 0, Math.PI * 0.45);
-  farHillGeo.scale(2.4, 0.18, 0.15);
-  const farHillMat = new THREE.MeshLambertMaterial({
-    color: 0xa0b9ac,
-    transparent: true,
-    opacity: 0.34,
-    depthWrite: false,
+  // Soft misty dawn sunrise halo gently behind the far hills
+  const mistCurtain = createVolumetricLightCurtainShader({
+    topHex: "#fff0f4",
+    bottomHex: "#e6c6d4",
+    slant: -0.14,
+    density: 6.5,
+    speed: 0.12,
+    opacity: 0.20,
+    additive: false,
   });
-  farHillMat.userData.__keepTransparent = true;
-  const hillL = new THREE.Mesh(farHillGeo, farHillMat);
-  hillL.position.set(-540, -520, -470);
-  const hillR = new THREE.Mesh(farHillGeo, farHillMat.clone());
-  hillR.position.set(560, -530, -490);
-  group.add(hillL, hillR);
+  shaderMats.push(mistCurtain);
+  const mist = new THREE.Mesh(new THREE.PlaneGeometry(1900, 920), mistCurtain);
+  mist.position.set(0, 40, -510);
+  markRole(mist, "accent");
+  group.add(mist);
 
-  // Mossy stepping garden rocks at pond edge
-  const rockMat = new THREE.MeshStandardMaterial({ color: 0x767d80, roughness: 0.9, metalness: 0.04 });
-  const mossMat = new THREE.MeshStandardMaterial({ color: 0x739c80, roughness: 0.85, metalness: 0.02 });
-  const rockSpecs: Array<[number, number, number, number, number]> = [
-    [-510, -430, -145, 108, 36],
-    [-355, -455, -158, 76, 26],
-    [470, -452, -152, 86, 28],
-    [605, -420, -140, 110, 38],
+  // Smooth receding misty lavender-mauve dawn ridges
+  const ridgeFar = createSmoothHorizonRidge({
+    width: 2500,
+    baseHeight: 130,
+    peaks: [
+      [-0.38, 155],
+      [-0.08, 90],
+      [0.22, 148],
+      [0.46, 118],
+    ],
+    material: makeMatteArchitecturalMaterial(0xcab5c4, { roughness: 0.92 }),
+    thickness: 4,
+  });
+  ridgeFar.position.set(0, -430, -560);
+  markRole(ridgeFar, "landmark");
+  group.add(ridgeFar);
+
+  const ridgeNear = createSmoothHorizonRidge({
+    width: 2300,
+    baseHeight: 82,
+    peaks: [
+      [-0.44, 102],
+      [-0.14, 58],
+      [0.18, 72],
+      [0.42, 112],
+    ],
+    material: makeMatteArchitecturalMaterial(0xb49eb0, { roughness: 0.90 }),
+    thickness: 4,
+  });
+  ridgeNear.position.set(0, -440, -455);
+  markRole(ridgeNear, "detail");
+  group.add(ridgeNear);
+
+  // Luminous blush-dawn mirror pond below (4-edge smooth alpha fade)
+  const waterMat = createSakuraWaterShader();
+  shaderMats.push(waterMat);
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(2400, 620), waterMat);
+  water.rotation.x = -Math.PI * 0.41;
+  water.position.set(0, -352, -540);
+  markRole(water, "landmark");
+  group.add(water);
+
+  // Slender weeping cherry-blossom boughs framing the upper-left and upper-right edges
+  // (keeps the center playfield completely open and unobstructed)
+  const barkMat = makeMatteArchitecturalMaterial(0x634d59, { roughness: 0.86 });
+  const canopyGroup = new THREE.Group();
+  canopyGroup.position.set(0, 0, -330);
+
+  const branchSpecs: Array<{ pts: THREE.Vector3[]; radius: number }> = [
+    // Upper-left primary bough & delicate sub-twigs
+    {
+      radius: 7.5,
+      pts: [
+        new THREE.Vector3(-760, 380, 0),
+        new THREE.Vector3(-590, 355, -8),
+        new THREE.Vector3(-420, 320, -14),
+        new THREE.Vector3(-250, 315, -18),
+      ],
+    },
+    {
+      radius: 4.0,
+      pts: [
+        new THREE.Vector3(-560, 350, -8),
+        new THREE.Vector3(-490, 275, -12),
+        new THREE.Vector3(-415, 225, -14),
+      ],
+    },
+    {
+      radius: 3.4,
+      pts: [
+        new THREE.Vector3(-430, 322, -14),
+        new THREE.Vector3(-345, 275, -16),
+        new THREE.Vector3(-260, 260, -18),
+      ],
+    },
+    // Upper-right graceful bough & sub-twigs
+    {
+      radius: 7.2,
+      pts: [
+        new THREE.Vector3(760, 365, -4),
+        new THREE.Vector3(585, 340, -10),
+        new THREE.Vector3(410, 318, -16),
+        new THREE.Vector3(245, 326, -20),
+      ],
+    },
+    {
+      radius: 3.8,
+      pts: [
+        new THREE.Vector3(570, 338, -10),
+        new THREE.Vector3(495, 265, -14),
+        new THREE.Vector3(425, 215, -16),
+      ],
+    },
+    {
+      radius: 3.2,
+      pts: [
+        new THREE.Vector3(420, 318, -16),
+        new THREE.Vector3(335, 276, -18),
+        new THREE.Vector3(260, 268, -20),
+      ],
+    },
   ];
-  for (const [rx, ry, rz, rw, rh] of rockSpecs) {
-    const stone = new THREE.Mesh(new THREE.DodecahedronGeometry(1, 1), rockMat);
-    stone.scale.set(rw, rh, rw * 0.55);
-    stone.position.set(rx, ry, rz);
-    const moss = new THREE.Mesh(
-      new THREE.SphereGeometry(1, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.45),
-      mossMat
-    );
-    moss.scale.set(rw * 0.86, rh * 0.72, rw * 0.5);
-    moss.position.set(rx, ry + rh * 0.34, rz + 2);
-    group.add(stone, moss);
+
+  const blossomAnchors: THREE.Vector3[] = [];
+  for (const spec of branchSpecs) {
+    const curve = new THREE.CatmullRomCurve3(spec.pts);
+    const rib = createCurvedArchitecturalRib({
+      points: spec.pts,
+      radius: spec.radius,
+      material: barkMat,
+      tubularSegments: 32,
+      radialSegments: 8,
+    });
+    canopyGroup.add(rib);
+
+    const sampleCount = spec.radius > 5 ? 10 : 7;
+    for (let i = 1; i <= sampleCount; i++) {
+      blossomAnchors.push(curve.getPoint(i / sampleCount));
+    }
   }
 
-  // Carved Stone Tōrō Lanterns with warm paper core glow
-  const stoneLanternMat = new THREE.MeshStandardMaterial({
-    color: 0x939a98,
-    roughness: 0.88,
-    metalness: 0.05,
-  });
-  const warmPaperMat = new THREE.MeshBasicMaterial({
-    color: 0xffd594,
+  // Airy, translucent 5-petal sakura blossom clusters along the boughs (zero chunky balls)
+  const blossomCount = quality === "high" ? 156 : 78;
+  const blossomGeo = createSakuraBlossomGeometry();
+  const blossomMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    emissive: 0xe684a8,
+    emissiveIntensity: 0.34,
+    roughness: 0.80,
+    metalness: 0.0,
     transparent: true,
-    opacity: 0.92,
-    toneMapped: false,
+    opacity: 0.90,
+    side: THREE.DoubleSide,
   });
-  warmPaperMat.userData.__keepTransparent = true;
+  blossomMat.userData.__keepTransparent = true;
 
-  const lanternCores: THREE.Mesh[] = [];
-  const makeLantern = (lx: number, ly: number, lz: number, scale: number) => {
-    const lg = new THREE.Group();
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(18, 26, 22, 6), stoneLanternMat);
-    base.position.y = -46;
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(10, 13, 46, 6), stoneLanternMat);
-    post.position.y = -14;
-    const platform = new THREE.Mesh(new THREE.CylinderGeometry(24, 16, 12, 6), stoneLanternMat);
-    platform.position.y = 14;
-    const firebox = new THREE.Mesh(new THREE.CylinderGeometry(15, 15, 24, 6), warmPaperMat);
-    firebox.position.y = 30;
-    firebox.userData.__focusOpacityScale = 0.72;
-    lanternCores.push(firebox);
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(34, 22, 6), stoneLanternMat);
-    roof.position.y = 51;
-    const finial = new THREE.Mesh(new THREE.SphereGeometry(6, 10, 8), stoneLanternMat);
-    finial.position.y = 65;
-    lg.add(base, post, platform, firebox, roof, finial);
-    lg.position.set(lx, ly, lz);
-    lg.scale.setScalar(scale);
-    return lg;
+  const blossoms = new THREE.InstancedMesh(blossomGeo, blossomMat, blossomCount);
+  const palette = [
+    new THREE.Color(0xffd7e5),
+    new THREE.Color(0xffb5ce),
+    new THREE.Color(0xf08bb0),
+    new THREE.Color(0xffeaf2),
+  ];
+  const dummy = new THREE.Object3D();
+  // Deterministic placement around branch anchors
+  let s = 1019;
+  const nextRand = () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
   };
-  group.add(makeLantern(-515, -365, -125, 1.08));
-  group.add(makeLantern(575, -360, -130, 0.95));
+  for (let i = 0; i < blossomCount; i++) {
+    const anchor = blossomAnchors[i % blossomAnchors.length];
+    const spread = 46;
+    dummy.position.set(
+      anchor.x + (nextRand() - 0.5) * spread * 1.4,
+      anchor.y + (nextRand() - 0.5) * spread * 0.95,
+      anchor.z + (nextRand() - 0.5) * 18
+    );
+    dummy.rotation.set(
+      (nextRand() - 0.5) * 0.45,
+      (nextRand() - 0.5) * 0.45,
+      nextRand() * Math.PI * 2
+    );
+    const sc = 9 + nextRand() * 14;
+    dummy.scale.setScalar(sc);
+    dummy.updateMatrix();
+    blossoms.setMatrixAt(i, dummy.matrix);
+    blossoms.setColorAt(i, palette[i % palette.length]);
+  }
+  blossoms.instanceMatrix.needsUpdate = true;
+  if (blossoms.instanceColor) blossoms.instanceColor.needsUpdate = true;
+  canopyGroup.add(blossoms);
 
-  // Sculptural Cherry Blossom corner canopy boughs (irregular layered clusters framing top corners)
-  const barkMat = new THREE.MeshStandardMaterial({ color: 0x4d3539, roughness: 0.86, metalness: 0.04 });
-  const petalClusterPalette = [0xf8d4e0, 0xf2a7c0, 0xfce9ef, 0xefb7cb];
-  const makeBough = (
-    pts: THREE.Vector3[],
-    subPts: THREE.Vector3[],
-    blossomCenters: Array<[number, number, number, number]>
-  ) => {
-    const bg = new THREE.Group();
-    bg.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 22, 8.5, 8, false), barkMat));
-    bg.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(subPts), 14, 5.2, 7, false), barkMat));
-    blossomCenters.forEach(([bx, by, bz, br], idx) => {
-      const m = new THREE.Mesh(
-        new THREE.IcosahedronGeometry(br, 1),
-        new THREE.MeshLambertMaterial({
-          color: petalClusterPalette[idx % petalClusterPalette.length],
-          emissive: new THREE.Color(0x632e42),
-          emissiveIntensity: 0.16,
-        })
-      );
-      m.scale.set(1.32, 0.72, 0.78);
-      m.rotation.z = ((idx % 5) - 2) * 0.22;
-      m.position.set(bx, by, bz);
-      bg.add(m);
-    });
-    return bg;
-  };
+  markRole(canopyGroup, "landmark");
+  group.add(canopyGroup);
 
-  const boughL = makeBough(
-    [
-      new THREE.Vector3(-820, 290, -105),
-      new THREE.Vector3(-620, 248, -96),
-      new THREE.Vector3(-440, 224, -90),
-      new THREE.Vector3(-305, 250, -94),
-    ],
-    [
-      new THREE.Vector3(-600, 245, -95),
-      new THREE.Vector3(-480, 185, -92),
-      new THREE.Vector3(-390, 175, -95),
-    ],
-    [
-      [-640, 265, -86, 46],
-      [-560, 240, -82, 52],
-      [-475, 252, -88, 44],
-      [-410, 222, -84, 38],
-      [-335, 244, -88, 32],
-      [-515, 198, -86, 36],
-      [-425, 182, -90, 28],
-    ]
-  );
-  const boughR = makeBough(
-    [
-      new THREE.Vector3(840, 270, -108),
-      new THREE.Vector3(645, 222, -98),
-      new THREE.Vector3(465, 202, -92),
-      new THREE.Vector3(350, 225, -96),
-    ],
-    [
-      new THREE.Vector3(610, 218, -96),
-      new THREE.Vector3(510, 165, -94),
-    ],
-    [
-      [660, 238, -86, 48],
-      [570, 216, -82, 50],
-      [480, 228, -88, 40],
-      [395, 206, -86, 34],
-      [525, 174, -89, 32],
-    ]
-  );
-  // Keep the blossom canopy as a soft corner frame; open the center sightline cleanly.
-  boughL.scale.set(0.62, 0.62, 1);
-  boughL.position.set(-230, 95, 0);
-  boughR.scale.set(0.62, 0.62, 1);
-  boughR.position.set(230, 95, 0);
-  group.add(boughL, boughR);
-
-  // True world-space cupped 3D Sakura Petals (3d-falling-leaves: front/back shading + boundary fade)
-  // Keep the blossom drift atmospheric so it frames the marble instead of filling the playfield.
-  const petalCount = quality === "low" ? 24 : 48;
-  const leafSystem = createWorldSpaceLeafSystem({
-    kind: "sakura",
-    count: petalCount,
-    palette: [0xf9dbe5, 0xf3acc3, 0xfcecf1, 0xee95b3],
-    backTintHex: 0xd8bed0,
-    sunTransmitHex: 0xffd0dc,
-    seed: 4219,
-    windX: 16,
-    fallSpeedRange: [22, 44],
-    scaleRange: [0.76, 1.42],
+  // Delicate drifting blush sakura petals across the misty morning breeze
+  const petals = createAmbientMoteField({
+    count: quality === "high" ? 36 : 16,
+    seed: 101,
+    colorHex: 0xf4a8c0,
+    emissiveHex: 0xd87a98,
+    opacity: 0.72,
+    shape: "petal",
+    driftMode: "fall",
+    speed: 14,
+    sizeMin: 3.4,
+    sizeMax: 6.0,
   });
-  group.add(leafSystem.mesh);
+  markRole(petals.mesh, "detail");
+  group.add(petals.mesh);
 
-  const setOp = makeOpacityController(group, shaderMats);
+  const setOpacity = makeOpacityController(group, shaderMats);
 
   return {
     id: "sakura_sanctuary",
     group,
     backdropMaterial,
-    setOpacity: setOp,
-    update(dt, clock, fx, fyThree) {
+    setOpacity,
+    update(dt, clock, fx, fyThree, audioEnergy) {
       backdropMaterial.uniforms.uTime.value = clock;
       waterMat.uniforms.uTime.value = clock;
+      mistCurtain.uniforms.uTime.value = clock;
+      mistCurtain.uniforms.uAudio.value = audioEnergy;
       group.position.set(fx, fyThree, 0);
-
-      boughL.rotation.z = Math.sin(clock * 0.7) * 0.014;
-      boughR.rotation.z = Math.cos(clock * 0.65) * 0.014;
-
-      lanternCores.forEach((core, idx) => {
-        const flicker = 0.86 + 0.11 * Math.sin(clock * 4.5 + idx * 1.7);
-        (core.material as THREE.MeshBasicMaterial).color.setRGB(flicker, 0.83 * flicker, 0.56 * flicker);
-      });
-
-      leafSystem.update(dt, clock, fx, fyThree);
+      // Whisper-gentle spring breeze sway on the upper blossom boughs
+      canopyGroup.position.x = Math.sin(clock * 0.45) * 4.5;
+      canopyGroup.position.y = Math.cos(clock * 0.38) * 2.5;
+      petals.update(dt, clock, audioEnergy);
     },
     dispose() {
-      leafSystem.dispose();
       disposeObjectDeep(group);
       backdropMaterial.dispose();
     },
   };
 }
 
-/* ================================================================== */
-/*  02. VINYL MEMORIES — Walnut Studio, Rotating LP, Analog VU Meters */
-/* ================================================================== */
-
 function createVinylMemories(quality: GraphicsQuality): WorldDiorama3D {
+  // Default Flagship: Intimate fluted walnut acoustic lounge & recessed spinning LP
   const group = new THREE.Group();
   const backdropMaterial = createBackdropMaterial("vinyl_memories");
+  const shaderMats: THREE.ShaderMaterial[] = [backdropMaterial];
+
+  const walnutMat = makeMatteArchitecturalMaterial(0x3a2015, { roughness: 0.78 });
+  const backingMat = makeMatteArchitecturalMaterial(0x160c08, { roughness: 0.88 });
+  const brassMat = makeBrushedMetalMaterial(0xc09052, { roughness: 0.42, metalness: 0.74 });
+
+  // Clean fluted walnut timber acoustic bays on left and right outer flanks
+  for (const side of [-1, 1]) {
+    const bay = createFlutedAcousticBay({
+      slatCount: quality === "high" ? 10 : 6,
+      width: 220,
+      height: 980,
+      slatDepth: 18,
+      material: walnutMat,
+      backingMaterial: backingMat,
+    });
+    bay.position.set(side * 645, 0, -340);
+    markRole(bay, "landmark");
+    group.add(bay);
+  }
+
+  // Subtle horizontal brushed-brass architectural trim rail below stage
+  const brassRail = new THREE.Mesh(new THREE.BoxGeometry(1620, 5, 8), brassMat);
+  brassRail.position.set(0, -330, -325);
+  markRole(brassRail, "accent");
+  group.add(brassRail);
+
+  // Iconic rotating LP nestled cleanly in the far right architectural alcove (never collides with playfield)
+  const vinylGroup = new THREE.Group();
+  vinylGroup.position.set(445, 48, -420);
+
   const vinylMat = createVinylDiscShader();
-  vinylMat.userData.__keepTransparent = true;
-  const shaderMats = [backdropMaterial, vinylMat];
+  shaderMats.push(vinylMat);
+  const discMesh = new THREE.Mesh(new THREE.PlaneGeometry(390, 390), vinylMat);
+  vinylGroup.add(discMesh);
 
-  // Acoustic walnut wood-slat wings framing left & right flanks while leaving
-  // the center stage smooth and velvety-clean behind the bouncing marble & music bars.
-  const slatPairs = quality === "low" ? 12 : 20;
-  const slatCount = slatPairs * 2;
-  const slatGeo = new THREE.BoxGeometry(28, 2200, 14);
-  const slatMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.64, metalness: 0.06 });
-  const slatMesh = new THREE.InstancedMesh(slatGeo, slatMat, slatCount);
-  const dummy = new THREE.Object3D();
-  const col = new THREE.Color();
-  const walnutTones = [0x3d2317, 0x341d13, 0x45281a, 0x382015];
-  for (let i = 0; i < slatPairs; i++) {
-    const frac = slatPairs > 1 ? i / (slatPairs - 1) : 0;
-    const offset = 650 + frac * 760;
-    for (let side = 0; side < 2; side++) {
-      const idx = i * 2 + side;
-      const sx = side === 0 ? -offset : offset;
-      dummy.position.set(sx, -160, -255 - (i % 2) * 5);
-      dummy.rotation.set(0, 0, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      slatMesh.setMatrixAt(idx, dummy.matrix);
-      col.setHex(walnutTones[idx % walnutTones.length]);
-      slatMesh.setColorAt(idx, col);
-    }
-  }
-  if (slatMesh.instanceColor) slatMesh.instanceColor.needsUpdate = true;
-  group.add(slatMesh);
-
-  // Brass dado trim shelf
-  const brassMat = new THREE.MeshStandardMaterial({ color: 0xc8964e, roughness: 0.34, metalness: 0.78 });
-  const shelf = new THREE.Mesh(new THREE.BoxGeometry(2800, 8, 22), brassMat);
-  shelf.position.set(40, -370, -230);
-  group.add(shelf);
-
-  // Hero Spinning Turntable Assembly framed cleanly on the lower-right perimeter
-  const turntable = new THREE.Group();
-  turntable.position.set(470, -215, -162);
-  turntable.rotation.set(0.28, -0.22, -0.05);
-
-  const plinth = new THREE.Mesh(
-    new THREE.BoxGeometry(490, 440, 26),
-    new THREE.MeshStandardMaterial({ color: 0x3c1f12, roughness: 0.48, metalness: 0.12 })
-  );
-  plinth.position.z = -18;
-  turntable.add(plinth);
-
-  const platterRim = new THREE.Mesh(
-    new THREE.TorusGeometry(205, 7, 14, 64),
-    new THREE.MeshStandardMaterial({ color: 0x9b8672, roughness: 0.3, metalness: 0.8 })
-  );
-  platterRim.position.set(-14, 0, -2);
-  turntable.add(platterRim);
-
-  const lpDisc = new THREE.Mesh(new THREE.CircleGeometry(200, 64), vinylMat);
-  lpDisc.position.set(-14, 0, 2);
-  turntable.add(lpDisc);
-
-  const spindle = new THREE.Mesh(new THREE.CylinderGeometry(4.5, 4.5, 16, 16), brassMat);
-  spindle.rotation.x = Math.PI / 2;
-  spindle.position.set(-14, 0, 8);
-  turntable.add(spindle);
-
-  const armCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(198, 145, 12),
-    new THREE.Vector3(186, 40, 14),
-    new THREE.Vector3(145, -45, 13),
-    new THREE.Vector3(108, -110, 10),
-  ]);
-  const tonearm = new THREE.Mesh(new THREE.TubeGeometry(armCurve, 24, 4.5, 10, false), brassMat);
-  const gimbalBase = new THREE.Mesh(new THREE.CylinderGeometry(24, 28, 14, 24), brassMat);
-  gimbalBase.rotation.x = Math.PI / 2;
-  gimbalBase.position.set(198, 145, 6);
-  const cartridge = new THREE.Mesh(
-    new THREE.BoxGeometry(16, 26, 10),
-    new THREE.MeshStandardMaterial({ color: 0x201815, roughness: 0.4, metalness: 0.5 })
-  );
-  cartridge.position.set(106, -116, 10);
-  cartridge.rotation.z = 0.45;
-  turntable.add(tonearm, gimbalBase, cartridge);
-  group.add(turntable);
-
-  // Twin Glowing Analog VU Meters
-  const vuNeedles: THREE.Group[] = [];
-  const vuScreenMat = new THREE.MeshBasicMaterial({
-    color: 0xe8a852,
-    transparent: true,
-    opacity: 0.72,
-    fog: false,
-    toneMapped: true,
+  // Subtle brushed-brass turntable spindle & tonearm silhouette
+  const tonearm = createCurvedArchitecturalRib({
+    points: [
+      new THREE.Vector3(175, 130, 6),
+      new THREE.Vector3(145, 55, 6),
+      new THREE.Vector3(98, -28, 6),
+    ],
+    radius: 3.0,
+    material: brassMat,
+    tubularSegments: 24,
   });
-  vuScreenMat.userData.__keepTransparent = true;
-  const frameMat = new THREE.MeshStandardMaterial({ color: 0x231510, roughness: 0.5, metalness: 0.45 });
-  const needleMat = new THREE.MeshBasicMaterial({ color: 0x2a140c });
+  vinylGroup.add(tonearm);
+  markRole(vinylGroup, "landmark");
+  group.add(vinylGroup);
 
-  for (let i = 0; i < 2; i++) {
-    const meter = new THREE.Group();
-    meter.position.set(-495 + i * 155, -325, -165);
-    const bezel = new THREE.Mesh(new THREE.BoxGeometry(142, 92, 16), frameMat);
-    const windowGlow = new THREE.Mesh(new THREE.PlaneGeometry(120, 68), vuScreenMat);
-    windowGlow.position.z = 9;
-    windowGlow.userData.__focusOpacityScale = 0.65;
-    const pivot = new THREE.Group();
-    pivot.position.set(0, -24, 10.5);
-    const needle = new THREE.Mesh(new THREE.BoxGeometry(2.4, 54, 1), needleMat);
-    needle.position.y = 26;
-    pivot.add(needle);
-    meter.add(bezel, windowGlow, pivot);
-    group.add(meter);
-    vuNeedles.push(pivot);
-  }
-
-  // Warm dust motes orbiting inside analog light
-  const dustCount = quality === "low" ? 14 : 30;
-  const dustMat = new THREE.MeshBasicMaterial({
-    color: 0xffd59e,
-    transparent: true,
-    opacity: 0.36,
-    toneMapped: false,
+  // Calm dark walnut-obsidian console surface below
+  const floorMat = createAtmosphericHorizonShader({
+    nearHex: "#150c08",
+    farHex: "#2a1710",
+    shimmerHex: "#c88844",
+    mode: "obsidian",
+    opacity: 0.62,
   });
-  dustMat.userData.__keepTransparent = true;
-  const dustInst = new THREE.InstancedMesh(new THREE.SphereGeometry(2.0, 6, 6), dustMat, dustCount);
-  const dSeeds = Array.from({ length: dustCount }, (_, i) => ({
-    x: ((i * 197) % 1400) - 700,
-    y: ((i * 131) % 800) - 460,
-    z: -80 - (i % 5) * 20,
-    phase: i * 0.7,
-    speed: 6 + (i % 4) * 3,
-  }));
-  group.add(dustInst);
+  shaderMats.push(floorMat);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(2200, 620), floorMat);
+  floor.rotation.x = -Math.PI * 0.42;
+  floor.position.set(0, -370, -550);
+  markRole(floor, "detail");
+  group.add(floor);
 
-  let vuLevel = 0.2;
-  const setOp = makeOpacityController(group, shaderMats);
+  // Warm floating dust motes in tungsten lamplight
+  const dust = createAmbientMoteField({
+    count: quality === "high" ? 24 : 12,
+    seed: 202,
+    colorHex: 0xe6b87c,
+    emissiveHex: 0x8f5624,
+    opacity: 0.42,
+    shape: "sphere",
+    driftMode: "float",
+    speed: 8,
+    sizeMin: 1.5,
+    sizeMax: 3.0,
+  });
+  markRole(dust.mesh, "detail");
+  group.add(dust.mesh);
+
+  const setOpacity = makeOpacityController(group, shaderMats);
 
   return {
     id: "vinyl_memories",
     group,
     backdropMaterial,
-    setOpacity: setOp,
+    setOpacity,
     update(dt, clock, fx, fyThree, audioEnergy) {
       backdropMaterial.uniforms.uTime.value = clock;
       vinylMat.uniforms.uTime.value = clock;
+      floorMat.uniforms.uTime.value = clock;
+      floorMat.uniforms.uAudio.value = audioEnergy;
       group.position.set(fx, fyThree, 0);
-
-      lpDisc.rotation.z -= dt * 0.62;
-      tonearm.rotation.z = Math.sin(clock * 0.8) * 0.004;
-
-      const target = Math.min(1, 0.2 + audioEnergy * 0.85);
-      vuLevel += (target - vuLevel) * Math.min(1, dt * 11);
-      vuNeedles[0].rotation.z = 0.58 - vuLevel * 1.15 - Math.sin(clock * 7.2) * 0.08;
-      vuNeedles[1].rotation.z = 0.54 - vuLevel * 1.05 - Math.cos(clock * 6.4) * 0.09;
-
-      for (let i = 0; i < dustCount; i++) {
-        const d = dSeeds[i];
-        d.y += d.speed * dt;
-        if (d.y > 380) d.y = -480;
-        dummy.position.set(d.x + Math.sin(clock * 0.4 + d.phase) * 18, d.y, d.z);
-        dummy.rotation.set(0, 0, 0);
-        dummy.scale.setScalar(0.7 + 0.4 * Math.sin(clock * 1.2 + d.phase));
-        dummy.updateMatrix();
-        dustInst.setMatrixAt(i, dummy.matrix);
-      }
-      dustInst.instanceMatrix.needsUpdate = true;
+      discMesh.rotation.z = -clock * 0.28;
+      dust.update(dt, clock, audioEnergy);
     },
     dispose() {
       disposeObjectDeep(group);
@@ -419,220 +414,125 @@ function createVinylMemories(quality: GraphicsQuality): WorldDiorama3D {
   };
 }
 
-/* ================================================================== */
-/*  03. ABYSSAL BLOOM — Underwater Trench, Jellyfish, Coral, God-Rays */
-/* ================================================================== */
-
 function createAbyssalBloom(quality: GraphicsQuality): WorldDiorama3D {
+  // Tranquil midnight underwater architectural atrium — zero clunky sphere-and-tube jellyfish stacks
   const group = new THREE.Group();
   const backdropMaterial = createBackdropMaterial("abyssal_bloom");
-  const waterSunDir = new THREE.Vector3(-0.28, 0.36, -0.88).normalize();
-  const volumetricWaterMat = createVolumetricUnderwaterShader(waterSunDir);
-  volumetricWaterMat.userData.__keepTransparent = true;
-  const sharedDappleTime = { value: 0 };
-  const sharedDappleSun = { value: waterSunDir };
-  const shaderMats = [backdropMaterial, volumetricWaterMat];
+  const shaderMats: THREE.ShaderMaterial[] = [backdropMaterial];
 
-  // Abyssal rocky ocean floor resting cleanly along bottom border of screen
-  const rockMat = new THREE.MeshStandardMaterial({ color: 0x071828, roughness: 0.92, metalness: 0.05 });
-  const trenchHills: Array<[number, number, number, number, number]> = [
-    [-640, -565, -200, 320, 150],
-    [-220, -615, -230, 360, 120],
-    [240, -605, -220, 340, 125],
-    [680, -555, -195, 320, 160],
-  ];
-  for (const [rx, ry, rz, rw, rh] of trenchHills) {
-    const mound = new THREE.Mesh(new THREE.DodecahedronGeometry(1, 1), rockMat);
-    mound.scale.set(rw, rh, 48);
-    mound.position.set(rx, ry, rz);
-    group.add(mound);
-  }
-
-  // Bioluminescent branching Coral Fans with synchronized underwater caustic dapple
-  const coralColors = [0x26e6d0, 0xff6ea8, 0x46b8ff];
-  const makeCoralCluster = (cx: number, cy: number, cz: number, colorHex: number) => {
-    const cg = new THREE.Group();
-    const mat = new THREE.MeshStandardMaterial({
-      color: colorHex,
-      emissive: new THREE.Color(colorHex),
-      emissiveIntensity: 0.56,
-      roughness: 0.4,
-      metalness: 0.08,
-    });
-    applyUnderwaterDappleShader(mat, sharedDappleTime, sharedDappleSun);
-    for (const ang of [-0.48, -0.15, 0.22, 0.52]) {
-      const curve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(0, 0, 0),
-        new THREE.Vector3(Math.sin(ang) * 24, 38, 0),
-        new THREE.Vector3(Math.sin(ang * 1.4) * 52, 78 + Math.cos(ang) * 18, 0),
-      ]);
-      cg.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 12, 4.2, 7, false), mat));
-      const bulb = new THREE.Mesh(new THREE.SphereGeometry(6.2, 8, 8), mat);
-      bulb.position.copy(curve.getPoint(1));
-      cg.add(bulb);
-    }
-    cg.position.set(cx, cy, cz);
-    return cg;
-  };
-  group.add(
-    makeCoralCluster(-560, -480, -148, coralColors[0]),
-    makeCoralCluster(-365, -520, -165, coralColors[1]),
-    makeCoralCluster(420, -510, -158, coralColors[1]),
-    makeCoralCluster(620, -475, -142, coralColors[0]),
-    makeCoralCluster(220, -530, -172, coralColors[2])
-  );
-
-  // 5 Animated Pulsing Translucent Jellyfish in outer perimeter
-  const jellies: Array<{
-    root: THREE.Group;
-    bell: THREE.Mesh;
-    tentacles: THREE.Mesh[];
-    baseX: number;
-    baseY: number;
-    phase: number;
-    speed: number;
-  }> = [];
-  const jellySpecs: Array<[number, number, number, number, number]> = [
-    [-490, 20, -108, 36, 0x3bf2dc],
-    [-345, -205, -158, 27, 0xff7cc4],
-    [515, 45, -112, 40, 0x62d8ff],
-    [425, -225, -166, 28, 0x3bf2dc],
-    [-410, 160, -245, 24, 0xc98eff],
-  ];
-  for (let j = 0; j < jellySpecs.length; j++) {
-    const [jx, jy, jz, jr, hex] = jellySpecs[j];
-    const root = new THREE.Group();
-    root.position.set(jx, jy, jz);
-    const bellMat = new THREE.MeshPhysicalMaterial({
-      color: hex,
-      emissive: new THREE.Color(hex),
-      emissiveIntensity: 0.48,
-      roughness: 0.16,
-      metalness: 0.04,
-      clearcoat: 0.85,
-      transparent: true,
-      opacity: 0.58,
-      side: THREE.DoubleSide,
-    });
-    bellMat.userData.__keepTransparent = true;
-    applyUnderwaterDappleShader(bellMat, sharedDappleTime, sharedDappleSun);
-    const bell = new THREE.Mesh(
-      new THREE.SphereGeometry(jr, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.56),
-      bellMat
-    );
-    const coreMat = new THREE.MeshBasicMaterial({
-      color: 0xffffff,
-      transparent: true,
-      opacity: 0.65,
-      toneMapped: false,
-    });
-    coreMat.userData.__keepTransparent = true;
-    const core = new THREE.Mesh(new THREE.SphereGeometry(jr * 0.42, 12, 10), coreMat);
-    core.position.y = jr * 0.12;
-    root.add(bell, core);
-
-    const tentacles: THREE.Mesh[] = [];
-    const tMat = new THREE.MeshBasicMaterial({
-      color: hex,
-      transparent: true,
-      opacity: 0.5,
-      toneMapped: false,
-    });
-    tMat.userData.__keepTransparent = true;
-    for (let t = 0; t < 4; t++) {
-      const ang = (t / 4) * Math.PI * 2;
-      const curve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(Math.cos(ang) * jr * 0.35, 0, Math.sin(ang) * jr * 0.35),
-        new THREE.Vector3(Math.cos(ang) * jr * 0.5, -jr * 0.9, 0),
-        new THREE.Vector3(Math.cos(ang) * jr * 0.25, -jr * 1.9, 0),
-      ]);
-      const tMesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 10, 1.35, 5, false), tMat);
-      root.add(tMesh);
-      tentacles.push(tMesh);
-    }
-    group.add(root);
-    jellies.push({
-      root,
-      bell,
-      tentacles,
-      baseX: jx,
-      baseY: jy,
-      phase: j * 1.35,
-      speed: 1.45 + (j % 3) * 0.28,
-    });
-  }
-
-  // Rising sea bubbles & bioluminescent plankton
-  const bubbleCount = quality === "low" ? 28 : 60;
-  const bubbleMat = new THREE.MeshBasicMaterial({
-    color: 0x8ef5ff,
-    transparent: true,
-    opacity: 0.4,
-    toneMapped: false,
+  const basaltMat = makeMatteArchitecturalMaterial(0x0b1d2e, { roughness: 0.86 });
+  const biolumeEdge = makeBrushedMetalMaterial(0x3e9aa4, {
+    roughness: 0.46,
+    emissiveHex: 0x1d5860,
+    emissiveIntensity: 0.34,
   });
-  bubbleMat.userData.__keepTransparent = true;
-  const bubbleInst = new THREE.InstancedMesh(new THREE.SphereGeometry(2.4, 8, 6), bubbleMat, bubbleCount);
-  const bSeeds = Array.from({ length: bubbleCount }, (_, i) => ({
-    x: ((i * 179) % 1500) - 750,
-    y: ((i * 113) % 860) - 520,
-    z: -60 - (i % 6) * 24,
-    phase: i * 0.85,
-    rise: 16 + (i % 5) * 6,
-    scale: 0.45 + (i % 4) * 0.32,
-  }));
-  group.add(bubbleInst);
-  const dummy = new THREE.Object3D();
 
-  const setOp = makeOpacityController(group, shaderMats);
+  // Swept abyssal basalt arch ribs framing left and right flanks
+  const atrium = new THREE.Group();
+  atrium.position.set(0, 0, -330);
+  for (const side of [-1, 1]) {
+    const outerRib = createCurvedArchitecturalRib({
+      points: [
+        new THREE.Vector3(side * 660, -430, 10),
+        new THREE.Vector3(side * 610, -60, -10),
+        new THREE.Vector3(side * 510, 240, -30),
+        new THREE.Vector3(side * 300, 430, -50),
+      ],
+      radius: 16,
+      material: basaltMat,
+      tubularSegments: 48,
+    });
+    atrium.add(outerRib);
+
+    const trimRib = createCurvedArchitecturalRib({
+      points: [
+        new THREE.Vector3(side * 628, -410, 14),
+        new THREE.Vector3(side * 578, -50, -6),
+        new THREE.Vector3(side * 482, 228, -26),
+        new THREE.Vector3(side * 282, 405, -46),
+      ],
+      radius: 3.4,
+      material: biolumeEdge,
+      tubularSegments: 48,
+    });
+    atrium.add(trimRib);
+  }
+  markRole(atrium, "landmark");
+  group.add(atrium);
+
+  // Smooth deep-trench horizon silhouette
+  const seabed = createSmoothHorizonRidge({
+    width: 2400,
+    baseHeight: 92,
+    peaks: [
+      [-0.38, 118],
+      [-0.08, 48],
+      [0.24, 96],
+      [0.44, 132],
+    ],
+    material: makeMatteArchitecturalMaterial(0x071524, { roughness: 0.90 }),
+  });
+  seabed.position.set(0, -440, -510);
+  markRole(seabed, "landmark");
+  group.add(seabed);
+
+  // Soft refracted underwater caustic light curtains
+  const godRayMat = createAbyssalGodRayShader();
+  shaderMats.push(godRayMat);
+  const rayPlane = new THREE.Mesh(new THREE.PlaneGeometry(1800, 980), godRayMat);
+  rayPlane.position.set(0, 30, -460);
+  markRole(rayPlane, "accent");
+  group.add(rayPlane);
+
+  // Quiet deep ocean mist floor
+  const waterFloorMat = createAtmosphericHorizonShader({
+    nearHex: "#040d18",
+    farHex: "#0b2234",
+    shimmerHex: "#44a4b0",
+    mode: "water",
+    opacity: 0.58,
+  });
+  shaderMats.push(waterFloorMat);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(2300, 620), waterFloorMat);
+  floor.rotation.x = -Math.PI * 0.42;
+  floor.position.set(0, -360, -550);
+  markRole(floor, "detail");
+  group.add(floor);
+
+  // Slow-rising luminescent deep-sea bubbles
+  const bubbles = createAmbientMoteField({
+    count: quality === "high" ? 30 : 14,
+    seed: 303,
+    colorHex: 0x72d0d8,
+    emissiveHex: 0x307e8c,
+    opacity: 0.46,
+    shape: "sphere",
+    driftMode: "rise",
+    speed: 14,
+    sizeMin: 1.6,
+    sizeMax: 3.4,
+  });
+  markRole(bubbles.mesh, "detail");
+  group.add(bubbles.mesh);
+
+  const setOpacity = makeOpacityController(group, shaderMats);
 
   return {
     id: "abyssal_bloom",
     group,
     backdropMaterial,
-    skyOverlayMaterial: volumetricWaterMat,
-    setOpacity: setOp,
-    update(dt, clock, fx, fyThree, _audioEnergy, _reactive, camera) {
+    setOpacity,
+    update(dt, clock, fx, fyThree, audioEnergy) {
       backdropMaterial.uniforms.uTime.value = clock;
-      volumetricWaterMat.uniforms.uTime.value = clock;
-      sharedDappleTime.value = clock;
-      if (camera) {
-        volumetricWaterMat.uniforms.uCameraWorld.value.copy(camera.matrixWorld);
-        volumetricWaterMat.uniforms.uInverseProjection.value.copy(camera.projectionMatrixInverse);
-        volumetricWaterMat.uniforms.uCameraPosition.value.copy(camera.position);
-      }
+      godRayMat.uniforms.uTime.value = clock;
+      waterFloorMat.uniforms.uTime.value = clock;
+      waterFloorMat.uniforms.uAudio.value = audioEnergy;
       group.position.set(fx, fyThree, 0);
-
-      for (const jf of jellies) {
-        const swim = clock * jf.speed + jf.phase;
-        const pulse = Math.pow(0.5 + 0.5 * Math.sin(swim), 1.6);
-        jf.bell.scale.set(1 + pulse * 0.16, 1 - pulse * 0.2, 1 + pulse * 0.16);
-        jf.root.position.set(
-          jf.baseX + Math.sin(clock * 0.42 + jf.phase) * 22,
-          jf.baseY + Math.sin(swim * 0.5) * 28,
-          jf.root.position.z
-        );
-        jf.root.rotation.z = Math.cos(clock * 0.42 + jf.phase) * 0.1;
-        jf.tentacles.forEach((tm, idx) => {
-          tm.rotation.z = Math.sin(swim * 1.1 + idx) * 0.14;
-        });
-      }
-
-      for (let i = 0; i < bubbleCount; i++) {
-        const b = bSeeds[i];
-        b.y += b.rise * dt;
-        if (b.y > 400) b.y = -520;
-        dummy.position.set(b.x + Math.sin(clock * 1.1 + b.phase) * 14, b.y, b.z);
-        dummy.rotation.set(0, 0, 0);
-        dummy.scale.setScalar(b.scale);
-        dummy.updateMatrix();
-        bubbleInst.setMatrixAt(i, dummy.matrix);
-      }
-      bubbleInst.instanceMatrix.needsUpdate = true;
+      bubbles.update(dt, clock, audioEnergy);
     },
     dispose() {
       disposeObjectDeep(group);
       backdropMaterial.dispose();
-      volumetricWaterMat.dispose();
     },
   };
 }

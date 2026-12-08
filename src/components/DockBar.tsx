@@ -1,16 +1,14 @@
 import React from "react";
-import type { MaterialType, PieceBudget, ToolType } from "../engine/types.ts";
+import type { MaterialType, ToolType } from "../engine/types.ts";
 import type { Strings } from "../i18n.ts";
-import { MATERIALS, TOKENS } from "../theme/tokens.ts";
 
 interface DockBarProps {
   t: Strings;
-  mode: "puzzle" | "sandbox";
+  mode: "songs" | "create";
   isPlaying: boolean;
   onTogglePlay: () => void;
   activeTool: ToolType;
   onSelectTool: (tool: ToolType) => void;
-  remainingBudget: PieceBudget;
   hasSelection: boolean;
   onDeleteSelected: () => void;
   canUndo: boolean;
@@ -18,8 +16,6 @@ interface DockBarProps {
   onUndo: () => void;
   onRedo: () => void;
   onResetOrClear: () => void;
-  showHint: boolean;
-  onToggleHint: () => void;
   onShareLink: () => void;
   shareCopied: boolean;
   showTip: boolean;
@@ -29,101 +25,219 @@ const INSTRUMENT_TOOLS: MaterialType[] = ["marimba", "brass", "ceramic", "bass"]
 const PHYSICS_TOOLS: ToolType[] = ["bumper", "splitter", "rail", "emitter"];
 
 const MaterialSwatch: React.FC<{ material: MaterialType }> = ({ material }) => {
-  const spec = MATERIALS[material];
+  if (material === "marimba") {
+    return (
+      <svg width="20" height="12" viewBox="0 0 20 12" style={{ display: "inline-block", verticalAlign: "middle" }}>
+        <defs>
+          <linearGradient id="sw-marimba" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#E6C39A" />
+            <stop offset="48%" stopColor="#C4915C" />
+            <stop offset="100%" stopColor="#865632" />
+          </linearGradient>
+        </defs>
+        {/* Underside acoustic chassis shadow */}
+        <rect x="2" y="8.2" width="16" height="2.4" rx="1" fill="#2A1D18" opacity="0.85" />
+        {/* Figured hardwood bar */}
+        <rect x="1" y="2.2" width="18" height="6.8" rx="1.6" fill="url(#sw-marimba)" stroke="#5A371E" strokeWidth="0.7" />
+        {/* Wood grain fibers & top bevel catchlight */}
+        <path d="M2.2 3.4 H17.8" stroke="#F8E2C6" strokeWidth="0.7" strokeLinecap="round" opacity="0.78" />
+        <path d="M2.5 5.4 Q10 4.6 17.5 5.5" fill="none" stroke="#7A4B28" strokeWidth="0.55" opacity="0.55" />
+        <path d="M2.8 7.0 Q11 7.6 17.2 6.8" fill="none" stroke="#6E4121" strokeWidth="0.5" opacity="0.48" />
+        {/* Brass nodal fastener pins */}
+        <circle cx="5.2" cy="5.6" r="1.05" fill="#E8C882" stroke="#53371B" strokeWidth="0.45" />
+        <circle cx="14.8" cy="5.6" r="1.05" fill="#E8C882" stroke="#53371B" strokeWidth="0.45" />
+      </svg>
+    );
+  }
+  if (material === "brass") {
+    return (
+      <svg width="20" height="12" viewBox="0 0 20 12" style={{ display: "inline-block", verticalAlign: "middle" }}>
+        <defs>
+          <linearGradient id="sw-brass" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#FFF0C2" />
+            <stop offset="32%" stopColor="#DFB468" />
+            <stop offset="68%" stopColor="#B8873D" />
+            <stop offset="100%" stopColor="#7A5622" />
+          </linearGradient>
+        </defs>
+        <rect x="2" y="8.2" width="16" height="2.2" rx="1.1" fill="#241D17" opacity="0.85" />
+        <rect x="1" y="2.4" width="18" height="6.4" rx="3.2" fill="url(#sw-brass)" stroke="#6D4E20" strokeWidth="0.7" />
+        {/* Specular brushed metal ribbon */}
+        <path d="M3.2 3.8 H16.8" stroke="#FFF9E3" strokeWidth="0.9" strokeLinecap="round" opacity="0.86" />
+        <path d="M4.2 7.2 H15.8" stroke="#5B3F16" strokeWidth="0.55" strokeLinecap="round" opacity="0.45" />
+        {/* Countersunk steel nodal pins */}
+        <circle cx="5.5" cy="5.6" r="0.95" fill="#EDE7DC" stroke="#5F4319" strokeWidth="0.45" />
+        <circle cx="14.5" cy="5.6" r="0.95" fill="#EDE7DC" stroke="#5F4319" strokeWidth="0.45" />
+      </svg>
+    );
+  }
+  if (material === "ceramic") {
+    return (
+      <svg width="20" height="12" viewBox="0 0 20 12" style={{ display: "inline-block", verticalAlign: "middle" }}>
+        <defs>
+          <linearGradient id="sw-ceramic" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#EEF8FA" />
+            <stop offset="46%" stopColor="#A9D2DA" />
+            <stop offset="100%" stopColor="#6395A3" />
+          </linearGradient>
+        </defs>
+        {/* Dark machined underside chassis lip */}
+        <rect x="1.8" y="8.1" width="16.4" height="2.4" rx="1" fill="#1D2630" opacity="0.9" />
+        <rect x="1" y="2.1" width="18" height="6.8" rx="1.9" fill="url(#sw-ceramic)" stroke="#3D6774" strokeWidth="0.7" />
+        {/* Glazed porcelain specular reflection */}
+        <path d="M2.6 3.5 H13.8" stroke="#FFFFFF" strokeWidth="1.0" strokeLinecap="round" opacity="0.9" />
+        <path d="M15.4 3.5 H17.3" stroke="#FFFFFF" strokeWidth="0.9" strokeLinecap="round" opacity="0.72" />
+        {/* Brass grommeted pins */}
+        <circle cx="5.2" cy="5.7" r="1.0" fill="#E3C48A" stroke="#365560" strokeWidth="0.45" />
+        <circle cx="14.8" cy="5.7" r="1.0" fill="#E3C48A" stroke="#365560" strokeWidth="0.45" />
+      </svg>
+    );
+  }
   return (
-    <span
-      style={{
-        display: "inline-block",
-        width: 16,
-        height: material === "bass" ? 8 : 6,
-        borderRadius: material === "brass" ? 999 : 2,
-        backgroundColor: spec.color,
-        border: `1px solid ${spec.borderColor}`,
-        boxShadow: `0 1.5px 0 ${spec.bevelColor}`,
-      }}
-    />
+    <svg width="20" height="12" viewBox="0 0 20 12" style={{ display: "inline-block", verticalAlign: "middle" }}>
+      <defs>
+        <linearGradient id="sw-bass" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#7C6D8A" />
+          <stop offset="45%" stopColor="#463C57" />
+          <stop offset="100%" stopColor="#231E2E" />
+        </linearGradient>
+      </defs>
+      {/* Heavy deep acoustic bass bar */}
+      <rect x="0.8" y="1.4" width="18.4" height="8.8" rx="2.0" fill="url(#sw-bass)" stroke="#1B1624" strokeWidth="0.75" />
+      {/* Machined brass end-cap sleeves */}
+      <rect x="1.2" y="1.8" width="2.5" height="8.0" rx="1.2" fill="#C4A064" opacity="0.9" />
+      <rect x="16.3" y="1.8" width="2.5" height="8.0" rx="1.2" fill="#C4A064" opacity="0.9" />
+      {/* Chamfered specular ridge */}
+      <path d="M4.6 3.1 H15.4" stroke="#BFAFD1" strokeWidth="0.85" strokeLinecap="round" opacity="0.75" />
+      <circle cx="6.1" cy="5.8" r="0.95" fill="#D9B77B" stroke="#1E1828" strokeWidth="0.4" />
+      <circle cx="13.9" cy="5.8" r="0.95" fill="#D9B77B" stroke="#1E1828" strokeWidth="0.4" />
+    </svg>
   );
 };
 
 const PhysicsGlyph: React.FC<{ tool: ToolType }> = ({ tool }) => {
   if (tool === "bumper") {
     return (
-      <span
-        style={{
-          display: "inline-block",
-          width: 11,
-          height: 11,
-          borderRadius: 999,
-          backgroundColor: "#89819F",
-          border: "1.5px solid #C5A77C",
-          boxShadow: `0 0 0 1px ${TOKENS.borderStrong}`,
-        }}
-      />
+      <svg width="15" height="15" viewBox="0 0 15 15" style={{ display: "inline-block", verticalAlign: "middle" }}>
+        <defs>
+          <radialGradient id="pg-bumper-dome" cx="38%" cy="34%" r="65%">
+            <stop offset="0%" stopColor="#D7D1EC" />
+            <stop offset="48%" stopColor="#857BA8" />
+            <stop offset="100%" stopColor="#3B3552" />
+          </radialGradient>
+        </defs>
+        {/* Outer machined gunmetal flange & brass trim */}
+        <circle cx="7.5" cy="7.5" r="6.7" fill="#272A36" stroke="#C7A56B" strokeWidth="1.05" />
+        {/* Matte rubber shock gasket */}
+        <circle cx="7.5" cy="7.5" r="5.1" fill="#181A22" />
+        {/* Glossy cushion dome */}
+        <circle cx="7.5" cy="7.5" r="4.1" fill="url(#pg-bumper-dome)" stroke="#E3CC9F" strokeWidth="0.55" />
+        {/* Specular catchlight */}
+        <ellipse cx="6.2" cy="5.9" rx="1.35" ry="0.85" transform="rotate(-25 6.2 5.9)" fill="#FFFFFF" opacity="0.78" />
+        {/* 4 precision perimeter rivets */}
+        <circle cx="7.5" cy="1.8" r="0.55" fill="#E8D1A3" />
+        <circle cx="13.2" cy="7.5" r="0.55" fill="#E8D1A3" />
+        <circle cx="7.5" cy="13.2" r="0.55" fill="#E8D1A3" />
+        <circle cx="1.8" cy="7.5" r="0.55" fill="#E8D1A3" />
+      </svg>
     );
   }
   if (tool === "splitter") {
     return (
-      <span
-        style={{
-          display: "inline-block",
-          width: 9,
-          height: 9,
-          transform: "rotate(45deg)",
-          backgroundColor: TOKENS.splitterFill,
-          border: `1.5px solid ${TOKENS.splitterStroke}`,
-        }}
-      />
+      <svg width="15" height="15" viewBox="0 0 15 15" style={{ display: "inline-block", verticalAlign: "middle" }}>
+        {/* Gimbal pivot caps */}
+        <rect x="6.2" y="0.6" width="2.6" height="1.5" rx="0.6" fill="#C9A86C" />
+        <rect x="6.2" y="12.9" width="2.6" height="1.5" rx="0.6" fill="#C9A86C" />
+        {/* Faceted optical crystal diamond */}
+        <polygon points="7.5,1.8 13.0,7.5 7.5,7.5" fill="#7FBAD4" />
+        <polygon points="7.5,1.8 2.0,7.5 7.5,7.5" fill="#DCF4FC" />
+        <polygon points="7.5,13.2 2.0,7.5 7.5,7.5" fill="#5D92AF" />
+        <polygon points="7.5,13.2 13.0,7.5 7.5,7.5" fill="#355B75" />
+        {/* Crisp prism facet edges */}
+        <polygon points="7.5,1.8 13.0,7.5 7.5,13.2 2.0,7.5" fill="none" stroke="#CBEBF7" strokeWidth="0.75" strokeLinejoin="round" />
+        <line x1="7.5" y1="1.8" x2="7.5" y2="13.2" stroke="#FFFFFF" strokeWidth="0.55" opacity="0.75" />
+        <line x1="2.0" y1="7.5" x2="13.0" y2="7.5" stroke="#1E394D" strokeWidth="0.5" opacity="0.55" />
+      </svg>
     );
   }
   if (tool === "rail") {
     return (
       <svg
-        width="17"
-        height="14"
-        viewBox="0 0 17 14"
+        width="18"
+        height="15"
+        viewBox="0 0 18 15"
         style={{ display: "inline-block", verticalAlign: "middle" }}
       >
-        {/* Bridge ticks connecting front/back support rails */}
-        <line x1="4.5" y1="6.8" x2="4.5" y2="10.2" stroke="#C5A77C" strokeWidth="1.5" strokeLinecap="round" />
-        <line x1="12.5" y1="6.8" x2="12.5" y2="10.2" stroke="#C5A77C" strokeWidth="1.5" strokeLinecap="round" />
-        {/* Dual depth-separated curved metallic rails */}
+        <defs>
+          <radialGradient id="pg-rail-ball" cx="35%" cy="32%" r="65%">
+            <stop offset="0%" stopColor="#FFFFFF" />
+            <stop offset="35%" stopColor="#B8C0D6" />
+            <stop offset="75%" stopColor="#4F5573" />
+            <stop offset="100%" stopColor="#232638" />
+          </radialGradient>
+        </defs>
+        {/* Brass clamping cross-ties */}
+        <line x1="4.8" y1="7.0" x2="4.8" y2="11.2" stroke="#D3B175" strokeWidth="1.7" strokeLinecap="round" />
+        <line x1="13.2" y1="7.0" x2="13.2" y2="11.2" stroke="#D3B175" strokeWidth="1.7" strokeLinecap="round" />
+        {/* Back brushed steel rail */}
         <path
-          d="M1.5 6 Q8.5 11.5 15.5 6"
+          d="M1.4 6.2 Q9.0 11.8 16.6 6.2"
           fill="none"
-          stroke="#71849A"
-          strokeWidth="2.0"
-          strokeLinecap="round"
-        />
-        <path
-          d="M1.5 8 Q8.5 13.5 15.5 8"
-          fill="none"
-          stroke="#45415D"
+          stroke="#7E91A8"
           strokeWidth="2.1"
           strokeLinecap="round"
         />
+        {/* Front gunmetal rail */}
         <path
-          d="M1.5 7.4 Q8.5 12.9 15.5 7.4"
+          d="M1.4 8.5 Q9.0 14.0 16.6 8.5"
           fill="none"
-          stroke="#D4CED1"
-          strokeWidth="0.65"
+          stroke="#363B4F"
+          strokeWidth="2.3"
           strokeLinecap="round"
         />
-        {/* Dream Marble resting visibly ON TOP of both rails */}
-        <circle cx="8.5" cy="4.2" r="2.6" fill="#58527C" stroke="#D4CED1" strokeWidth="0.7" />
+        {/* Specular brushed wear ridge */}
+        <path
+          d="M1.8 7.9 Q9.0 13.3 16.2 7.9"
+          fill="none"
+          stroke="#E4E9F2"
+          strokeWidth="0.7"
+          strokeLinecap="round"
+        />
+        {/* Brass end finials */}
+        <circle cx="1.6" cy="8.4" r="1.05" fill="#C9A66B" />
+        <circle cx="16.4" cy="8.4" r="1.05" fill="#C9A66B" />
+        {/* Studio-lit chrome marble seated on top */}
+        <circle cx="9.0" cy="4.4" r="2.85" fill="url(#pg-rail-ball)" stroke="#1E2130" strokeWidth="0.55" />
       </svg>
     );
   }
   return (
-    <span
-      style={{
-        display: "inline-block",
-        width: 11,
-        height: 11,
-        borderRadius: 999,
-        backgroundColor: TOKENS.tray,
-        border: `2px solid ${TOKENS.ink}`,
-      }}
-    />
+    <svg width="15" height="15" viewBox="0 0 15 15" style={{ display: "inline-block", verticalAlign: "middle" }}>
+      <defs>
+        <linearGradient id="pg-emit-brass" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#F5DC9F" />
+          <stop offset="50%" stopColor="#B88E49" />
+          <stop offset="100%" stopColor="#6D4E21" />
+        </linearGradient>
+        <radialGradient id="pg-emit-bore" cx="50%" cy="50%" r="55%">
+          <stop offset="0%" stopColor="#090B12" />
+          <stop offset="72%" stopColor="#1B1F2C" />
+          <stop offset="100%" stopColor="#3B384A" />
+        </radialGradient>
+      </defs>
+      {/* Turned brass aperture nozzle */}
+      <circle cx="7.5" cy="7.5" r="6.5" fill="url(#pg-emit-brass)" stroke="#4C3515" strokeWidth="0.8" />
+      {/* Recessed matte black inner bore */}
+      <circle cx="7.5" cy="7.5" r="4.1" fill="url(#pg-emit-bore)" stroke="#EED6A3" strokeWidth="0.55" />
+      {/* 4 machined indexing studs */}
+      <circle cx="7.5" cy="2.1" r="0.55" fill="#FFF1C9" />
+      <circle cx="12.9" cy="7.5" r="0.55" fill="#FFF1C9" />
+      <circle cx="7.5" cy="12.9" r="0.55" fill="#FFF1C9" />
+      <circle cx="2.1" cy="7.5" r="0.55" fill="#FFF1C9" />
+      {/* Optical sensor amber jewel center */}
+      <circle cx="7.5" cy="7.5" r="1.45" fill="#F2B86B" opacity="0.92" />
+      <circle cx="7.0" cy="7.0" r="0.5" fill="#FFF8E2" />
+    </svg>
   );
 };
 
@@ -134,7 +248,6 @@ export const DockBar: React.FC<DockBarProps> = ({
   onTogglePlay,
   activeTool,
   onSelectTool,
-  remainingBudget,
   hasSelection,
   onDeleteSelected,
   canUndo,
@@ -142,24 +255,10 @@ export const DockBar: React.FC<DockBarProps> = ({
   onUndo,
   onRedo,
   onResetOrClear,
-  showHint,
-  onToggleHint,
   onShareLink,
   shareCopied,
   showTip,
 }) => {
-  const visibleInstruments =
-    mode === "sandbox"
-      ? INSTRUMENT_TOOLS
-      : INSTRUMENT_TOOLS.filter((tool) => remainingBudget[tool] !== undefined);
-
-  const visiblePhysics =
-    mode === "sandbox"
-      ? PHYSICS_TOOLS
-      : PHYSICS_TOOLS.filter(
-          (tool) => tool !== "emitter" && remainingBudget[tool] !== undefined
-        );
-
   const groupLabelStyle: React.CSSProperties = {
     fontSize: 10,
     fontWeight: 600,
@@ -217,116 +316,72 @@ export const DockBar: React.FC<DockBarProps> = ({
         />
 
         {/* Group 1: Instrument Materials */}
-        {visibleInstruments.length > 0 && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            <span style={groupLabelStyle}>{t.groups.instruments}</span>
-            <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-              {visibleInstruments.map((mat) => {
-                const isActive = activeTool === mat;
-                const count = remainingBudget[mat];
-                const depleted =
-                  mode === "puzzle" && count !== undefined && count <= 0;
-
-                return (
-                  <div key={mat} className="hw-tip-wrap">
-                    <button
-                      type="button"
-                      onClick={() => onSelectTool(mat)}
-                      className={`hw-btn ${isActive ? "is-selected" : ""}`}
-                      style={{
-                        opacity: depleted && !isActive ? 0.48 : 1,
-                        padding: "5px 10px",
-                        fontSize: 12.5,
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 7,
-                      }}
-                    >
-                      <MaterialSwatch material={mat} />
-                      <span>{t.tools[mat]}</span>
-                      {mode === "puzzle" && count !== undefined && (
-                        <span
-                          className="mono"
-                          style={{
-                            fontSize: 10.5,
-                            color: count > 0 ? "var(--ink)" : "var(--slate)",
-                            backgroundColor: "var(--tray-well)",
-                            padding: "1px 5px",
-                            borderRadius: 5,
-                          }}
-                        >
-                          {count}
-                        </span>
-                      )}
-                    </button>
-                    <span className="hw-tip">{t.tooltips[mat]}</span>
-                  </div>
-                );
-              })}
-            </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <span style={groupLabelStyle}>{t.groups.instruments}</span>
+          <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+            {INSTRUMENT_TOOLS.map((mat) => {
+              const isActive = activeTool === mat;
+              return (
+                <div key={mat} className="hw-tip-wrap">
+                  <button
+                    type="button"
+                    onClick={() => onSelectTool(mat)}
+                    className={`hw-btn ${isActive ? "is-selected" : ""}`}
+                    style={{
+                      padding: "5px 10px",
+                      fontSize: 12.5,
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 7,
+                    }}
+                  >
+                    <MaterialSwatch material={mat} />
+                    <span>{t.tools[mat]}</span>
+                  </button>
+                  <span className="hw-tip">{t.tooltips[mat]}</span>
+                </div>
+              );
+            })}
           </div>
-        )}
+        </div>
 
         {/* Group 2: Physics Tools */}
-        {visiblePhysics.length > 0 && (
-          <>
-            <div
-              style={{
-                width: 1,
-                height: 30,
-                backgroundColor: "var(--border-strong)",
-                alignSelf: "center",
-              }}
-            />
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <span style={groupLabelStyle}>{t.groups.physics}</span>
-              <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                {visiblePhysics.map((tool) => {
-                  const isActive = activeTool === tool;
-                  const count = remainingBudget[tool];
-                  const depleted =
-                    mode === "puzzle" && count !== undefined && count <= 0;
-
-                  return (
-                    <div key={tool} className="hw-tip-wrap">
-                      <button
-                        type="button"
-                        onClick={() => onSelectTool(tool)}
-                        className={`hw-btn ${isActive ? "is-selected" : ""}`}
-                        style={{
-                          opacity: depleted && !isActive ? 0.48 : 1,
-                          padding: "5px 10px",
-                          fontSize: 12.5,
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 6,
-                        }}
-                      >
-                        <PhysicsGlyph tool={tool} />
-                        <span>{t.tools[tool]}</span>
-                        {mode === "puzzle" && count !== undefined && (
-                          <span
-                            className="mono"
-                            style={{
-                              fontSize: 10.5,
-                              color: count > 0 ? "var(--ink)" : "var(--slate)",
-                              backgroundColor: "var(--tray-well)",
-                              padding: "1px 5px",
-                              borderRadius: 5,
-                            }}
-                          >
-                            {count}
-                          </span>
-                        )}
-                      </button>
-                      <span className="hw-tip">{t.tooltips[tool]}</span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </>
-        )}
+        <div
+          style={{
+            width: 1,
+            height: 30,
+            backgroundColor: "var(--border-strong)",
+            alignSelf: "center",
+          }}
+        />
+        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <span style={groupLabelStyle}>{t.groups.physics}</span>
+          <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+            {PHYSICS_TOOLS.map((tool) => {
+              const isActive = activeTool === tool;
+              return (
+                <div key={tool} className="hw-tip-wrap">
+                  <button
+                    type="button"
+                    onClick={() => onSelectTool(tool)}
+                    className={`hw-btn ${isActive ? "is-selected" : ""}`}
+                    style={{
+                      padding: "5px 10px",
+                      fontSize: 12.5,
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 6,
+                    }}
+                  >
+                    <PhysicsGlyph tool={tool} />
+                    <span>{t.tools[tool]}</span>
+                  </button>
+                  <span className="hw-tip">{t.tooltips[tool]}</span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
 
         <div
           style={{
@@ -396,42 +451,24 @@ export const DockBar: React.FC<DockBarProps> = ({
               <span className="hw-tip">{t.tooltips.redo}</span>
             </div>
 
-            {mode === "puzzle" ? (
-              <div className="hw-tip-wrap">
-                <button
-                  type="button"
-                  onClick={onToggleHint}
-                  className={`hw-btn ${showHint ? "is-selected" : ""}`}
-                  style={{
-                    padding: "5px 9px",
-                    fontSize: 12.5,
-                    fontWeight: 600,
-                  }}
-                >
-                  {showHint ? t.hideHint : t.hint}
-                </button>
-                <span className="hw-tip">{t.tooltips.hint}</span>
-              </div>
-            ) : (
-              <div className="hw-tip-wrap">
-                <button
-                  type="button"
-                  onClick={onShareLink}
-                  className="hw-btn"
-                  style={{
-                    backgroundColor: shareCopied ? "#45415D" : "rgba(34, 40, 62, 0.82)",
-                    borderColor: shareCopied ? "#C5A77C" : "var(--border)",
-                    color: shareCopied ? "#EAE6EC" : "var(--ink)",
-                    padding: "5px 9px",
-                    fontSize: 12.5,
-                    fontWeight: 600,
-                  }}
-                >
-                  {shareCopied ? t.copied : t.shareLink}
-                </button>
-                <span className="hw-tip">{t.tooltips.share}</span>
-              </div>
-            )}
+            <div className="hw-tip-wrap">
+              <button
+                type="button"
+                onClick={onShareLink}
+                className="hw-btn"
+                style={{
+                  backgroundColor: shareCopied ? "#45415D" : "rgba(34, 40, 62, 0.82)",
+                  borderColor: shareCopied ? "#C5A77C" : "var(--border)",
+                  color: shareCopied ? "#EAE6EC" : "var(--ink)",
+                  padding: "5px 9px",
+                  fontSize: 12.5,
+                  fontWeight: 600,
+                }}
+              >
+                {shareCopied ? t.copied : t.shareLink}
+              </button>
+              <span className="hw-tip">{t.tooltips.share}</span>
+            </div>
 
             <div className="hw-tip-wrap">
               <button
@@ -443,10 +480,10 @@ export const DockBar: React.FC<DockBarProps> = ({
                   fontSize: 12.5,
                 }}
               >
-                {mode === "puzzle" ? t.reset : t.clear}
+                {mode === "songs" ? t.reset : t.clear}
               </button>
               <span className="hw-tip">
-                {mode === "puzzle" ? t.tooltips.reset : t.tooltips.clear}
+                {mode === "songs" ? t.tooltips.reset : t.tooltips.clear}
               </span>
             </div>
           </div>

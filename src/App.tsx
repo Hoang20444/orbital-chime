@@ -10,7 +10,6 @@ import { SongStudioModal } from "./components/SongStudioModal.tsx";
 import { BackgroundGalleryModal } from "./components/BackgroundGalleryModal.tsx";
 import { InstrumentStyleModal } from "./components/InstrumentStyleModal.tsx";
 import { TopBar } from "./components/TopBar.tsx";
-import { WinBanner } from "./components/WinBanner.tsx";
 import { backgroundThemeManager } from "./theme/BackgroundThemeManager.ts";
 import {
   isValidBackgroundThemeId,
@@ -29,7 +28,6 @@ import {
   saveCustomSong,
   type CustomSongDraft,
 } from "./music/customSongsStore.ts";
-import { LEVELS } from "./data/levels.ts";
 import { MARBLE_SONGS } from "./data/marbleSongs.ts";
 import { SANDBOX_PRESETS } from "./data/presets.ts";
 import { sculptMarbleSong } from "./music/MarbleSongSculptor.ts";
@@ -55,7 +53,6 @@ import {
   stepFixed,
 } from "./engine/physics.ts";
 import {
-  getStyledBarTone,
   instrumentStyleManager,
   parseStyleSelectionFromHash,
 } from "./theme/instrumentStyles.ts";
@@ -78,20 +75,14 @@ import { buildRailGeometry } from "./engine/railGeometry.ts";
 import type {
   BarPiece,
   MaterialType,
-  PieceBudget,
   ScaleId,
   ToolType,
   TransferRailPiece,
   WorldState,
 } from "./engine/types.ts";
-import {
-  createWorldFromLevel,
-  createWorldFromPreset,
-} from "./engine/worldFactory.ts";
+import { createWorldFromPreset } from "./engine/worldFactory.ts";
 import { I18N, type Locale } from "./i18n.ts";
 import { STAGE_H, STAGE_W, TOKENS } from "./theme/tokens.ts";
-
-const COMPLETED_STORAGE_KEY = "orbital_chime_completed_v1";
 
 function isMaterialTool(tool: ToolType): tool is MaterialType {
   return (
@@ -166,32 +157,37 @@ function clampToWorkspace(
   x: number,
   y: number,
   vp: ViewportTransform,
-  mode: "puzzle" | "sandbox",
   pad = 20
 ): { x: number; y: number } {
-  const minX = mode === "sandbox" ? vp.worldMinX + pad : pad;
-  const maxX = mode === "sandbox" ? vp.worldMaxX - pad : STAGE_W - pad;
-  const minY = mode === "sandbox" ? vp.worldMinY + pad : pad;
-  const maxY = mode === "sandbox" ? vp.worldMaxY - pad : STAGE_H - pad;
+  const minX = vp.worldMinX + pad;
+  const maxX = vp.worldMaxX - pad;
+  const minY = vp.worldMinY + pad;
+  const maxY = vp.worldMaxY - pad;
   return {
     x: Math.max(minX, Math.min(maxX, x)),
     y: Math.max(minY, Math.min(maxY, y)),
   };
 }
 
+const DEFAULT_SONG = MARBLE_SONGS[0];
+
 export const App: React.FC = () => {
   const [locale, setLocale] = useState<Locale>("en");
-  const [mode, setMode] = useState<"puzzle" | "sandbox">(() =>
+  const [mode, setMode] = useState<"songs" | "create">(() =>
     window.location.hash.startsWith("#s=") ||
-      window.location.hash.startsWith("#song=") ||
       window.location.hash.startsWith("#preset=") ||
       window.location.hash.startsWith("#studio=")
-      ? "sandbox"
-      : "puzzle"
+      ? "create"
+      : "songs"
   );
-  const [levelIndex, setLevelIndex] = useState(0);
   const [presetId, setPresetId] = useState(SANDBOX_PRESETS[0].id);
-  const [activeSongId, setActiveSongId] = useState<string | null>(null);
+  const [activeSongId, setActiveSongId] = useState<string | null>(() =>
+    window.location.hash.startsWith("#s=") ||
+      window.location.hash.startsWith("#preset=") ||
+      window.location.hash.startsWith("#studio=")
+      ? null
+      : DEFAULT_SONG.id
+  );
   const activeSongIdRef = useRef<string | null>(null);
   activeSongIdRef.current = activeSongId;
   const [activeSongTimbre, setActiveSongTimbre] = useState<
@@ -264,23 +260,13 @@ export const App: React.FC = () => {
   const [muted, setMuted] = useState(false);
   const [activeTool, setActiveTool] = useState<ToolType>("marimba");
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [showHint, setShowHint] = useState(false);
-  const [winBannerVisible, setWinBannerVisible] = useState(false);
   const [shareCopied, setShareCopied] = useState(false);
   const [showTip, setShowTip] = useState(true);
-  const [completedIds, setCompletedIds] = useState<string[]>(() => {
-    try {
-      const raw = localStorage.getItem(COMPLETED_STORAGE_KEY);
-      return raw ? (JSON.parse(raw) as string[]) : [];
-    } catch {
-      return [];
-    }
-  });
-  const [scaleId, setScaleId] = useState<ScaleId>(LEVELS[0].scaleId);
-  const [bpm, setBpm] = useState(LEVELS[0].bpm);
-  const [followBall, setFollowBall] = useState(false);
+  const [scaleId, setScaleId] = useState<ScaleId>(DEFAULT_SONG.scaleId);
+  const [bpm, setBpm] = useState(DEFAULT_SONG.bpm);
+  const [followBall, setFollowBall] = useState(true);
   const [simSpeed, setSimSpeed] = useState<0.55 | 0.7 | 0.85 | 1>(1);
-  const [zoomPct, setZoomPct] = useState(100);
+  const [zoomPct, setZoomPct] = useState(66);
   const [, setUiTick] = useState(0);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -297,38 +283,33 @@ export const App: React.FC = () => {
   const [cameraViewMode, setCameraViewMode] = useState<"perspective" | "front">("perspective");
   const cameraViewModeRef = useRef(cameraViewMode);
   cameraViewModeRef.current = cameraViewMode;
-  const worldRef = useRef<WorldState>(createWorldFromLevel(LEVELS[0], false));
+  const worldRef = useRef<WorldState>(sculptMarbleSong(DEFAULT_SONG));
   const undoStackRef = useRef<EditableSnapshot[]>([]);
   const redoStackRef = useRef<EditableSnapshot[]>([]);
   const dragRef = useRef<DragState>({ kind: "none" });
   const hoveredIdRef = useRef<string | null>(null);
   const vpRef = useRef<ViewportTransform>(computeViewport(1280, 720, 58, 78));
   const cameraRef = useRef<CameraState>({
-    zoom: 1,
+    zoom: 0.66,
     focusX: STAGE_W * 0.5,
-    focusY: STAGE_H * 0.5,
+    focusY: 220,
   });
   const followBallRef = useRef(followBall);
   const simSpeedRef = useRef(simSpeed);
   simSpeedRef.current = simSpeed;
   const followedMarbleIdRef = useRef<number | null>(null);
   const isPlayingRef = useRef(isPlaying);
-  const showHintRef = useRef(showHint);
   const modeRef = useRef(mode);
-  const levelIndexRef = useRef(levelIndex);
   const selectedIdRef = useRef(selectedId);
   const studioOpenRef = useRef(studioOpen);
 
   followBallRef.current = followBall;
   isPlayingRef.current = isPlaying;
-  showHintRef.current = showHint;
   modeRef.current = mode;
-  levelIndexRef.current = levelIndex;
   selectedIdRef.current = selectedId;
   studioOpenRef.current = studioOpen;
 
   const t = I18N[locale];
-  const currentLevel = LEVELS[levelIndex] ?? LEVELS[0];
 
   const syncUi = useCallback(() => {
     setUiTick((n) => n + 1);
@@ -336,7 +317,7 @@ export const App: React.FC = () => {
 
   // Sync RhythmEngine BPM into current world
   useEffect(() => {
-    rhythmEngine.setBpm(LEVELS[0].bpm);
+    rhythmEngine.setBpm(DEFAULT_SONG.bpm);
     const u1 = rhythmEngine.transport.subscribe((snap, reason) => {
       if (reason === "bpm") {
         worldRef.current.bpm = snap.bpm;
@@ -379,7 +360,7 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Load Sandbox or Marble Song hash if present on initial mount
+  // Load Create Studio or Marble Song hash if present on initial mount
   useEffect(() => {
     if (window.location.hash.startsWith("#studio=")) {
       const base = createWorldFromPreset(SANDBOX_PRESETS[0]);
@@ -388,7 +369,11 @@ export const App: React.FC = () => {
       rhythmEngine.setBpm(base.bpm);
       setBpm(base.bpm);
       setScaleId(base.scaleId);
-      setMode("sandbox");
+      setActiveSongId(null);
+      setMode("create");
+      cameraRef.current = { zoom: 1, focusX: STAGE_W * 0.5, focusY: STAGE_H * 0.5 };
+      setZoomPct(100);
+      setFollowBall(false);
       setShowTip(false);
       syncUi();
     } else if (window.location.hash.startsWith("#preset=")) {
@@ -399,8 +384,9 @@ export const App: React.FC = () => {
       if (preset) {
         const w = createWorldFromPreset(preset);
         worldRef.current = w;
+        setActiveSongId(null);
         setPresetId(preset.id);
-        setMode("sandbox");
+        setMode("create");
         synthEngine.setBpm(w.bpm);
         rhythmEngine.setBpm(w.bpm);
         setBpm(w.bpm);
@@ -421,12 +407,12 @@ export const App: React.FC = () => {
         const zParam = zRaw !== null && zRaw !== "" ? Number(zRaw) : NaN;
         const fxParam = fxRaw !== null && fxRaw !== "" ? Number(fxRaw) : NaN;
         const fyParam = fyRaw !== null && fyRaw !== "" ? Number(fyRaw) : NaN;
-        if (Number.isFinite(zParam) && zParam > 0.3 && zParam <= 3.0) {
-          cameraRef.current.zoom = zParam;
-          setZoomPct(Math.round(zParam * 100));
-        }
-        if (Number.isFinite(fxParam)) cameraRef.current.focusX = fxParam;
-        if (Number.isFinite(fyParam)) cameraRef.current.focusY = fyParam;
+        cameraRef.current = {
+          zoom: Number.isFinite(zParam) && zParam > 0.3 && zParam <= 3.0 ? zParam : 1,
+          focusX: Number.isFinite(fxParam) ? fxParam : STAGE_W * 0.5,
+          focusY: Number.isFinite(fyParam) ? fyParam : STAGE_H * 0.5,
+        };
+        setZoomPct(Math.round(cameraRef.current.zoom * 100));
         const bgParamEarly = params.get("bg");
         const resolvedBgId: BackgroundThemeId =
           bgParamEarly && isValidBackgroundThemeId(bgParamEarly)
@@ -481,7 +467,7 @@ export const App: React.FC = () => {
         activeSongTimbreRef.current = undefined;
         setActiveSongTimbre(undefined);
         setActiveSongId(song.id);
-        setMode("sandbox");
+        setMode("songs");
         const wfParam = params.get("worldfx");
         const songWf = wfParam === "1";
         setWorldPhysicsEnabled(songWf);
@@ -541,6 +527,11 @@ export const App: React.FC = () => {
           base.emitters = decoded.emitters;
         }
         worldRef.current = base;
+        setActiveSongId(null);
+        setMode("create");
+        cameraRef.current = { zoom: 1, focusX: STAGE_W * 0.5, focusY: STAGE_H * 0.5 };
+        setZoomPct(100);
+        setFollowBall(false);
         synthEngine.setBpm(base.bpm);
         rhythmEngine.setBpm(base.bpm);
         setBpm(base.bpm);
@@ -548,6 +539,14 @@ export const App: React.FC = () => {
         setShowTip(false);
         syncUi();
       }
+    } else {
+      // Preload default song's instrument samples cleanly on initial open
+      const usedVoices = new Set<MelodicInstrumentId>();
+      for (const bar of worldRef.current.bars) {
+        if (bar.silent || bar.drumOverride) continue;
+        usedVoices.add(bar.instrumentOverride ?? bar.material);
+      }
+      synthEngine.preloadVoices(usedVoices);
     }
 
     if (window.location.hash.length > 1 && !window.location.hash.startsWith("#s=")) {
@@ -583,65 +582,10 @@ export const App: React.FC = () => {
     }
   }, [syncUi]);
 
-  const computeRemainingBudget = useCallback((): PieceBudget => {
-    if (modeRef.current === "sandbox") return {};
-    const lvl = LEVELS[levelIndexRef.current] ?? LEVELS[0];
-    const world = worldRef.current;
-    const rem: PieceBudget = { ...lvl.budget };
-
-    for (const b of world.bars) {
-      if (!b.locked && rem[b.material] !== undefined) {
-        rem[b.material] = (rem[b.material] ?? 0) - 1;
-      }
-    }
-    for (const bmp of world.bumpers) {
-      if (!bmp.locked && rem.bumper !== undefined) {
-        rem.bumper = (rem.bumper ?? 0) - 1;
-      }
-    }
-    for (const spl of world.splitters) {
-      if (!spl.locked && rem.splitter !== undefined) {
-        rem.splitter = (rem.splitter ?? 0) - 1;
-      }
-    }
-    return rem;
-  }, []);
-
-  const remainingBudget = computeRemainingBudget();
-
-  const pickFirstAvailableTool = useCallback((lvlIdx: number) => {
-    const budget = LEVELS[lvlIdx]?.budget ?? {};
-    const keys = Object.keys(budget) as ToolType[];
-    if (keys.length > 0) {
-      setActiveTool(keys[0]);
-    }
-  }, []);
-
-  const loadPuzzleLevel = useCallback(
-    (idx: number) => {
-      setActiveSongId(null);
-      const lvl = LEVELS[idx] ?? LEVELS[0];
-      worldRef.current = createWorldFromLevel(lvl, false);
-      undoStackRef.current = [];
-      redoStackRef.current = [];
-      setLevelIndex(idx);
-      setScaleId(lvl.scaleId);
-      synthEngine.setBpm(lvl.bpm);
-      rhythmEngine.setBpm(lvl.bpm);
-      setBpm(lvl.bpm);
-      setIsPlaying(false);
-      setSelectedId(null);
-      setShowHint(false);
-      setWinBannerVisible(false);
-      pickFirstAvailableTool(idx);
-      syncUi();
-    },
-    [pickFirstAvailableTool, syncUi]
-  );
-
-  const loadSandboxPreset = useCallback(
+  const loadCreatePreset = useCallback(
     (id: string) => {
       setActiveSongId(null);
+      activeSongIdRef.current = null;
       const preset =
         SANDBOX_PRESETS.find((p) => p.id === id) ?? SANDBOX_PRESETS[0];
       worldRef.current = createWorldFromPreset(preset);
@@ -653,9 +597,11 @@ export const App: React.FC = () => {
       rhythmEngine.setBpm(preset.bpm);
       setBpm(preset.bpm);
       setIsPlaying(false);
+      setFollowBall(false);
+      followedMarbleIdRef.current = null;
+      cameraRef.current = { zoom: 1, focusX: STAGE_W * 0.5, focusY: STAGE_H * 0.5 };
+      setZoomPct(100);
       setSelectedId(null);
-      setShowHint(false);
-      setWinBannerVisible(false);
       setActiveTool("marimba");
       syncUi();
     },
@@ -666,13 +612,14 @@ export const App: React.FC = () => {
     (
       newWorld: WorldState,
       songId: string,
-      timbre?: MelodicInstrumentId
+      timbre?: MelodicInstrumentId,
+      autoPlay = true
     ) => {
       rhythmEngine.stop();
       worldRef.current = newWorld;
       undoStackRef.current = [];
       redoStackRef.current = [];
-      setMode("sandbox");
+      setMode("songs");
       // Sculpted songs use bit-exact ballistics calibrated with world forces disabled
       setWorldPhysicsEnabled(false);
       worldPhysicsEnabledRef.current = false;
@@ -692,18 +639,51 @@ export const App: React.FC = () => {
       synthEngine.setBpm(newWorld.bpm);
       rhythmEngine.setBpm(newWorld.bpm);
       setBpm(newWorld.bpm);
-      setIsPlaying(true);
+      setIsPlaying(autoPlay);
       setFollowBall(true);
       followedMarbleIdRef.current = null;
       cameraRef.current = { zoom: 0.66, focusX: STAGE_W * 0.5, focusY: 220 };
       setZoomPct(66);
       setSelectedId(null);
-      setShowHint(false);
-      setWinBannerVisible(false);
       setShowTip(false);
       syncUi();
     },
     [syncUi]
+  );
+
+  const loadSongById = useCallback(
+    (songId: string, autoPlay = true) => {
+      const custom = customSongsRef.current.find((c) => c.id === songId);
+      if (custom) {
+        const timbre = activeSongTimbreRef.current ?? custom.leadVoice;
+        const w = sculptMarbleSong(draftToMarbleSongDef(custom), timbre);
+        handleLoadSongWorld(w, custom.id, timbre, autoPlay);
+        return;
+      }
+      const builtIn =
+        MARBLE_SONGS.find((s) => s.id === songId) ?? DEFAULT_SONG;
+      const timbre = activeSongTimbreRef.current;
+      const w = sculptMarbleSong(builtIn, timbre);
+      handleLoadSongWorld(w, builtIn.id, timbre, autoPlay);
+    },
+    [handleLoadSongWorld]
+  );
+
+  const handleSelectRelativeSong = useCallback(
+    (delta: -1 | 1) => {
+      synthEngine.unlock();
+      synthEngine.playUiTick();
+      const playlistIds = [
+        ...customSongsRef.current.map((c) => c.id),
+        ...MARBLE_SONGS.map((s) => s.id),
+      ];
+      if (playlistIds.length === 0) return;
+      const curIdx = playlistIds.indexOf(activeSongIdRef.current ?? "");
+      const startIdx = curIdx >= 0 ? curIdx : 0;
+      const nextIdx = (startIdx + delta + playlistIds.length) % playlistIds.length;
+      loadSongById(playlistIds[nextIdx], true);
+    },
+    [loadSongById]
   );
 
   const resculptActiveSong = useCallback(
@@ -742,18 +722,23 @@ export const App: React.FC = () => {
   }, [resculptActiveSong]);
 
   const handleChangeMode = useCallback(
-    (nextMode: "puzzle" | "sandbox") => {
+    (nextMode: "songs" | "create") => {
+      if (nextMode === modeRef.current) return;
       synthEngine.unlock();
       synthEngine.playUiTick();
       setMode(nextMode);
-      setWorldPhysicsEnabled(nextMode === "sandbox");
-      if (nextMode === "puzzle") {
-        loadPuzzleLevel(levelIndexRef.current);
+      setWorldPhysicsEnabled(nextMode === "create");
+      if (nextMode === "songs") {
+        const targetId =
+          activeSongIdRef.current ??
+          customSongsRef.current[0]?.id ??
+          DEFAULT_SONG.id;
+        loadSongById(targetId, false);
       } else {
-        loadSandboxPreset(presetId);
+        loadCreatePreset(presetId);
       }
     },
-    [loadPuzzleLevel, loadSandboxPreset, presetId]
+    [loadCreatePreset, loadSongById, presetId]
   );
 
   const pushUndo = useCallback(() => {
@@ -796,8 +781,8 @@ export const App: React.FC = () => {
     const splIdx = world.splitters.findIndex((s) => s.id === id && !s.locked);
     const railIdx = (world.rails ?? []).findIndex((r) => r.id === id && !r.locked);
     const emIdx =
-      modeRef.current === "sandbox" && world.emitters.length > 1
-        ? world.emitters.findIndex((e) => e.id === id)
+      world.emitters.length > 1
+        ? world.emitters.findIndex((e) => e.id === id && !e.locked)
         : -1;
 
     if (bIdx < 0 && bmpIdx < 0 && splIdx < 0 && railIdx < 0 && emIdx < 0) return;
@@ -834,33 +819,34 @@ export const App: React.FC = () => {
   const handleResetOrClear = useCallback(() => {
     synthEngine.unlock();
     synthEngine.playUiTick();
-    if (modeRef.current === "puzzle") {
-      loadPuzzleLevel(levelIndexRef.current);
-    } else {
-      pushUndo();
-      const w = worldRef.current;
-      w.bars = [];
-      w.bumpers = [];
-      w.splitters = [];
-      w.rails = [];
-      w.marbles = [];
-      w.emitters = [
-        {
-          id: `em_${Date.now()}`,
-          x: 500,
-          y: 95,
-          vx: 0,
-          vy: 0,
-          beatInterval: 2,
-          phaseOffset: 0,
-          nextEmitBeat: 0,
-        },
-      ];
-      setIsPlaying(false);
+    if (modeRef.current === "songs" && activeSongIdRef.current) {
+      resculptActiveSong();
       setSelectedId(null);
-      syncUi();
+      return;
     }
-  }, [loadPuzzleLevel, pushUndo, syncUi]);
+    pushUndo();
+    const w = worldRef.current;
+    w.bars = [];
+    w.bumpers = [];
+    w.splitters = [];
+    w.rails = [];
+    w.marbles = [];
+    w.emitters = [
+      {
+        id: `em_${Date.now()}`,
+        x: 500,
+        y: 95,
+        vx: 0,
+        vy: 0,
+        beatInterval: 2,
+        phaseOffset: 0,
+        nextEmitBeat: 0,
+      },
+    ];
+    setIsPlaying(false);
+    setSelectedId(null);
+    syncUi();
+  }, [pushUndo, resculptActiveSong, syncUi]);
 
   const handleShareLink = useCallback(async () => {
     const hash = encodeSandboxShareHash(worldRef.current);
@@ -904,8 +890,6 @@ export const App: React.FC = () => {
         handleDeleteSelected();
       } else if (e.key.toLowerCase() === "r") {
         handleResetOrClear();
-      } else if (e.key.toLowerCase() === "h" && modeRef.current === "puzzle") {
-        setShowHint((v) => !v);
       } else if (e.key.toLowerCase() === "f") {
         setFollowBall((v) => !v);
       } else if (e.key === "0") {
@@ -988,17 +972,9 @@ export const App: React.FC = () => {
 
         for (const ev of events) {
           if (ev.type === "bar_hit") {
-            const barTone = getStyledBarTone(
-              ev.barId,
-              ev.material,
-              instrumentStyleManager.getActiveSelection().barStyle
-            );
-            const color = ev.silentCue
-              ? "rgba(181, 176, 189, 0.45)"
-              : barTone.css;
             if (!ev.silentCue) {
               renderer3dRef.current?.onBarCollision(ev.barId, ev.x, ev.y, ev.speed);
-              const noteName = synthEngine.playBarHit(
+              synthEngine.playBarHit(
                 ev.material,
                 ev.length,
                 world.scaleId,
@@ -1037,24 +1013,7 @@ export const App: React.FC = () => {
                   ev.fixedMidi
                 );
               }
-              world.popups.push({
-                x: ev.x,
-                y: ev.y - 12,
-                text: noteName,
-                color,
-                age: 0,
-                duration: 0.65,
-              });
             }
-            world.ripples.push({
-              x: ev.x,
-              y: ev.y,
-              color,
-              age: 0,
-              duration: ev.silentCue ? 0.32 : 0.48,
-              maxRadius: ev.silentCue ? 22 : 34 + Math.min(24, ev.speed * 0.04),
-              doubleRing: !ev.silentCue && (ev.material === "brass" || ev.material === "ceramic"),
-            });
           } else if (ev.type === "bumper_hit") {
             if (!ev.silentCue) {
               synthEngine.playBumperHit(ev.x, ev.speed, eventWhen);
@@ -1114,25 +1073,6 @@ export const App: React.FC = () => {
               maxRadius: 46,
               doubleRing: true,
             });
-          } else if (ev.type === "level_win") {
-            synthEngine.playWinArpeggio(world.scaleId);
-            setWinBannerVisible(true);
-            const lvlId = LEVELS[levelIndexRef.current]?.id;
-            if (lvlId) {
-              setCompletedIds((prev) => {
-                if (prev.includes(lvlId)) return prev;
-                const next = [...prev, lvlId];
-                try {
-                  localStorage.setItem(
-                    COMPLETED_STORAGE_KEY,
-                    JSON.stringify(next)
-                  );
-                } catch {
-                  // ignore storage quota errors
-                }
-                return next;
-              });
-            }
           }
         }
       }
@@ -1228,18 +1168,13 @@ export const App: React.FC = () => {
           reactive.leadMarbleY = world.marbles[0].y;
         }
 
-        const hintOverlay =
-          modeRef.current === "puzzle" && showHintRef.current
-            ? LEVELS[levelIndexRef.current]?.hintSolution ?? null
-            : null;
-
         const renderOpts = {
           mode: modeRef.current,
           selectedId: selectedIdRef.current,
           hoveredId: hoveredIdRef.current,
           showGhost,
           ghostBranches,
-          hintOverlay,
+          hintOverlay: null,
           draftBar,
           interpAlpha,
           followedMarbleId: followBallRef.current
@@ -1357,12 +1292,11 @@ export const App: React.FC = () => {
       }
     }
 
-    if (modeRef.current === "sandbox") {
-      for (let i = world.emitters.length - 1; i >= 0; i--) {
-        const em = world.emitters[i];
-        if (distSq(wx, wy, em.x, em.y) <= 24 * 24) {
-          return { kind: "emitter" as const, item: em };
-        }
+    for (let i = world.emitters.length - 1; i >= 0; i--) {
+      const em = world.emitters[i];
+      if (em.locked) continue;
+      if (distSq(wx, wy, em.x, em.y) <= 24 * 24) {
+        return { kind: "emitter" as const, item: em };
       }
     }
 
@@ -1526,15 +1460,7 @@ export const App: React.FC = () => {
     }
 
     setSelectedId(null);
-    const clamped = clampToWorkspace(pt.x, pt.y, vpRef.current, mode);
-    const rem = computeRemainingBudget();
-
-    if (mode === "puzzle") {
-      const left = rem[activeTool] ?? 0;
-      if (left <= 0) {
-        return;
-      }
-    }
+    const clamped = clampToWorkspace(pt.x, pt.y, vpRef.current);
 
     if (isMaterialTool(activeTool)) {
       dragRef.current = {
@@ -1574,7 +1500,7 @@ export const App: React.FC = () => {
         if (!w.rails) w.rails = [];
         w.rails.push(newRail);
         synthEngine.playUiTick();
-      } else if (activeTool === "emitter" && mode === "sandbox") {
+      } else if (activeTool === "emitter") {
         w.emitters.push({
           id: newId,
           x: clamped.x,
@@ -1600,7 +1526,7 @@ export const App: React.FC = () => {
       (is3dRef.current && renderer3dRef.current
         ? renderer3dRef.current.screenToStage(e.clientX, e.clientY, rect)
         : null) ?? screenToWorld(vpRef.current, e.clientX - rect.left, e.clientY - rect.top);
-    const clamped = clampToWorkspace(pt.x, pt.y, vpRef.current, mode);
+    const clamped = clampToWorkspace(pt.x, pt.y, vpRef.current);
     const drag = dragRef.current;
 
     if (drag.kind === "none") {
@@ -1759,11 +1685,10 @@ export const App: React.FC = () => {
       w.bumpers.some((b) => b.id === selectedId && !b.locked) ||
       w.splitters.some((s) => s.id === selectedId && !s.locked) ||
       (w.rails ?? []).some((r) => r.id === selectedId && !r.locked) ||
-      (mode === "sandbox" &&
-        w.emitters.length > 1 &&
-        w.emitters.some((e) => e.id === selectedId))
+      (w.emitters.length > 1 &&
+        w.emitters.some((e) => e.id === selectedId && !e.locked))
     );
-  }, [selectedId, mode, levelIndex]);
+  }, [selectedId, mode]);
 
   const handleCanvasWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
@@ -1813,11 +1738,8 @@ export const App: React.FC = () => {
         }
         mode={mode}
         onChangeMode={handleChangeMode}
-        levelIndex={levelIndex}
-        onSelectLevel={loadPuzzleLevel}
-        completedIds={completedIds}
         presetId={presetId}
-        onSelectPreset={loadSandboxPreset}
+        onSelectPreset={loadCreatePreset}
         scaleId={scaleId}
         onChangeScale={(nextScale) => {
           synthEngine.unlock();
@@ -1847,13 +1769,18 @@ export const App: React.FC = () => {
         activeSongTimbre={activeSongTimbre}
         isPlaying={isPlaying}
         customSongs={customSongs}
+        onSelectRelativeSong={handleSelectRelativeSong}
         onLoadSongWorld={handleLoadSongWorld}
         onOpenStudio={(draft) => {
           setStudioDraft(draft ?? null);
           setStudioOpen(true);
         }}
         onDeleteCustomSong={(id) => {
-          setCustomSongs(deleteCustomSong(id));
+          const next = deleteCustomSong(id);
+          setCustomSongs(next);
+          if (activeSongIdRef.current === id) {
+            loadSongById(next[0]?.id ?? DEFAULT_SONG.id, false);
+          }
         }}
         galleryOpen={galleryOpen}
         onOpenGallery={() => {
@@ -1901,8 +1828,7 @@ export const App: React.FC = () => {
         />
       )}
 
-      {mode === "sandbox" &&
-        !studioOpen &&
+      {!studioOpen &&
         selectedId &&
         (() => {
           const bar = worldRef.current.bars.find((b) => b.id === selectedId);
@@ -1936,12 +1862,6 @@ export const App: React.FC = () => {
           }
           return null;
         })()}
-
-      {mode === "puzzle" && (
-        <div className="hud-subtitle-pill">
-          {locale === "vi" ? currentLevel.subtitleVi : currentLevel.subtitleEn}
-        </div>
-      )}
 
       <canvas
         ref={canvas3dRef}
@@ -2330,15 +2250,6 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {winBannerVisible && mode === "puzzle" && (
-        <WinBanner
-          t={t}
-          hasNext={levelIndex < LEVELS.length - 1}
-          onKeepListening={() => setWinBannerVisible(false)}
-          onNextTrack={() => loadPuzzleLevel(levelIndex + 1)}
-        />
-      )}
-
       <DockBar
         t={t}
         mode={mode}
@@ -2350,7 +2261,6 @@ export const App: React.FC = () => {
           synthEngine.playUiTick();
           setActiveTool(tool);
         }}
-        remainingBudget={remainingBudget}
         hasSelection={hasSelection}
         onDeleteSelected={handleDeleteSelected}
         canUndo={undoStackRef.current.length > 0}
@@ -2358,11 +2268,9 @@ export const App: React.FC = () => {
         onUndo={handleUndo}
         onRedo={handleRedo}
         onResetOrClear={handleResetOrClear}
-        showHint={showHint}
-        onToggleHint={() => setShowHint((v) => !v)}
         onShareLink={handleShareLink}
         shareCopied={shareCopied}
-        showTip={showTip && mode === "puzzle" && levelIndex === 0}
+        showTip={showTip && mode === "create"}
       />
     </div>
   );

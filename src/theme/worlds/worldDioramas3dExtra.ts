@@ -1,120 +1,121 @@
 import * as THREE from "three";
 import type { BackgroundThemeId, GraphicsQuality } from "../backgroundThemes.ts";
-import { createWashiPaperMaterial } from "../../engine/craftPbrShaders.ts";
 import {
-  buildModularTower,
-  createWorldSpaceLeafSystem,
-  type ModularWindowSlot,
-} from "./worldAtmosphereShaders3d.ts";
+  createAmbientMoteField,
+  createAtmosphericHorizonShader,
+  createBeveledArchPortal,
+  createCurvedArchitecturalRib,
+  createFlutedAcousticBay,
+  createPrecisionRing,
+  createSmoothHorizonRidge,
+  createVolumetricLightCurtainShader,
+  makeBrushedMetalMaterial,
+  makeMatteArchitecturalMaterial,
+} from "./architecturalPrimitives3d.ts";
+import { markRole } from "./worldComposition.ts";
 import { createStainedGlassRoseShader, createSunDiscShader } from "./worldShaders3d.ts";
 import {
   createBackdropMaterial,
   disposeObjectDeep,
   makeOpacityController,
-  makeSeededRandom,
   type WorldDiorama3D,
 } from "./worldShared3d.ts";
 
-/* ================================================================== */
-/*  04. SOLSTICE DESERT — Dunes, Mirage Sun, Sandstone Arch, Dust     */
-/* ================================================================== */
+/**
+ * Tailored Architectural Builders for the remaining 13 worlds:
+ * solstice_desert, winter_letter, glass_cathedral, cloud_kingdom, pixel_paradise,
+ * amber_forest, celestial_observatory, paper_dreams, golden_reverie,
+ * upside_down_city, liquid_world, mushroom_valley, ink_horizon.
+ */
 
 function createSolsticeDesert(quality: GraphicsQuality): WorldDiorama3D {
   const group = new THREE.Group();
   const backdropMaterial = createBackdropMaterial("solstice_desert");
-  const sunMat = createSunDiscShader("#FFF2B8", "#E67936");
-  sunMat.userData.__keepTransparent = true;
-  const shaderMats = [backdropMaterial, sunMat];
+  const shaderMats: THREE.ShaderMaterial[] = [backdropMaterial];
 
-  // Giant Mirage Solstice Sun + outer brass halo
-  const sunDisc = new THREE.Mesh(new THREE.PlaneGeometry(460, 460), sunMat);
-  sunDisc.position.set(140, 95, -420);
-  group.add(sunDisc);
-
-  // Layered Rolling Sand Dune Waves spanning bottom frame
-  const duneColors = [0xa85532, 0xc7713b, 0xdf954e, 0x7c3b22];
-  const makeDune = (
-    x: number,
-    crestY: number,
-    z: number,
-    halfW: number,
-    crestH: number,
-    skewX: number,
-    colHex: number
-  ) => {
-    const sh = new THREE.Shape();
-    sh.moveTo(-halfW, -1100);
-    sh.lineTo(-halfW, crestY - crestH * 0.55);
-    sh.quadraticCurveTo(skewX, crestY + crestH, halfW, crestY - crestH * 0.45);
-    sh.lineTo(halfW, -1100);
-    sh.closePath();
-    const mat = new THREE.MeshStandardMaterial({
-      color: colHex,
-      roughness: 0.92,
-      metalness: 0.04,
-    });
-    const m = new THREE.Mesh(new THREE.ShapeGeometry(sh, 32), mat);
-    m.position.set(x, 0, z);
-    return m;
-  };
-  group.add(
-    makeDune(-420, -415, -330, 2400, 95, -120, duneColors[0]),
-    makeDune(460, -425, -300, 2400, 90, 140, duneColors[0]),
-    makeDune(-180, -465, -240, 2400, 82, 90, duneColors[1]),
-    makeDune(380, -490, -200, 2400, 76, -110, duneColors[2]),
-    makeDune(40, -535, -165, 2600, 68, 40, duneColors[3])
-  );
-
-  // Weathered Sandstone Arch flanking left desert shelf
-  const archMat = new THREE.MeshStandardMaterial({ color: 0x914628, roughness: 0.94, metalness: 0.04 });
-  const arch = new THREE.Mesh(new THREE.TorusGeometry(135, 22, 10, 26, Math.PI), archMat);
-  arch.position.set(-485, -435, -175);
-  arch.rotation.z = 0.06;
+  // Monolithic warm sandstone architectural arch framing the outer flanks
+  const sandstoneMat = makeMatteArchitecturalMaterial(0x7c483a, { roughness: 0.88 });
+  const arch = createBeveledArchPortal({
+    outerWidth: 1680,
+    outerHeight: 1120,
+    openingWidth: 1220,
+    openingHeight: 920,
+    depth: 26,
+    bevelSize: 4.5,
+    style: "semicircular",
+    material: sandstoneMat,
+  });
+  arch.position.set(0, -18, -320);
+  markRole(arch, "landmark");
   group.add(arch);
 
-  // Wind-blown golden sand particles
-  const count = quality === "low" ? 28 : 64;
-  const sandMat = new THREE.MeshBasicMaterial({
-    color: 0xffd79b,
-    transparent: true,
-    opacity: 0.42,
-    toneMapped: false,
-  });
-  sandMat.userData.__keepTransparent = true;
-  const sandInst = new THREE.InstancedMesh(new THREE.BoxGeometry(10, 1.4, 1.4), sandMat, count);
-  const rand = makeSeededRandom(404);
-  const seeds = Array.from({ length: count }, () => ({
-    x: (rand() - 0.5) * 1600,
-    y: -460 + rand() * 580,
-    z: -70 - rand() * 120,
-    speed: 65 + rand() * 75,
-    phase: rand() * Math.PI * 2,
-  }));
-  const dummy = new THREE.Object3D();
-  group.add(sandInst);
+  // Glowing golden-apricot solstice sun disc
+  const sunMat = createSunDiscShader("#ffdfa8", "#d67d54");
+  shaderMats.push(sunMat);
+  const sun = new THREE.Mesh(new THREE.PlaneGeometry(380, 380), sunMat);
+  sun.position.set(280, 95, -560);
+  markRole(sun, "landmark");
+  group.add(sun);
 
-  const setOp = makeOpacityController(group, shaderMats);
+  // Three smooth wind-swept dune ridges (continuous splines, zero faceted cones)
+  const dune1 = createSmoothHorizonRidge({
+    width: 2400,
+    baseHeight: 120,
+    peaks: [
+      [-0.38, 120],
+      [-0.08, 60],
+      [0.22, 138],
+      [0.44, 92],
+    ],
+    material: makeMatteArchitecturalMaterial(0xb46d52, { roughness: 0.90 }),
+  });
+  dune1.position.set(0, -430, -520);
+  markRole(dune1, "landmark");
+  group.add(dune1);
+
+  const dune2 = createSmoothHorizonRidge({
+    width: 2200,
+    baseHeight: 90,
+    peaks: [
+      [-0.42, 95],
+      [-0.14, 118],
+      [0.18, 58],
+      [0.40, 108],
+    ],
+    material: makeMatteArchitecturalMaterial(0x8c503e, { roughness: 0.88 }),
+  });
+  dune2.position.set(0, -440, -420);
+  markRole(dune2, "detail");
+  group.add(dune2);
+
+  // Warm sand-mist motes
+  const motes = createAmbientMoteField({
+    count: quality === "high" ? 26 : 12,
+    seed: 401,
+    colorHex: 0xdca874,
+    emissiveHex: 0x7c4624,
+    opacity: 0.44,
+    shape: "sphere",
+    driftMode: "float",
+    speed: 14,
+    sizeMin: 1.6,
+    sizeMax: 3.2,
+  });
+  markRole(motes.mesh, "detail");
+  group.add(motes.mesh);
+
+  const setOpacity = makeOpacityController(group, shaderMats);
+
   return {
     id: "solstice_desert",
     group,
     backdropMaterial,
-    setOpacity: setOp,
-    update(dt, clock, fx, fyThree) {
+    setOpacity,
+    update(dt, clock, fx, fyThree, audioEnergy) {
       backdropMaterial.uniforms.uTime.value = clock;
       sunMat.uniforms.uTime.value = clock;
       group.position.set(fx, fyThree, 0);
-
-      for (let i = 0; i < count; i++) {
-        const p = seeds[i];
-        p.x += p.speed * dt;
-        if (p.x > 820) p.x = -820;
-        dummy.position.set(p.x, p.y + Math.sin(clock * 1.4 + p.phase) * 7, p.z);
-        dummy.rotation.set(0, 0, -0.05);
-        dummy.scale.setScalar(1);
-        dummy.updateMatrix();
-        sandInst.setMatrixAt(i, dummy.matrix);
-      }
-      sandInst.instanceMatrix.needsUpdate = true;
+      motes.update(dt, clock, audioEnergy);
     },
     dispose() {
       disposeObjectDeep(group);
@@ -123,135 +124,133 @@ function createSolsticeDesert(quality: GraphicsQuality): WorldDiorama3D {
   };
 }
 
-/* ================================================================== */
-/*  05. WINTER LETTER — Snowy Pines, Warm Hearth Cabin, Falling Snow  */
-/* ================================================================== */
-
 function createWinterLetter(quality: GraphicsQuality): WorldDiorama3D {
+  // Serene Nordic twilight architectural observatory — zero cone trees or box cabins!
   const group = new THREE.Group();
   const backdropMaterial = createBackdropMaterial("winter_letter");
-  const shaderMats = [backdropMaterial];
+  const shaderMats: THREE.ShaderMaterial[] = [backdropMaterial];
 
-  // Snow-blanketed valley slopes lowered so pines & cabin sit cleanly above snowline
-  const snowHillMat = new THREE.MeshStandardMaterial({ color: 0xcfe0f0, roughness: 0.85, metalness: 0.02 });
-  const backSlopeMat = new THREE.MeshStandardMaterial({ color: 0x617d9c, roughness: 0.9, metalness: 0.02 });
-  const h1 = new THREE.Mesh(new THREE.SphereGeometry(720, 28, 12, 0, Math.PI * 2, 0, Math.PI * 0.45), backSlopeMat);
-  h1.scale.set(2.0, 0.22, 0.25);
-  h1.position.set(-340, -615, -300);
-  const h2 = new THREE.Mesh(new THREE.SphereGeometry(780, 28, 12, 0, Math.PI * 2, 0, Math.PI * 0.45), snowHillMat);
-  h2.scale.set(2.2, 0.22, 0.25);
-  h2.position.set(240, -625, -215);
-  group.add(h1, h2);
-
-  // Instanced Evergreen Pine Forest with frost caps standing above snow ridges
-  const pinePositions = [-660, -570, -310, 320, 415, 510, 620, 700];
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x263244, roughness: 0.9 });
-  const snowCapMat = new THREE.MeshStandardMaterial({ color: 0xe4eef8, roughness: 0.8 });
-  pinePositions.forEach((px, idx) => {
-    const scale = 0.85 + (idx % 3) * 0.28;
-    const py = -475 - (idx % 2) * 16;
-    const pz = -165 - (idx % 3) * 18;
-    const pg = new THREE.Group();
-    const c1 = new THREE.Mesh(new THREE.ConeGeometry(42, 76, 7), trunkMat);
-    c1.position.y = 30;
-    const c2 = new THREE.Mesh(new THREE.ConeGeometry(31, 64, 7), trunkMat);
-    c2.position.y = 66;
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(22, 42, 7), snowCapMat);
-    cap.position.y = 84;
-    pg.add(c1, c2, cap);
-    pg.position.set(px, py, pz);
-    pg.scale.setScalar(scale);
-    group.add(pg);
+  const nordicFrostMat = makeMatteArchitecturalMaterial(0x8ea4be, { roughness: 0.82 });
+  const hearthTrimMat = makeBrushedMetalMaterial(0xd4a46c, {
+    roughness: 0.46,
+    emissiveHex: 0x9c6a34,
+    emissiveIntensity: 0.22,
   });
 
-  // Cozy Timber A-Frame Cabin on left snow knoll with glowing hearth windows & chimney smoke
-  const cabin = new THREE.Group();
-  cabin.position.set(-455, -430, -140);
-  const woodMat = new THREE.MeshStandardMaterial({ color: 0x3b2822, roughness: 0.88 });
-  const body = new THREE.Mesh(new THREE.BoxGeometry(118, 66, 60), woodMat);
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(88, 62, 4), snowCapMat);
-  roof.rotation.y = Math.PI / 4;
-  roof.position.y = 58;
-  const chimney = new THREE.Mesh(new THREE.BoxGeometry(16, 42, 16), woodMat);
-  chimney.position.set(34, 62, 0);
-  const windowMat = new THREE.MeshBasicMaterial({
-    color: 0xffb356,
-    transparent: true,
-    opacity: 0.96,
-    toneMapped: false,
+  // Slender frosted Nordic arch framing the crisp morning vista
+  const windowArch = createBeveledArchPortal({
+    outerWidth: 2100,
+    outerHeight: 1180,
+    openingWidth: 1560,
+    openingHeight: 960,
+    depth: 22,
+    bevelSize: 4,
+    style: "minimal_portal",
+    material: nordicFrostMat,
   });
-  windowMat.userData.__keepTransparent = true;
-  const win1 = new THREE.Mesh(new THREE.PlaneGeometry(24, 28), windowMat);
-  win1.position.set(-22, 0, 31);
-  const win2 = new THREE.Mesh(new THREE.PlaneGeometry(24, 28), windowMat);
-  win2.position.set(22, 0, 31);
-  cabin.add(body, roof, chimney, win1, win2);
-  group.add(cabin);
+  windowArch.position.set(0, -14, -330);
+  markRole(windowArch, "landmark");
+  group.add(windowArch);
 
-  // Rising chimney smoke spheres
-  const smokeMat = new THREE.MeshBasicMaterial({
-    color: 0xd4e2f0,
-    transparent: true,
-    opacity: 0.28,
-    depthWrite: false,
-  });
-  smokeMat.userData.__keepTransparent = true;
-  const smokePuffs = Array.from({ length: 6 }, (_, i) => {
-    const m = new THREE.Mesh(new THREE.SphereGeometry(11 + i * 2.5, 10, 8), smokeMat.clone());
-    m.material.userData.__keepTransparent = true;
-    group.add(m);
-    return { mesh: m, offset: i / 6 };
-  });
+  // Subtle warm brass hearth trim inset along inner lower sill
+  const sillTrim = new THREE.Mesh(new THREE.BoxGeometry(1540, 4, 6), hearthTrimMat);
+  sillTrim.position.set(0, -440, -314);
+  markRole(sillTrim, "accent");
+  group.add(sillTrim);
 
-  // 3D Falling Snowflakes (InstancedMesh)
-  const snowCount = quality === "low" ? 45 : 105;
-  const snowMat = new THREE.MeshBasicMaterial({
-    color: 0xf4f8ff,
-    transparent: true,
-    opacity: 0.72,
-    toneMapped: false,
+  // Smooth frost-blue alpine snow ridges receding softly into winter mist
+  const ridgeFar = createSmoothHorizonRidge({
+    width: 2400,
+    baseHeight: 135,
+    peaks: [
+      [-0.40, 175],
+      [-0.14, 96],
+      [0.16, 152],
+      [0.42, 185],
+    ],
+    material: makeMatteArchitecturalMaterial(0xa4b8d0, { roughness: 0.90 }),
   });
-  snowMat.userData.__keepTransparent = true;
-  const snowInst = new THREE.InstancedMesh(new THREE.SphereGeometry(2.6, 6, 6), snowMat, snowCount);
-  const rand = makeSeededRandom(505);
-  const seeds = Array.from({ length: snowCount }, () => ({
-    x: (rand() - 0.5) * 1650,
-    y: (rand() - 0.5) * 950 - 60,
-    z: -55 - rand() * 140,
-    fall: 28 + rand() * 34,
-    phase: rand() * Math.PI * 2,
-    scale: 0.55 + rand() * 0.75,
-  }));
-  const dummy = new THREE.Object3D();
-  group.add(snowInst);
+  ridgeFar.position.set(0, -430, -560);
+  markRole(ridgeFar, "landmark");
+  group.add(ridgeFar);
 
-  const setOp = makeOpacityController(group, shaderMats);
+  const ridgeNear = createSmoothHorizonRidge({
+    width: 2200,
+    baseHeight: 90,
+    peaks: [
+      [-0.44, 118],
+      [-0.18, 65],
+      [0.24, 82],
+      [0.45, 130],
+    ],
+    material: makeMatteArchitecturalMaterial(0x889fb9, { roughness: 0.88 }),
+  });
+  ridgeNear.position.set(0, -445, -440);
+  markRole(ridgeNear, "detail");
+  group.add(ridgeNear);
+
+  // Soft translucent winter morning light veil across upper sky
+  const auroraMat = createVolumetricLightCurtainShader({
+    topHex: "#eef6ff",
+    bottomHex: "#b8cde4",
+    slant: -0.16,
+    density: 6.5,
+    speed: 0.14,
+    opacity: 0.16,
+    additive: false,
+  });
+  shaderMats.push(auroraMat);
+  const aurora = new THREE.Mesh(new THREE.PlaneGeometry(1900, 700), auroraMat);
+  aurora.position.set(0, 180, -520);
+  markRole(aurora, "accent");
+  group.add(aurora);
+
+  // Quiet pale snow-mist basin
+  const mistMat = createAtmosphericHorizonShader({
+    nearHex: "#9cb2ca",
+    farHex: "#c8d7e8",
+    shimmerHex: "#f4f8ff",
+    mode: "mist",
+    opacity: 0.62,
+  });
+  shaderMats.push(mistMat);
+  const mistPlane = new THREE.Mesh(new THREE.PlaneGeometry(2300, 620), mistMat);
+  mistPlane.rotation.x = -Math.PI * 0.42;
+  mistPlane.position.set(0, -370, -550);
+  markRole(mistPlane, "detail");
+  group.add(mistPlane);
+
+  // Delicate slow-falling snow motes
+  const snow = createAmbientMoteField({
+    count: quality === "high" ? 36 : 16,
+    seed: 502,
+    colorHex: 0xffffff,
+    emissiveHex: 0xc2d6ec,
+    opacity: 0.70,
+    shape: "sphere",
+    driftMode: "fall",
+    speed: 14,
+    sizeMin: 1.8,
+    sizeMax: 3.6,
+  });
+  markRole(snow.mesh, "detail");
+  group.add(snow.mesh);
+
+  const setOpacity = makeOpacityController(group, shaderMats);
+
   return {
     id: "winter_letter",
     group,
     backdropMaterial,
-    setOpacity: setOp,
-    update(dt, clock, fx, fyThree) {
+    setOpacity,
+    update(dt, clock, fx, fyThree, audioEnergy) {
       backdropMaterial.uniforms.uTime.value = clock;
+      auroraMat.uniforms.uTime.value = clock;
+      auroraMat.uniforms.uAudio.value = audioEnergy;
+      mistMat.uniforms.uTime.value = clock;
+      mistMat.uniforms.uAudio.value = audioEnergy;
       group.position.set(fx, fyThree, 0);
-
-      for (const sm of smokePuffs) {
-        const life = (clock * 0.2 + sm.offset) % 1;
-        sm.mesh.position.set(-421 + life * 48 + Math.sin(clock * 1.5 + life * 4) * 8, -345 + life * 130, -140);
-        sm.mesh.scale.setScalar(0.6 + life * 1.3);
-        (sm.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - life) * 0.25;
-      }
-
-      for (let i = 0; i < snowCount; i++) {
-        const p = seeds[i];
-        p.y -= p.fall * dt;
-        if (p.y < -520) p.y = 400;
-        dummy.position.set(p.x + Math.sin(clock * 1.2 + p.phase) * 16 - (clock * 8) % 80, p.y, p.z);
-        dummy.scale.setScalar(p.scale);
-        dummy.updateMatrix();
-        snowInst.setMatrixAt(i, dummy.matrix);
-      }
-      snowInst.instanceMatrix.needsUpdate = true;
+      snow.update(dt, clock, audioEnergy);
     },
     dispose() {
       disposeObjectDeep(group);
@@ -259,113 +258,114 @@ function createWinterLetter(quality: GraphicsQuality): WorldDiorama3D {
     },
   };
 }
-
-/* ================================================================== */
-/*  06. GLASS CATHEDRAL — Gothic Arches, Rose Window, Light Shafts    */
-/* ================================================================== */
 
 function createGlassCathedral(quality: GraphicsQuality): WorldDiorama3D {
   const group = new THREE.Group();
   const backdropMaterial = createBackdropMaterial("glass_cathedral");
+  const shaderMats: THREE.ShaderMaterial[] = [backdropMaterial];
+
+  const stoneMat = makeMatteArchitecturalMaterial(0x1b172b, { roughness: 0.86 });
+  const ribStoneMat = makeMatteArchitecturalMaterial(0x28223d, { roughness: 0.82 });
+
+  // Soaring pointed Gothic stone arch framing portal
+  const gothicArch = createBeveledArchPortal({
+    outerWidth: 1680,
+    outerHeight: 1140,
+    openingWidth: 1120,
+    openingHeight: 920,
+    depth: 32,
+    bevelSize: 5,
+    style: "gothic",
+    material: stoneMat,
+  });
+  gothicArch.position.set(0, -18, -320);
+  markRole(gothicArch, "landmark");
+  group.add(gothicArch);
+
+  // Recessed secondary Gothic nave vault behind the primary portal
+  const innerVault = createBeveledArchPortal({
+    outerWidth: 1560,
+    outerHeight: 1080,
+    openingWidth: 880,
+    openingHeight: 790,
+    depth: 22,
+    bevelSize: 4,
+    style: "gothic",
+    material: ribStoneMat,
+  });
+  innerVault.position.set(0, -25, -440);
+  markRole(innerVault, "detail");
+  group.add(innerVault);
+
+  // Polychrome stained-glass rose window nestled high in the far apse
   const roseMat = createStainedGlassRoseShader();
-  roseMat.userData.__keepTransparent = true;
-  const shaderMats = [backdropMaterial, roseMat];
+  shaderMats.push(roseMat);
+  const roseMesh = new THREE.Mesh(new THREE.PlaneGeometry(340, 340), roseMat);
+  roseMesh.position.set(0, 125, -510);
+  markRole(roseMesh, "landmark");
+  group.add(roseMesh);
 
-  // Giant Gothic Stained-Glass Rose Window centered high in upper vault
-  const roseWindow = new THREE.Mesh(new THREE.CircleGeometry(210, 48), roseMat);
-  roseWindow.position.set(45, 70, -255);
-  roseWindow.userData.__focusOpacityScale = 0.34;
-  group.add(roseWindow);
-
-  // Carved Stone Gothic Pillars & Pointed Vault Arches framing stage
-  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x242038, roughness: 0.85, metalness: 0.12 });
-  for (const px of [-620, -455, 535, 700]) {
-    const pillar = new THREE.Mesh(new THREE.CylinderGeometry(24, 28, 1200, 8), stoneMat);
-    pillar.position.set(px, -120, -175);
-    group.add(pillar);
-  }
-  const archLeft = new THREE.Mesh(new THREE.TorusGeometry(280, 18, 8, 28, Math.PI), stoneMat);
-  archLeft.position.set(-455, 160, -190);
-  archLeft.rotation.z = -0.1;
-  const archRight = new THREE.Mesh(new THREE.TorusGeometry(280, 18, 8, 28, Math.PI), stoneMat);
-  archRight.position.set(535, 160, -190);
-  archRight.rotation.z = 0.1;
-  group.add(archLeft, archRight);
-
-  // Diagonal Polychrome Light Beams radiating from Rose Window
-  const beamColors = [0xe8487a, 0x3fa8f2, 0xf2bf48, 0x9c62f4];
-  const beams: Array<{ mesh: THREE.Mesh; baseOp: number; phase: number }> = [];
-  beamColors.forEach((hex, idx) => {
-    const mat = new THREE.MeshBasicMaterial({
-      color: hex,
-      transparent: true,
-      opacity: 0.12,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-    mat.userData.__keepTransparent = true;
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(150, 980), mat);
-    m.position.set(-150 + idx * 140, -140, -195 - idx * 8);
-    m.rotation.z = -0.35 + idx * 0.14;
-    m.userData.__focusOpacityScale = 0.22;
-    group.add(m);
-    beams.push({ mesh: m, baseOp: 0.11, phase: idx * 1.4 });
+  // Restrained diagonal stained-glass light curtain
+  const lightCurtain = createVolumetricLightCurtainShader({
+    topHex: "#c988a8",
+    bottomHex: "#3a5a8a",
+    slant: 0.24,
+    density: 9.0,
+    speed: 0.14,
+    opacity: 0.14,
   });
+  shaderMats.push(lightCurtain);
+  const shaftPlane = new THREE.Mesh(new THREE.PlaneGeometry(1600, 960), lightCurtain);
+  shaftPlane.position.set(0, 10, -480);
+  markRole(shaftPlane, "accent");
+  group.add(shaftPlane);
 
-  // Floating luminous polychrome dust motes inside cathedral beams
-  const moteCount = quality === "low" ? 20 : 45;
-  const moteMat = new THREE.MeshBasicMaterial({
-    color: 0xf4dcf8,
-    transparent: true,
-    opacity: 0.45,
-    toneMapped: false,
+  // Honed dark stone cathedral floor shimmer
+  const floorMat = createAtmosphericHorizonShader({
+    nearHex: "#100d1b",
+    farHex: "#201a34",
+    shimmerHex: "#9e749e",
+    mode: "obsidian",
+    opacity: 0.62,
   });
-  moteMat.userData.__keepTransparent = true;
-  const moteInst = new THREE.InstancedMesh(new THREE.SphereGeometry(2.2, 6, 6), moteMat, moteCount);
-  const rand = makeSeededRandom(606);
-  const seeds = Array.from({ length: moteCount }, () => ({
-    x: (rand() - 0.5) * 1400,
-    y: (rand() - 0.5) * 760 - 90,
-    z: -80 - rand() * 110,
-    phase: rand() * Math.PI * 2,
-  }));
-  const dummy = new THREE.Object3D();
-  group.add(moteInst);
+  shaderMats.push(floorMat);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(2100, 620), floorMat);
+  floor.rotation.x = -Math.PI * 0.42;
+  floor.position.set(0, -375, -550);
+  markRole(floor, "detail");
+  group.add(floor);
 
-  const setOp = makeOpacityController(group, shaderMats);
+  const motes = createAmbientMoteField({
+    count: quality === "high" ? 24 : 12,
+    seed: 603,
+    colorHex: 0xd8c4e4,
+    emissiveHex: 0x70548c,
+    opacity: 0.42,
+    shape: "sphere",
+    driftMode: "float",
+    speed: 9,
+    sizeMin: 1.6,
+    sizeMax: 3.0,
+  });
+  markRole(motes.mesh, "detail");
+  group.add(motes.mesh);
+
+  const setOpacity = makeOpacityController(group, shaderMats);
+
   return {
     id: "glass_cathedral",
     group,
     backdropMaterial,
-    setOpacity: setOp,
-    update(_dt, clock, fx, fyThree, audioEnergy) {
+    setOpacity,
+    update(dt, clock, fx, fyThree, audioEnergy) {
       backdropMaterial.uniforms.uTime.value = clock;
       roseMat.uniforms.uTime.value = clock;
+      lightCurtain.uniforms.uTime.value = clock;
+      lightCurtain.uniforms.uAudio.value = audioEnergy;
+      floorMat.uniforms.uTime.value = clock;
+      floorMat.uniforms.uAudio.value = audioEnergy;
       group.position.set(fx, fyThree, 0);
-
-      for (const b of beams) {
-        const mat = b.mesh.material as THREE.MeshBasicMaterial;
-        const fMult =
-          typeof mat.userData.__focusOpacityMult === "number"
-            ? mat.userData.__focusOpacityMult
-            : 1;
-        mat.opacity =
-          (b.baseOp + Math.sin(clock * 0.8 + b.phase) * 0.03 + audioEnergy * 0.08) * fMult;
-      }
-
-      for (let i = 0; i < moteCount; i++) {
-        const m = seeds[i];
-        dummy.position.set(
-          m.x + Math.sin(clock * 0.35 + m.phase) * 20,
-          m.y + Math.cos(clock * 0.3 + m.phase) * 22,
-          m.z
-        );
-        dummy.scale.setScalar(0.75 + 0.35 * Math.sin(clock * 1.8 + m.phase));
-        dummy.updateMatrix();
-        moteInst.setMatrixAt(i, dummy.matrix);
-      }
-      moteInst.instanceMatrix.needsUpdate = true;
+      motes.update(dt, clock, audioEnergy);
     },
     dispose() {
       disposeObjectDeep(group);
@@ -373,102 +373,99 @@ function createGlassCathedral(quality: GraphicsQuality): WorldDiorama3D {
     },
   };
 }
-
-/* ================================================================== */
-/*  07. CLOUD KINGDOM — Sculpted Cumulus, Pastel Sky, Golden Spires   */
-/* ================================================================== */
 
 function createCloudKingdom(quality: GraphicsQuality): WorldDiorama3D {
   const group = new THREE.Group();
   const backdropMaterial = createBackdropMaterial("cloud_kingdom");
-  const shaderMats = [backdropMaterial];
+  const shaderMats: THREE.ShaderMaterial[] = [backdropMaterial];
 
-  const cloudTopMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72, metalness: 0.02 });
-  const cloudWarmMat = new THREE.MeshStandardMaterial({ color: 0xfbe3ea, roughness: 0.76, metalness: 0.02 });
-  const ivoryMat = new THREE.MeshStandardMaterial({ color: 0xf4efe8, roughness: 0.45, metalness: 0.12 });
-  const goldMat = new THREE.MeshStandardMaterial({ color: 0xe6b966, roughness: 0.32, metalness: 0.78 });
+  // Airy dawn ivory-marble architectural colonnade along outer flanks
+  const ivorySlateMat = makeMatteArchitecturalMaterial(0xbec6d6, { roughness: 0.80 });
+  const goldTrimMat = makeBrushedMetalMaterial(0xd2b486, { roughness: 0.44, metalness: 0.62 });
 
-  const clouds: Array<{ node: THREE.Group; baseX: number; baseY: number; speed: number }> = [];
-  const makeCumulus = (cx: number, cy: number, cz: number, scale: number, withSpire: boolean) => {
-    const cg = new THREE.Group();
-    const puffs: Array<[number, number, number, number, boolean]> = [
-      [0, 12, 0, 58, true],
-      [-55, -2, -6, 46, true],
-      [58, 0, -4, 48, false],
-      [-105, -14, -10, 34, false],
-      [108, -12, -8, 36, false],
-    ];
-    for (const [px, py, pz, pr, top] of puffs) {
-      const s = new THREE.Mesh(new THREE.SphereGeometry(pr, 16, 12), top ? cloudTopMat : cloudWarmMat);
-      s.scale.set(1.25, 0.76, 0.65);
-      s.position.set(px, py, pz);
-      cg.add(s);
-    }
-    if (withSpire) {
-      const tower = new THREE.Mesh(new THREE.CylinderGeometry(16, 22, 92, 12), ivoryMat);
-      tower.position.set(0, 74, -4);
-      const dome = new THREE.Mesh(new THREE.ConeGeometry(22, 46, 12), goldMat);
-      dome.position.set(0, 140, -4);
-      cg.add(tower, dome);
-    }
-    cg.position.set(cx, cy, cz);
-    cg.scale.setScalar(scale);
-    group.add(cg);
-    clouds.push({ node: cg, baseX: cx, baseY: cy, speed: 0.4 + scale * 0.18 });
-  };
+  for (const side of [-1, 1]) {
+    const bay = createFlutedAcousticBay({
+      slatCount: 6,
+      width: 112,
+      height: 820,
+      slatDepth: 16,
+      material: ivorySlateMat,
+    });
+    bay.position.set(side * 655, 0, -345);
+    markRole(bay, "landmark");
+    group.add(bay);
 
-  makeCumulus(-500, 155, -185, 1.0, false);
-  makeCumulus(525, 145, -195, 1.1, true);
-  makeCumulus(-455, -395, -165, 1.25, true);
-  makeCumulus(470, -430, -175, 1.35, false);
-  makeCumulus(55, -480, -240, 1.45, false);
+    const archRib = createCurvedArchitecturalRib({
+      points: [
+        new THREE.Vector3(side * 655, -360, -335),
+        new THREE.Vector3(side * 595, 120, -355),
+        new THREE.Vector3(side * 425, 390, -385),
+      ],
+      radius: 4.5,
+      material: goldTrimMat,
+    });
+    markRole(archRib, "accent");
+    group.add(archRib);
+  }
 
-  // Soft breeze sunlit motes
-  const count = quality === "low" ? 20 : 42;
-  const moteMat = new THREE.MeshBasicMaterial({
-    color: 0xffffff,
-    transparent: true,
-    opacity: 0.55,
-    toneMapped: false,
+  // Silky layered dawn cloud-bank ridges (continuous smooth contours, zero puff balls)
+  const bankFar = createSmoothHorizonRidge({
+    width: 2400,
+    baseHeight: 110,
+    peaks: [
+      [-0.36, 95],
+      [-0.10, 130],
+      [0.20, 88],
+      [0.42, 118],
+    ],
+    material: makeMatteArchitecturalMaterial(0xcbc4d2, { roughness: 0.92 }),
   });
-  moteMat.userData.__keepTransparent = true;
-  const motes = new THREE.InstancedMesh(new THREE.SphereGeometry(2.2, 6, 6), moteMat, count);
-  const rand = makeSeededRandom(707);
-  const seeds = Array.from({ length: count }, () => ({
-    x: (rand() - 0.5) * 1500,
-    y: (rand() - 0.5) * 850 - 80,
-    z: -70 - rand() * 110,
-    speed: 22 + rand() * 20,
-    phase: rand() * Math.PI * 2,
-  }));
-  const dummy = new THREE.Object3D();
-  group.add(motes);
+  bankFar.position.set(0, -430, -540);
+  markRole(bankFar, "landmark");
+  group.add(bankFar);
 
-  const setOp = makeOpacityController(group, shaderMats);
+  const mistMat = createAtmosphericHorizonShader({
+    nearHex: "#bcb8cb",
+    farHex: "#e6dce2",
+    shimmerHex: "#fff4ec",
+    mode: "mist",
+    opacity: 0.68,
+  });
+  shaderMats.push(mistMat);
+  const mistFloor = new THREE.Mesh(new THREE.PlaneGeometry(2400, 620), mistMat);
+  mistFloor.rotation.x = -Math.PI * 0.42;
+  mistFloor.position.set(0, -355, -545);
+  markRole(mistFloor, "landmark");
+  group.add(mistFloor);
+
+  const motes = createAmbientMoteField({
+    count: quality === "high" ? 26 : 12,
+    seed: 704,
+    colorHex: 0xfff6ee,
+    emissiveHex: 0xd0d8ea,
+    opacity: 0.62,
+    shape: "sphere",
+    driftMode: "float",
+    speed: 10,
+    sizeMin: 1.8,
+    sizeMax: 3.4,
+  });
+  markRole(motes.mesh, "detail");
+  group.add(motes.mesh);
+
+  const setOpacity = makeOpacityController(group, shaderMats);
+
   return {
     id: "cloud_kingdom",
     group,
     backdropMaterial,
-    setOpacity: setOp,
-    update(dt, clock, fx, fyThree) {
+    setOpacity,
+    update(dt, clock, fx, fyThree, audioEnergy) {
       backdropMaterial.uniforms.uTime.value = clock;
+      mistMat.uniforms.uTime.value = clock;
+      mistMat.uniforms.uAudio.value = audioEnergy;
       group.position.set(fx, fyThree, 0);
-
-      for (const c of clouds) {
-        c.node.position.x = c.baseX + Math.sin(clock * 0.25 * c.speed) * 28;
-        c.node.position.y = c.baseY + Math.cos(clock * 0.35 * c.speed) * 12;
-      }
-
-      for (let i = 0; i < count; i++) {
-        const m = seeds[i];
-        m.x += m.speed * dt;
-        if (m.x > 780) m.x = -780;
-        dummy.position.set(m.x, m.y + Math.sin(clock + m.phase) * 10, m.z);
-        dummy.scale.setScalar(0.8);
-        dummy.updateMatrix();
-        motes.setMatrixAt(i, dummy.matrix);
-      }
-      motes.instanceMatrix.needsUpdate = true;
+      motes.update(dt, clock, audioEnergy);
     },
     dispose() {
       disposeObjectDeep(group);
@@ -476,85 +473,75 @@ function createCloudKingdom(quality: GraphicsQuality): WorldDiorama3D {
     },
   };
 }
-
-/* ================================================================== */
-/*  08. PIXEL PARADISE — Voxel Floating Islands, Stepped Waterfall    */
-/* ================================================================== */
 
 function createPixelParadise(quality: GraphicsQuality): WorldDiorama3D {
   const group = new THREE.Group();
   const backdropMaterial = createBackdropMaterial("pixel_paradise");
-  const shaderMats = [backdropMaterial];
+  const shaderMats: THREE.ShaderMaterial[] = [backdropMaterial];
 
-  // Voxel Floating Islands constructed from InstancedMesh sharp boxes
-  const voxels: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number; hex: number }> = [
-    // Left grass island + earth underside
-    { x: -500, y: -360, z: -155, sx: 260, sy: 34, sz: 50, hex: 0x00e436 },
-    { x: -500, y: -405, z: -158, sx: 220, sy: 56, sz: 46, hex: 0xab5236 },
-    { x: -500, y: -455, z: -160, sx: 140, sy: 44, sz: 40, hex: 0x742f29 },
-    // Right grass island + waterfall cliff
-    { x: 520, y: -340, z: -155, sx: 280, sy: 34, sz: 50, hex: 0x00e436 },
-    { x: 520, y: -385, z: -158, sx: 240, sy: 56, sz: 46, hex: 0xab5236 },
-    { x: 520, y: -435, z: -160, sx: 150, sy: 44, sz: 40, hex: 0x742f29 },
-    // Blocky white pixel clouds overhead
-    { x: -460, y: 205, z: -195, sx: 180, sy: 38, sz: 24, hex: 0xfff1e8 },
-    { x: -460, y: 238, z: -195, sx: 105, sy: 30, sz: 24, hex: 0xfff1e8 },
-    { x: 480, y: 190, z: -195, sx: 195, sy: 38, sz: 24, hex: 0xfff1e8 },
-    { x: 480, y: 225, z: -195, sx: 110, sy: 30, sz: 24, hex: 0xfff1e8 },
-    // Distant gold 8-bit sun square top center-right
-    { x: 180, y: 185, z: -260, sx: 88, sy: 88, sz: 12, hex: 0xffec27 },
-  ];
+  const indigoMat = makeMatteArchitecturalMaterial(0x4a6f94, { roughness: 0.84 });
+  const tealAccent = makeMatteArchitecturalMaterial(0x63989c, { roughness: 0.80 });
+  const goldAccent = makeBrushedMetalMaterial(0xdac678, { roughness: 0.50, metalness: 0.52 });
 
-  const boxMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
-  const voxMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), boxMat, voxels.length);
-  const dummy = new THREE.Object3D();
-  const c = new THREE.Color();
-  voxels.forEach((v, i) => {
-    dummy.position.set(v.x, v.y, v.z);
-    dummy.scale.set(v.sx, v.sy, v.sz);
-    dummy.updateMatrix();
-    voxMesh.setMatrixAt(i, dummy.matrix);
-    c.setHex(v.hex);
-    voxMesh.setColorAt(i, c);
+  // Clean stepped minimalist 16-bit architectural monolith terraces strictly on outer flanks
+  const terraces = new THREE.Group();
+  terraces.position.set(0, 0, -390);
+  for (const side of [-1, 1]) {
+    const step1 = new THREE.Mesh(new THREE.BoxGeometry(220, 320, 20), indigoMat);
+    step1.position.set(side * 620, -240, 0);
+    const step2 = new THREE.Mesh(new THREE.BoxGeometry(150, 210, 20), tealAccent);
+    step2.position.set(side * 550, -295, -24);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(220, 6, 22), goldAccent);
+    cap.position.set(side * 620, -78, 0);
+    terraces.add(step1, step2, cap);
+  }
+  markRole(terraces, "landmark");
+  group.add(terraces);
+
+  // Calm stepped horizon water plane
+  const waterMat = createAtmosphericHorizonShader({
+    nearHex: "#486e8c",
+    farHex: "#7ca2b8",
+    shimmerHex: "#cde6dc",
+    mode: "water",
+    opacity: 0.62,
   });
-  if (voxMesh.instanceColor) voxMesh.instanceColor.needsUpdate = true;
-  group.add(voxMesh);
+  shaderMats.push(waterMat);
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(2300, 620), waterMat);
+  water.rotation.x = -Math.PI * 0.42;
+  water.position.set(0, -360, -550);
+  markRole(water, "landmark");
+  group.add(water);
 
-  // Animated stepped voxel waterfall + 8-bit square sparkles
-  const wfCount = quality === "low" ? 14 : 28;
-  const wfInst = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(20, 20, 14),
-    new THREE.MeshBasicMaterial({ color: 0x56d8ff, toneMapped: false }),
-    wfCount
-  );
-  const wfSeeds = Array.from({ length: wfCount }, (_, i) => ({
-    x: (i % 2 === 0 ? 445 : -435) + ((i * 19) % 36) - 18,
-    offset: (i * 0.13) % 1,
-    speed: 0.42 + (i % 3) * 0.08,
-  }));
-  group.add(wfInst);
+  // Sparse crisp chiptune square star motes
+  const pixelStars = createAmbientMoteField({
+    count: quality === "high" ? 24 : 12,
+    seed: 805,
+    colorHex: 0xd0c684,
+    emissiveHex: 0x5c9c84,
+    opacity: 0.48,
+    shape: "square",
+    driftMode: "float",
+    speed: 9,
+    sizeMin: 2.0,
+    sizeMax: 3.4,
+  });
+  markRole(pixelStars.mesh, "detail");
+  group.add(pixelStars.mesh);
 
-  const setOp = makeOpacityController(group, shaderMats);
+  const setOpacity = makeOpacityController(group, shaderMats);
+
   return {
     id: "pixel_paradise",
     group,
     backdropMaterial,
-    setOpacity: setOp,
-    update(_dt, clock, fx, fyThree) {
+    setOpacity,
+    update(dt, clock, fx, fyThree, audioEnergy) {
       backdropMaterial.uniforms.uTime.value = clock;
+      waterMat.uniforms.uTime.value = clock;
+      waterMat.uniforms.uAudio.value = audioEnergy;
       group.position.set(fx, fyThree, 0);
-
-      for (let i = 0; i < wfCount; i++) {
-        const w = wfSeeds[i];
-        const frac = (clock * w.speed + w.offset) % 1;
-        // Quantized 8-bit stepped motion
-        const yStepped = Math.round((-355 - frac * 220) / 14) * 14;
-        dummy.position.set(w.x, yStepped, -140);
-        dummy.scale.setScalar(1);
-        dummy.updateMatrix();
-        wfInst.setMatrixAt(i, dummy.matrix);
-      }
-      wfInst.instanceMatrix.needsUpdate = true;
+      pixelStars.update(dt, clock, audioEnergy);
     },
     dispose() {
       disposeObjectDeep(group);
@@ -562,144 +549,186 @@ function createPixelParadise(quality: GraphicsQuality): WorldDiorama3D {
     },
   };
 }
-
-/* ================================================================== */
-/*  09. AMBER FOREST — Autumn Woods, Sun Shafts, Falling Maple Leaves */
-/* ================================================================== */
 
 function createAmberForest(quality: GraphicsQuality): WorldDiorama3D {
   const group = new THREE.Group();
   const backdropMaterial = createBackdropMaterial("amber_forest");
-  const shaderMats = [backdropMaterial];
+  const shaderMats: THREE.ShaderMaterial[] = [backdropMaterial];
 
-  // Silhouette woodland trunks flanking left & right edges (crepuscular sky rays shine between them!)
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x2b170c, roughness: 0.92 });
-  for (const tx of [-720, -585, -495, 510, 625, 745]) {
-    const t = new THREE.Mesh(new THREE.CylinderGeometry(18, 28, 1200, 10), trunkMat);
-    t.position.set(tx, -80, -180 - Math.abs(tx) * 0.08);
-    group.add(t);
+  // Tall, clean architectural cedar trunk columns strictly framing far outer flanks
+  const barkDark = makeMatteArchitecturalMaterial(0x28170d, { roughness: 0.88 });
+  const barkMid = makeMatteArchitecturalMaterial(0x3a2212, { roughness: 0.86 });
+
+  const groveFrame = new THREE.Group();
+  groveFrame.position.set(0, 0, -340);
+  const trunks: Array<[number, number, number, THREE.Material]> = [
+    [-640, 26, 980, barkDark],
+    [-540, 18, 940, barkMid],
+    [540, 18, 940, barkMid],
+    [640, 26, 980, barkDark],
+  ];
+  for (const [x, r, h, mat] of trunks) {
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.82, r * 1.12, h, 16), mat);
+    col.position.set(x, -20, 0);
+    groveFrame.add(col);
   }
+  markRole(groveFrame, "landmark");
+  group.add(groveFrame);
 
-  // True world-space cupped 3D maple leaves (3d-falling-leaves: front/back shading + soft wrap fade)
-  const leafCount = quality === "low" ? 28 : 58;
-  const leafSystem = createWorldSpaceLeafSystem({
-    kind: "maple",
-    count: leafCount,
-    palette: [0xe86424, 0xf2a838, 0xc83a22, 0xd88228],
-    backTintHex: 0xa45e36,
-    sunTransmitHex: 0xffb85c,
-    seed: 909,
-    windX: 12,
-    fallSpeedRange: [24, 48],
-    scaleRange: [0.76, 1.36],
+  // Smooth autumn ridge silhouette
+  const ridge = createSmoothHorizonRidge({
+    width: 2400,
+    baseHeight: 95,
+    peaks: [
+      [-0.38, 120],
+      [-0.08, 65],
+      [0.24, 110],
+      [0.44, 140],
+    ],
+    material: makeMatteArchitecturalMaterial(0x2e1b10, { roughness: 0.90 }),
   });
-  group.add(leafSystem.mesh);
+  ridge.position.set(0, -430, -520);
+  markRole(ridge, "landmark");
+  group.add(ridge);
 
-  const setOp = makeOpacityController(group, shaderMats);
+  // Warm diagonal woodland sunbeams
+  const sunCurtain = createVolumetricLightCurtainShader({
+    topHex: "#dca256",
+    bottomHex: "#3a2010",
+    slant: 0.26,
+    density: 8.5,
+    speed: 0.14,
+    opacity: 0.16,
+  });
+  shaderMats.push(sunCurtain);
+  const beams = new THREE.Mesh(new THREE.PlaneGeometry(1700, 960), sunCurtain);
+  beams.position.set(0, 20, -470);
+  markRole(beams, "accent");
+  group.add(beams);
+
+  // Drifting autumn maple petals
+  const leaves = createAmbientMoteField({
+    count: quality === "high" ? 28 : 14,
+    seed: 906,
+    colorHex: 0xd98a42,
+    emissiveHex: 0x7c3e14,
+    opacity: 0.56,
+    shape: "petal",
+    driftMode: "fall",
+    speed: 15,
+    sizeMin: 3.0,
+    sizeMax: 5.5,
+  });
+  markRole(leaves.mesh, "detail");
+  group.add(leaves.mesh);
+
+  const setOpacity = makeOpacityController(group, shaderMats);
+
   return {
     id: "amber_forest",
     group,
     backdropMaterial,
-    setOpacity: setOp,
-    update(dt, clock, fx, fyThree) {
+    setOpacity,
+    update(dt, clock, fx, fyThree, audioEnergy) {
       backdropMaterial.uniforms.uTime.value = clock;
+      sunCurtain.uniforms.uTime.value = clock;
+      sunCurtain.uniforms.uAudio.value = audioEnergy;
       group.position.set(fx, fyThree, 0);
-      leafSystem.update(dt, clock, fx, fyThree);
+      leaves.update(dt, clock, audioEnergy);
     },
     dispose() {
-      leafSystem.dispose();
       disposeObjectDeep(group);
       backdropMaterial.dispose();
     },
   };
 }
-
-/* ================================================================== */
-/*  10. CELESTIAL OBSERVATORY — Rotating Brass Armillary & Stars      */
-/* ================================================================== */
 
 function createCelestialObservatory(quality: GraphicsQuality): WorldDiorama3D {
   const group = new THREE.Group();
   const backdropMaterial = createBackdropMaterial("celestial_observatory");
-  const shaderMats = [backdropMaterial];
+  const shaderMats: THREE.ShaderMaterial[] = [backdropMaterial];
 
-  const brassMat = new THREE.MeshStandardMaterial({
-    color: 0xd8b062,
-    roughness: 0.28,
-    metalness: 0.86,
-  });
+  const domeSlate = makeMatteArchitecturalMaterial(0x131b32, { roughness: 0.82 });
+  const antiqueBrass = makeBrushedMetalMaterial(0xb49254, { roughness: 0.42, metalness: 0.74 });
 
-  // Giant Multi-Axis Antique Brass Armillary Sphere on right-back vault
+  // Swept curved planetarium dome ribs flanking left and right
+  const dome = new THREE.Group();
+  dome.position.set(0, 0, -320);
+  for (const side of [-1, 1]) {
+    const rib = createCurvedArchitecturalRib({
+      points: [
+        new THREE.Vector3(side * 660, -420, 10),
+        new THREE.Vector3(side * 620, 0, -15),
+        new THREE.Vector3(side * 480, 340, -40),
+        new THREE.Vector3(side * 220, 470, -60),
+      ],
+      radius: 13,
+      material: domeSlate,
+    });
+    dome.add(rib);
+  }
+  markRole(dome, "landmark");
+  group.add(dome);
+
+  // Precision rotating antique brass armillary gimbals recessed in upper-right vista
   const armillary = new THREE.Group();
-  armillary.position.set(395, -105, -200);
-  const ring1 = new THREE.Mesh(new THREE.TorusGeometry(215, 4.2, 12, 72), brassMat);
-  const ring2 = new THREE.Mesh(new THREE.TorusGeometry(182, 3.8, 12, 64), brassMat);
-  const ring3 = new THREE.Mesh(new THREE.TorusGeometry(148, 3.5, 12, 56), brassMat);
-  const coreSun = new THREE.Mesh(
-    new THREE.SphereGeometry(26, 20, 16),
-    new THREE.MeshBasicMaterial({ color: 0xffe4a8, toneMapped: false })
-  );
-  armillary.add(ring1, ring2, ring3, coreSun);
+  armillary.position.set(340, 48, -440);
+
+  const g1 = createPrecisionRing({
+    radius: 260,
+    tubeRadius: 4.0,
+    material: antiqueBrass,
+    tickCount: 36,
+  });
+  const g2 = createPrecisionRing({
+    radius: 205,
+    tubeRadius: 3.2,
+    material: antiqueBrass,
+    tickCount: 24,
+  });
+  g2.rotation.x = 0.72;
+
+  const g3 = createPrecisionRing({
+    radius: 148,
+    tubeRadius: 2.6,
+    material: antiqueBrass,
+    tickCount: 12,
+  });
+  g3.rotation.y = 0.85;
+
+  armillary.add(g1, g2, g3);
+  markRole(armillary, "landmark");
   group.add(armillary);
 
-  // Orbiting miniature celestial planet on left-top flank
-  const planet = new THREE.Mesh(
-    new THREE.SphereGeometry(42, 24, 18),
-    new THREE.MeshStandardMaterial({ color: 0x708ab8, roughness: 0.6, metalness: 0.2 })
-  );
-  planet.position.set(-465, 115, -185);
-  const planetRing = new THREE.Mesh(new THREE.TorusGeometry(68, 2.2, 8, 48), brassMat);
-  planetRing.rotation.set(1.2, 0.4, 0.2);
-  planet.add(planetRing);
-  group.add(planet);
-
-  // Twinkling constellation field (InstancedMesh star diamonds)
-  const starCount = quality === "low" ? 36 : 78;
-  const starMat = new THREE.MeshBasicMaterial({
-    color: 0xf4efe2,
-    transparent: true,
-    opacity: 0.78,
-    toneMapped: false,
+  const stars = createAmbientMoteField({
+    count: quality === "high" ? 30 : 14,
+    seed: 1007,
+    colorHex: 0xe2d6b6,
+    emissiveHex: 0x806c44,
+    opacity: 0.48,
+    shape: "sphere",
+    driftMode: "orbit",
+    speed: 6,
+    sizeMin: 1.5,
+    sizeMax: 3.0,
   });
-  starMat.userData.__keepTransparent = true;
-  const starInst = new THREE.InstancedMesh(new THREE.OctahedronGeometry(2.8, 0), starMat, starCount);
-  const rand = makeSeededRandom(1010);
-  const seeds = Array.from({ length: starCount }, () => ({
-    x: (rand() - 0.5) * 1600,
-    y: (rand() - 0.5) * 900 - 80,
-    z: -160 - rand() * 180,
-    phase: rand() * Math.PI * 2,
-  }));
-  const dummy = new THREE.Object3D();
-  group.add(starInst);
+  markRole(stars.mesh, "detail");
+  group.add(stars.mesh);
 
-  const setOp = makeOpacityController(group, shaderMats);
+  const setOpacity = makeOpacityController(group, shaderMats);
+
   return {
     id: "celestial_observatory",
     group,
     backdropMaterial,
-    setOpacity: setOp,
-    update(dt, clock, fx, fyThree) {
+    setOpacity,
+    update(dt, clock, fx, fyThree, audioEnergy) {
       backdropMaterial.uniforms.uTime.value = clock;
       group.position.set(fx, fyThree, 0);
-
-      ring1.rotation.y += dt * 0.16;
-      ring1.rotation.x = 0.42;
-      ring2.rotation.x += dt * 0.24;
-      ring2.rotation.y = -0.3;
-      ring3.rotation.z += dt * 0.32;
-      ring3.rotation.x = 0.85;
-      planet.rotation.y += dt * 0.12;
-
-      for (let i = 0; i < starCount; i++) {
-        const s = seeds[i];
-        const tw = 0.45 + 0.55 * Math.sin(clock * 2.2 + s.phase);
-        dummy.position.set(s.x, s.y, s.z);
-        dummy.scale.setScalar(tw);
-        dummy.updateMatrix();
-        starInst.setMatrixAt(i, dummy.matrix);
-      }
-      starInst.instanceMatrix.needsUpdate = true;
+      g1.rotation.z = clock * 0.04;
+      g2.rotation.y = clock * 0.065;
+      g3.rotation.x = clock * 0.08;
+      stars.update(dt, clock, audioEnergy);
     },
     dispose() {
       disposeObjectDeep(group);
@@ -708,134 +737,104 @@ function createCelestialObservatory(quality: GraphicsQuality): WorldDiorama3D {
   };
 }
 
-/* ================================================================== */
-/*  11. PAPER DREAMS — Cut-Paper Hills, Twine Sun & Origami Birds     */
-/* ================================================================== */
-
-function createPaperDreams(_quality: GraphicsQuality): WorldDiorama3D {
+function createPaperDreams(quality: GraphicsQuality): WorldDiorama3D {
+  // Gallery-grade dark vellum & clay architectural relief installation
   const group = new THREE.Group();
   const backdropMaterial = createBackdropMaterial("paper_dreams");
-  const shaderMats = [backdropMaterial];
+  const shaderMats: THREE.ShaderMaterial[] = [backdropMaterial];
 
-  // Stacked multi-layer washi cut-paper hills with organic torn deckle contours & backlit fibres (3d-paper-material)
-  const layerSpecs: Array<[number, number, number, number, number, number]> = [
-    [-460, -430, -280, 0xe4d8c4, 1300, 11.1],
-    [450, -455, -240, 0xdac8b0, 1350, 22.3],
-    [-120, -490, -195, 0xcab69d, 1600, 33.7],
-    [220, -545, -155, 0x5c8592, 1800, 44.9],
+  const layers: Array<{ z: number; hex: number; base: number; peaks: Array<[number, number]> }> = [
+    {
+      z: -540,
+      hex: 0xd4c0ac,
+      base: 140,
+      peaks: [
+        [-0.36, 145],
+        [-0.08, 92],
+        [0.24, 155],
+        [0.46, 110],
+      ],
+    },
+    {
+      z: -450,
+      hex: 0xc2ab96,
+      base: 105,
+      peaks: [
+        [-0.42, 110],
+        [-0.12, 128],
+        [0.18, 72],
+        [0.40, 125],
+      ],
+    },
+    {
+      z: -360,
+      hex: 0xae9680,
+      base: 76,
+      peaks: [
+        [-0.34, 80],
+        [0.05, 62],
+        [0.36, 98],
+      ],
+    },
   ];
-  for (const [lx, ly, lz, hex, w, seed] of layerSpecs) {
-    const rand = makeSeededRandom(Math.floor(seed * 100));
-    const frontMat = createWashiPaperMaterial({
-      tintHex: hex,
-      backLightHex: 0xffe4b8,
-      translucency: 0.28,
-      edgeToast: 0.34,
-      seed,
+
+  layers.forEach((layer, idx) => {
+    const ridge = createSmoothHorizonRidge({
+      width: 2400,
+      baseHeight: layer.base,
+      peaks: layer.peaks,
+      material: makeMatteArchitecturalMaterial(layer.hex, { roughness: 0.92 }),
+      thickness: 8,
     });
-    const backTint = new THREE.Color(hex).multiplyScalar(0.86).getHex();
-    const edgeLayerMat = createWashiPaperMaterial({
-      tintHex: backTint,
-      backLightHex: 0xffd7a4,
-      translucency: 0.14,
-      edgeToast: 0.18,
-      seed: seed + 1.7,
-    });
-    const shadowMat = new THREE.MeshBasicMaterial({ color: 0x564231, transparent: true, opacity: 0.2 });
-    shadowMat.userData.__keepTransparent = true;
-
-    // Multi-segment organic torn deckle hill contour (runs straight, turns, runs again — never a CSS wave)
-    const hw = 2400;
-    const peakH = w * 0.125;
-    const segs = 44;
-    const sh = new THREE.Shape();
-    sh.moveTo(-hw, -1100);
-    let tearDrift = 0;
-    for (let s = 0; s <= segs; s++) {
-      const f = s / segs;
-      const x = -hw + f * hw * 2;
-      const u = f * 2 - 1;
-      const hillBaseY = ly + peakH * (1 - u * u) - peakH * 0.35;
-      tearDrift = tearDrift * 0.65 + (rand() - 0.5) * 14;
-      sh.lineTo(x, hillBaseY + tearDrift);
-    }
-    sh.lineTo(hw, -1100);
-    sh.closePath();
-    const hillGeo = new THREE.ShapeGeometry(sh, 1);
-
-    // 3-layer offset paper thickness + cast shadow against backdrop (3d-paper-material)
-    const drop = new THREE.Mesh(hillGeo, shadowMat);
-    drop.position.set(lx + 11, 8, lz - 5);
-    const layerBack = new THREE.Mesh(hillGeo, edgeLayerMat);
-    layerBack.position.set(lx, 1.8, lz - 2.6);
-    const layerMid = new THREE.Mesh(hillGeo, edgeLayerMat);
-    layerMid.position.set(lx, 0.9, lz - 1.3);
-    const hill = new THREE.Mesh(hillGeo, frontMat);
-    hill.position.set(lx, 0, lz);
-    group.add(drop, layerBack, layerMid, hill);
-  }
-
-  // Hand-torn backlit washi sun hung on fine twine top-right
-  const sunRig = new THREE.Group();
-  sunRig.position.set(490, 155, -150);
-  const twine = new THREE.Mesh(new THREE.BoxGeometry(2, 260, 1), new THREE.MeshBasicMaterial({ color: 0x9b8672 }));
-  twine.position.y = 130;
-  const sunPaperMat = createWashiPaperMaterial({
-    tintHex: 0xe68460,
-    backLightHex: 0xffd090,
-    translucency: 0.52,
-    edgeToast: 0.22,
-    seed: 77.4,
+    ridge.position.set(0, -440, layer.z);
+    markRole(ridge, idx === 0 ? "landmark" : "detail");
+    group.add(ridge);
   });
-  const sunPaper = new THREE.Mesh(new THREE.CylinderGeometry(58, 58, 4.5, 32), sunPaperMat);
-  sunPaper.rotation.x = Math.PI / 2;
-  sunRig.add(twine, sunPaper);
-  group.add(sunRig);
 
-  // Folded multi-layer washi origami birds with backlit fibre glow
-  const makeBird = (bx: number, by: number, bz: number, hex: number, seed: number) => {
-    const bg = new THREE.Group();
-    const mat = createWashiPaperMaterial({
-      tintHex: hex,
-      backLightHex: 0xfff0d4,
-      translucency: 0.36,
-      edgeToast: 0.16,
-      seed,
-      side: THREE.DoubleSide,
-    });
-    const wingShape = new THREE.Shape();
-    wingShape.moveTo(-26, 4);
-    wingShape.lineTo(0, -10);
-    wingShape.lineTo(26, 4);
-    wingShape.lineTo(0, 14);
-    wingShape.closePath();
-    const wingGeo = new THREE.ShapeGeometry(wingShape);
-    const front = new THREE.Mesh(wingGeo, mat);
-    const back = new THREE.Mesh(wingGeo, mat);
-    back.position.z = -1.1;
-    bg.add(front, back);
-    bg.position.set(bx, by, bz);
-    bg.rotation.set(0.35, 0, 0.12);
-    group.add(bg);
-    return { mesh: bg, baseX: bx, baseY: by };
-  };
-  const bird1 = makeBird(-420, 145, -135, 0xfaf5eb, 91.2);
-  const bird2 = makeBird(-320, 95, -155, 0xeadbc8, 95.8);
+  // Minimalist terracotta vellum disc suspended by a hairline filament on upper right
+  const mobile = new THREE.Group();
+  mobile.position.set(420, 155, -420);
+  const disc = new THREE.Mesh(
+    new THREE.CylinderGeometry(72, 72, 6, 48),
+    makeMatteArchitecturalMaterial(0xc8785c, { roughness: 0.84 })
+  );
+  disc.rotation.x = Math.PI * 0.5;
+  const thread = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.9, 0.9, 340, 6),
+    makeBrushedMetalMaterial(0x9e8876, { roughness: 0.55 })
+  );
+  thread.position.y = 240;
+  mobile.add(disc, thread);
+  markRole(mobile, "landmark");
+  group.add(mobile);
 
-  const setOp = makeOpacityController(group, shaderMats);
+  const motes = createAmbientMoteField({
+    count: quality === "high" ? 22 : 10,
+    seed: 1108,
+    colorHex: 0xd6bfa8,
+    emissiveHex: 0x6e5446,
+    opacity: 0.42,
+    shape: "diamond",
+    driftMode: "float",
+    speed: 9,
+    sizeMin: 1.8,
+    sizeMax: 3.4,
+  });
+  markRole(motes.mesh, "detail");
+  group.add(motes.mesh);
+
+  const setOpacity = makeOpacityController(group, shaderMats);
+
   return {
     id: "paper_dreams",
     group,
     backdropMaterial,
-    setOpacity: setOp,
-    update(_dt, clock, fx, fyThree) {
+    setOpacity,
+    update(dt, clock, fx, fyThree, audioEnergy) {
       backdropMaterial.uniforms.uTime.value = clock;
       group.position.set(fx, fyThree, 0);
-
-      sunRig.rotation.z = Math.sin(clock * 0.75) * 0.04;
-      bird1.mesh.position.y = bird1.baseY + Math.sin(clock * 1.4) * 12;
-      bird1.mesh.rotation.z = 0.12 + Math.sin(clock * 2.2) * 0.08;
-      bird2.mesh.position.y = bird2.baseY + Math.cos(clock * 1.2) * 10;
+      mobile.rotation.z = Math.sin(clock * 0.35) * 0.04;
+      motes.update(dt, clock, audioEnergy);
     },
     dispose() {
       disposeObjectDeep(group);
@@ -843,86 +842,84 @@ function createPaperDreams(_quality: GraphicsQuality): WorldDiorama3D {
     },
   };
 }
-
-/* ================================================================== */
-/*  12. GOLDEN REVERIE — Art Deco Emerald & Champagne Gold Geometry   */
-/* ================================================================== */
 
 function createGoldenReverie(quality: GraphicsQuality): WorldDiorama3D {
   const group = new THREE.Group();
   const backdropMaterial = createBackdropMaterial("golden_reverie");
-  const shaderMats = [backdropMaterial];
+  const shaderMats: THREE.ShaderMaterial[] = [backdropMaterial];
 
-  const goldMat = new THREE.MeshStandardMaterial({ color: 0xdfbe74, roughness: 0.28, metalness: 0.88 });
-  const emMat = new THREE.MeshStandardMaterial({ color: 0x0f352b, roughness: 0.48, metalness: 0.18 });
+  const emeraldMat = makeMatteArchitecturalMaterial(0x0f2c24, { roughness: 0.80 });
+  const goldMat = makeBrushedMetalMaterial(0xc4a460, { roughness: 0.40, metalness: 0.76 });
 
-  // Central Art Deco Radial Sunburst Group — softened gently in Focus mode so bars stand out crisply
-  const sunburst = new THREE.Group();
-  sunburst.position.set(60, -70, -280);
-  sunburst.userData.__focusOpacityScale = 0.28;
-  const rayCount = 24;
-  const rayGeo = new THREE.BoxGeometry(4, 520, 4);
-  const rayInst = new THREE.InstancedMesh(rayGeo, goldMat, rayCount);
-  const dummy = new THREE.Object3D();
-  for (let i = 0; i < rayCount; i++) {
-    const ang = (i / rayCount) * Math.PI * 2;
-    dummy.position.set(Math.cos(ang) * 260, Math.sin(ang) * 260, 0);
-    dummy.rotation.set(0, 0, ang + Math.PI / 2);
-    dummy.scale.setScalar(1);
-    dummy.updateMatrix();
-    rayInst.setMatrixAt(i, dummy.matrix);
-  }
-  sunburst.add(rayInst);
-
-  // Geometric stepped Art Deco arch rings & diamond frames
-  const arch1 = new THREE.Mesh(new THREE.RingGeometry(240, 246, 48), goldMat);
-  const arch2 = new THREE.Mesh(new THREE.RingGeometry(360, 366, 64), goldMat);
-  const plate = new THREE.Mesh(new THREE.CircleGeometry(140, 32), emMat);
-  plate.position.z = 4;
-  sunburst.add(arch1, arch2, plate);
-  group.add(sunburst);
-
-  // Rising golden champagne micro-effervescence
-  const count = quality === "low" ? 22 : 52;
-  const bubMat = new THREE.MeshBasicMaterial({
-    color: 0xfaf0d7,
-    transparent: true,
-    opacity: 0.46,
-    toneMapped: false,
+  // Stepped emerald Art Deco portal frame
+  const portal = createBeveledArchPortal({
+    outerWidth: 1680,
+    outerHeight: 1120,
+    openingWidth: 1140,
+    openingHeight: 900,
+    depth: 26,
+    bevelSize: 4,
+    style: "minimal_portal",
+    material: emeraldMat,
   });
-  bubMat.userData.__keepTransparent = true;
-  const bubInst = new THREE.InstancedMesh(new THREE.SphereGeometry(2.0, 6, 6), bubMat, count);
-  const rand = makeSeededRandom(1212);
-  const seeds = Array.from({ length: count }, () => ({
-    x: (rand() - 0.5) * 1450,
-    y: (rand() - 0.5) * 850 - 90,
-    z: -75 - rand() * 90,
-    rise: 20 + rand() * 22,
-  }));
-  group.add(bubInst);
+  portal.position.set(0, -14, -320);
+  markRole(portal, "landmark");
+  group.add(portal);
 
-  const setOp = makeOpacityController(group, shaderMats);
+  // Concentric champagne-gold Art Deco architectural halo recessed behind playfield
+  const decoHalo = new THREE.Group();
+  decoHalo.position.set(0, 24, -460);
+  const r1 = createPrecisionRing({ radius: 360, tubeRadius: 4.0, material: goldMat, tickCount: 24 });
+  const r2 = createPrecisionRing({ radius: 260, tubeRadius: 3.0, material: goldMat, tickCount: 16 });
+  decoHalo.add(r1, r2);
+  markRole(decoHalo, "landmark");
+  group.add(decoHalo);
+
+  // Lacquered emerald-gold obsidian horizon reflection
+  const floorMat = createAtmosphericHorizonShader({
+    nearHex: "#081814",
+    farHex: "#12342a",
+    shimmerHex: "#cbb072",
+    mode: "obsidian",
+    opacity: 0.62,
+  });
+  shaderMats.push(floorMat);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(2200, 620), floorMat);
+  floor.rotation.x = -Math.PI * 0.42;
+  floor.position.set(0, -370, -550);
+  markRole(floor, "detail");
+  group.add(floor);
+
+  const motes = createAmbientMoteField({
+    count: quality === "high" ? 24 : 12,
+    seed: 1209,
+    colorHex: 0xdec484,
+    emissiveHex: 0x8c7036,
+    opacity: 0.46,
+    shape: "diamond",
+    driftMode: "rise",
+    speed: 10,
+    sizeMin: 1.6,
+    sizeMax: 3.2,
+  });
+  markRole(motes.mesh, "detail");
+  group.add(motes.mesh);
+
+  const setOpacity = makeOpacityController(group, shaderMats);
+
   return {
     id: "golden_reverie",
     group,
     backdropMaterial,
-    setOpacity: setOp,
-    update(dt, clock, fx, fyThree) {
+    setOpacity,
+    update(dt, clock, fx, fyThree, audioEnergy) {
       backdropMaterial.uniforms.uTime.value = clock;
+      floorMat.uniforms.uTime.value = clock;
+      floorMat.uniforms.uAudio.value = audioEnergy;
       group.position.set(fx, fyThree, 0);
-      sunburst.rotation.z = clock * 0.04;
-
-      for (let i = 0; i < count; i++) {
-        const b = seeds[i];
-        b.y += b.rise * dt;
-        if (b.y > 390) b.y = -500;
-        dummy.position.set(b.x, b.y, b.z);
-        dummy.rotation.set(0, 0, 0);
-        dummy.scale.setScalar(1);
-        dummy.updateMatrix();
-        bubInst.setMatrixAt(i, dummy.matrix);
-      }
-      bubInst.instanceMatrix.needsUpdate = true;
+      r1.rotation.z = clock * 0.024;
+      r2.rotation.z = -clock * 0.036;
+      motes.update(dt, clock, audioEnergy);
     },
     dispose() {
       disposeObjectDeep(group);
@@ -930,148 +927,85 @@ function createGoldenReverie(quality: GraphicsQuality): WorldDiorama3D {
     },
   };
 }
-
-/* ================================================================== */
-/*  13. UPSIDE DOWN CITY — Inverted Skyline & Floating Monoliths      */
-/* ================================================================== */
 
 function createUpsideDownCity(quality: GraphicsQuality): WorldDiorama3D {
   const group = new THREE.Group();
   const backdropMaterial = createBackdropMaterial("upside_down_city");
-  const shaderMats = [backdropMaterial];
+  const shaderMats: THREE.ShaderMaterial[] = [backdropMaterial];
 
-  const towerMat = new THREE.MeshStandardMaterial({ color: 0x243044, roughness: 0.72, metalness: 0.28 });
-  const corniceMat = new THREE.MeshStandardMaterial({ color: 0x1a2334, roughness: 0.64, metalness: 0.36 });
-  const winWarmMat = new THREE.MeshBasicMaterial({
-    color: 0xf4c482,
-    transparent: true,
-    opacity: 0.82,
-    toneMapped: false,
+  const monolithMat = makeMatteArchitecturalMaterial(0x1f2b3e, { roughness: 0.84 });
+  const warmSlitMat = makeBrushedMetalMaterial(0xd4a46e, {
+    roughness: 0.45,
+    emissiveHex: 0x8a5e32,
+    emissiveIntensity: 0.45,
   });
-  const winCoolMat = new THREE.MeshBasicMaterial({
-    color: 0x9cd2f6,
-    transparent: true,
-    opacity: 0.68,
-    toneMapped: false,
-  });
-  winWarmMat.userData.__keepTransparent = true;
-  winCoolMat.userData.__keepTransparent = true;
 
-  // Inverted modular skyscrapers hanging from zenith (3d-modular-buildings: plinth, pilasters, bays, stepped crowns)
-  const hangSpecs: Array<[number, number, number, number, number]> = [
-    [-600, 108, -210, 285, 1301],
-    [-465, 128, -185, 240, 1302],
-    [-335, 92, -230, 325, 1303],
-    [380, 118, -195, 260, 1304],
-    [515, 98, -215, 305, 1305],
-    [655, 124, -185, 230, 1306],
+  // Suspended minimalist architectural monoliths cleanly hanging along the far upper perimeter
+  const skyline = new THREE.Group();
+  skyline.position.set(0, 0, -450);
+  const towers: Array<[number, number, number]> = [
+    [-590, 96, 310],
+    [-470, 74, 230],
+    [-365, 62, 165],
+    [365, 64, 175],
+    [475, 76, 245],
+    [595, 98, 320],
   ];
-  const winSlots: ModularWindowSlot[] = [];
-  for (let idx = 0; idx < hangSpecs.length; idx++) {
-    const [bx, bw, bz, bh, seed] = hangSpecs[idx];
-    const { group: tGroup } = buildModularTower(
-      {
-        x: bx,
-        baseY: 365,
-        z: bz,
-        width: bw,
-        height: bh,
-        depth: 74,
-        inverted: true,
-        seed,
-        accentIsPrimary: idx % 2 === 0,
-      },
-      {
-        bodyMat: towerMat,
-        trimMat: corniceMat,
-        corniceMat,
-        accentMatA: winWarmMat,
-        accentMatB: winCoolMat,
-      },
-      winSlots
-    );
-    group.add(tGroup);
+  for (const [x, w, h] of towers) {
+    const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, 36), monolithMat);
+    body.position.set(x, 460 - h * 0.5, 0);
+    skyline.add(body);
+    const slit = new THREE.Mesh(new THREE.BoxGeometry(w * 0.44, 4, 38), warmSlitMat);
+    slit.position.set(x, 460 - h + 28, 0);
+    skyline.add(slit);
   }
+  markRole(skyline, "landmark");
+  group.add(skyline);
 
-  // Instanced seeded illuminated bay windows (2 draw calls total)
-  const winGeo = new THREE.PlaneGeometry(1, 1);
-  const warmWins = winSlots.filter((w) => w.isPrimaryAccent);
-  const coolWins = winSlots.filter((w) => !w.isPrimaryAccent);
-  const wDummy = new THREE.Object3D();
-  const warmWinInst = new THREE.InstancedMesh(winGeo, winWarmMat, Math.max(1, warmWins.length));
-  warmWins.forEach((w, i) => {
-    wDummy.position.set(w.x, w.y, w.z);
-    wDummy.rotation.set(0, 0, 0);
-    wDummy.scale.set(w.w, w.h, 1);
-    wDummy.updateMatrix();
-    warmWinInst.setMatrixAt(i, wDummy.matrix);
+  // Reflective twilight mist plane below
+  const mistMat = createAtmosphericHorizonShader({
+    nearHex: "#192232",
+    farHex: "#31425b",
+    shimmerHex: "#c9a47c",
+    mode: "mist",
+    opacity: 0.64,
   });
-  warmWinInst.instanceMatrix.needsUpdate = true;
-  const coolWinInst = new THREE.InstancedMesh(winGeo, winCoolMat, Math.max(1, coolWins.length));
-  coolWins.forEach((w, i) => {
-    wDummy.position.set(w.x, w.y, w.z);
-    wDummy.rotation.set(0, 0, 0);
-    wDummy.scale.set(w.w, w.h, 1);
-    wDummy.updateMatrix();
-    coolWinInst.setMatrixAt(i, wDummy.matrix);
+  shaderMats.push(mistMat);
+  const mist = new THREE.Mesh(new THREE.PlaneGeometry(2300, 620), mistMat);
+  mist.rotation.x = -Math.PI * 0.42;
+  mist.position.set(0, -360, -550);
+  markRole(mist, "landmark");
+  group.add(mist);
+
+  const motes = createAmbientMoteField({
+    count: quality === "high" ? 22 : 10,
+    seed: 1310,
+    colorHex: 0xd4b490,
+    emissiveHex: 0x6e563c,
+    opacity: 0.40,
+    shape: "sphere",
+    driftMode: "rise",
+    speed: 9,
+    sizeMin: 1.5,
+    sizeMax: 2.8,
   });
-  coolWinInst.instanceMatrix.needsUpdate = true;
-  group.add(warmWinInst, coolWinInst);
-  const winMat = winWarmMat;
+  markRole(motes.mesh, "detail");
+  group.add(motes.mesh);
 
-  // Lower right-side-up distant mirrored spires + floating gravity blocks
-  const floatBlocks: Array<{ mesh: THREE.Mesh; baseY: number; phase: number }> = [];
-  const floatSpecs: Array<[number, number, number, number]> = [
-    [-490, -210, -150, 34],
-    [495, -240, -160, 38],
-    [-380, -340, -185, 46],
-    [360, -380, -195, 42],
-  ];
-  floatSpecs.forEach(([fxp, fyp, fzp, fs], idx) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(fs, fs * 1.4, fs), towerMat);
-    m.position.set(fxp, fyp, fzp);
-    group.add(m);
-    floatBlocks.push({ mesh: m, baseY: fyp, phase: idx * 1.6 });
-  });
+  const setOpacity = makeOpacityController(group, shaderMats);
 
-  // Upward rising zero-gravity dust motes
-  const count = quality === "low" ? 18 : 38;
-  const moteInst = new THREE.InstancedMesh(new THREE.SphereGeometry(2.0, 6, 6), winMat, count);
-  const rand = makeSeededRandom(1313);
-  const seeds = Array.from({ length: count }, () => ({
-    x: (rand() - 0.5) * 1500,
-    y: (rand() - 0.5) * 850 - 100,
-    z: -80 - rand() * 110,
-    rise: 18 + rand() * 18,
-  }));
-  const dummy = new THREE.Object3D();
-  group.add(moteInst);
-
-  const setOp = makeOpacityController(group, shaderMats);
   return {
     id: "upside_down_city",
     group,
     backdropMaterial,
-    setOpacity: setOp,
-    update(dt, clock, fx, fyThree) {
+    setOpacity,
+    update(dt, clock, fx, fyThree, audioEnergy) {
       backdropMaterial.uniforms.uTime.value = clock;
+      mistMat.uniforms.uTime.value = clock;
+      mistMat.uniforms.uAudio.value = audioEnergy;
       group.position.set(fx, fyThree, 0);
-
-      for (const fb of floatBlocks) {
-        fb.mesh.position.y = fb.baseY + Math.sin(clock * 0.8 + fb.phase) * 18;
-        fb.mesh.rotation.y = clock * 0.18 + fb.phase;
-      }
-
-      for (let i = 0; i < count; i++) {
-        const s = seeds[i];
-        s.y += s.rise * dt;
-        if (s.y > 390) s.y = -500;
-        dummy.position.set(s.x, s.y, s.z);
-        dummy.scale.setScalar(1);
-        dummy.updateMatrix();
-        moteInst.setMatrixAt(i, dummy.matrix);
-      }
-      moteInst.instanceMatrix.needsUpdate = true;
+      skyline.position.y = Math.sin(clock * 0.25) * 6;
+      motes.update(dt, clock, audioEnergy);
     },
     dispose() {
       disposeObjectDeep(group);
@@ -1080,59 +1014,78 @@ function createUpsideDownCity(quality: GraphicsQuality): WorldDiorama3D {
   };
 }
 
-/* ================================================================== */
-/*  14. LIQUID WORLD — Iridescent Silk Backdrop & Zero-G Chrome Orbs  */
-/* ================================================================== */
-
-function createLiquidWorld(_quality: GraphicsQuality): WorldDiorama3D {
+function createLiquidWorld(quality: GraphicsQuality): WorldDiorama3D {
   const group = new THREE.Group();
   const backdropMaterial = createBackdropMaterial("liquid_world");
-  const shaderMats = [backdropMaterial];
+  const shaderMats: THREE.ShaderMaterial[] = [backdropMaterial];
 
-  const orbs: Array<{ mesh: THREE.Mesh; bx: number; by: number; phase: number }> = [];
-  const orbSpecs: Array<[number, number, number, number, number]> = [
-    [-465, 110, -140, 62, 0x5ae4df],
-    [-390, -255, -175, 78, 0xf69cd8],
-    [480, 90, -145, 68, 0x7aa4ff],
-    [430, -275, -170, 86, 0x5ae4df],
-    [45, -420, -220, 95, 0xa87eff],
-  ];
-  orbSpecs.forEach(([ox, oy, oz, r, hex], idx) => {
-    const mat = new THREE.MeshPhysicalMaterial({
-      color: hex,
-      emissive: new THREE.Color(hex),
-      emissiveIntensity: 0.25,
-      roughness: 0.08,
-      metalness: 0.72,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.05,
+  const chromeMat = makeBrushedMetalMaterial(0x7aa0b4, { roughness: 0.38, metalness: 0.72 });
+  const plumChrome = makeBrushedMetalMaterial(0x9a82a6, { roughness: 0.40, metalness: 0.68 });
+
+  // Sweeping fluid sculptural metallic ribbons framing outer flanks
+  const ribbons = new THREE.Group();
+  ribbons.position.set(0, 0, -350);
+  for (const side of [-1, 1]) {
+    const r = createCurvedArchitecturalRib({
+      points: [
+        new THREE.Vector3(side * 650, -390, 0),
+        new THREE.Vector3(side * 560, -110, -25),
+        new THREE.Vector3(side * 620, 150, 10),
+        new THREE.Vector3(side * 480, 410, -30),
+      ],
+      radius: 12,
+      material: side < 0 ? chromeMat : plumChrome,
+      tubularSegments: 64,
     });
-    const m = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 3), mat);
-    m.position.set(ox, oy, oz);
-    group.add(m);
-    orbs.push({ mesh: m, bx: ox, by: oy, phase: idx * 1.4 });
-  });
+    ribbons.add(r);
+  }
+  markRole(ribbons, "landmark");
+  group.add(ribbons);
 
-  const setOp = makeOpacityController(group, shaderMats);
+  // Pearlescent seafoam-lilac reflective horizon surface
+  const liquidMat = createAtmosphericHorizonShader({
+    nearHex: "#3e556e",
+    farHex: "#696686",
+    shimmerHex: "#b6dde0",
+    mode: "water",
+    opacity: 0.66,
+  });
+  shaderMats.push(liquidMat);
+  const basin = new THREE.Mesh(new THREE.PlaneGeometry(2400, 620), liquidMat);
+  basin.rotation.x = -Math.PI * 0.42;
+  basin.position.set(0, -355, -545);
+  markRole(basin, "landmark");
+  group.add(basin);
+
+  const motes = createAmbientMoteField({
+    count: quality === "high" ? 24 : 12,
+    seed: 1411,
+    colorHex: 0x9ec8d2,
+    emissiveHex: 0x566484,
+    opacity: 0.46,
+    shape: "sphere",
+    driftMode: "float",
+    speed: 11,
+    sizeMin: 2.0,
+    sizeMax: 3.8,
+  });
+  markRole(motes.mesh, "detail");
+  group.add(motes.mesh);
+
+  const setOpacity = makeOpacityController(group, shaderMats);
+
   return {
     id: "liquid_world",
     group,
     backdropMaterial,
-    setOpacity: setOp,
-    update(_dt, clock, fx, fyThree, audioEnergy) {
+    setOpacity,
+    update(dt, clock, fx, fyThree, audioEnergy) {
       backdropMaterial.uniforms.uTime.value = clock;
+      liquidMat.uniforms.uTime.value = clock;
+      liquidMat.uniforms.uAudio.value = audioEnergy;
       group.position.set(fx, fyThree, 0);
-
-      for (const o of orbs) {
-        const s = 1 + 0.08 * Math.sin(clock * 1.4 + o.phase) + audioEnergy * 0.06;
-        const sy = 1 + 0.08 * Math.cos(clock * 1.1 + o.phase);
-        o.mesh.scale.set(s, sy, 1);
-        o.mesh.position.set(
-          o.bx + Math.sin(clock * 0.45 + o.phase) * 20,
-          o.by + Math.cos(clock * 0.4 + o.phase) * 18,
-          o.mesh.position.z
-        );
-      }
+      ribbons.position.y = Math.sin(clock * 0.3) * 8;
+      motes.update(dt, clock, audioEnergy);
     },
     dispose() {
       disposeObjectDeep(group);
@@ -1141,108 +1094,96 @@ function createLiquidWorld(_quality: GraphicsQuality): WorldDiorama3D {
   };
 }
 
-/* ================================================================== */
-/*  15. MUSHROOM VALLEY — Bioluminescent Toadstools & Spores          */
-/* ================================================================== */
-
 function createMushroomValley(quality: GraphicsQuality): WorldDiorama3D {
+  // Sculptural twilight botanical canopy pavilion — zero stacked cylinder toadstools!
   const group = new THREE.Group();
   const backdropMaterial = createBackdropMaterial("mushroom_valley");
-  const shaderMats = [backdropMaterial];
+  const shaderMats: THREE.ShaderMaterial[] = [backdropMaterial];
 
-  // Dark mossy forest floor knoll grounding the bioluminescent mushrooms
-  const mossFloor = new THREE.Mesh(
-    new THREE.SphereGeometry(880, 28, 12, 0, Math.PI * 2, 0, Math.PI * 0.45),
-    new THREE.MeshStandardMaterial({ color: 0x132428, roughness: 0.92 })
-  );
-  mossFloor.scale.set(2.2, 0.22, 0.25);
-  mossFloor.position.set(40, -625, -190);
-  group.add(mossFloor);
-
-  const stemMat = new THREE.MeshStandardMaterial({ color: 0x3b355c, roughness: 0.72 });
-  const makeMushroom = (mx: number, my: number, mz: number, scale: number, glowHex: number) => {
-    const mg = new THREE.Group();
-    const curve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0, -140, 0),
-      new THREE.Vector3(-12, -50, 0),
-      new THREE.Vector3(6, 30, 0),
-    ]);
-    mg.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 14, 15, 10, false), stemMat));
-
-    const capMat = new THREE.MeshStandardMaterial({
-      color: glowHex,
-      emissive: new THREE.Color(glowHex),
-      emissiveIntensity: 0.24,
-      roughness: 0.48,
-      side: THREE.DoubleSide,
-    });
-    const cap = new THREE.Mesh(
-      new THREE.SphereGeometry(78, 22, 12, 0, Math.PI * 2, 0, Math.PI * 0.52),
-      capMat
-    );
-    cap.scale.set(1.25, 0.72, 1.1);
-    cap.position.set(6, 22, 0);
-    const gill = new THREE.Mesh(
-      new THREE.CircleGeometry(94, 24),
-      new THREE.MeshBasicMaterial({ color: glowHex, transparent: true, opacity: 0.34, toneMapped: false })
-    );
-    (gill.material as THREE.MeshBasicMaterial).userData.__keepTransparent = true;
-    gill.rotation.x = Math.PI * 0.46;
-    gill.position.set(6, 20, 0);
-    mg.add(cap, gill);
-    mg.position.set(mx, my, mz);
-    mg.scale.setScalar(scale);
-    group.add(mg);
-    return mg;
-  };
-
-  makeMushroom(-515, -415, -145, 1.15, 0x4ef0c8);
-  makeMushroom(-345, -455, -170, 0.85, 0xc87dff);
-  makeMushroom(455, -430, -155, 1.05, 0xff7ec0);
-  makeMushroom(595, -405, -140, 0.92, 0x4ef0c8);
-
-  // Drifting glowing spores
-  const count = quality === "low" ? 28 : 60;
-  const sporeMat = new THREE.MeshBasicMaterial({
-    color: 0x80ffe2,
-    transparent: true,
-    opacity: 0.55,
-    toneMapped: false,
+  const stemSlate = makeMatteArchitecturalMaterial(0x1f1c36, { roughness: 0.84 });
+  const biolumeRim = makeBrushedMetalMaterial(0x529e8e, {
+    roughness: 0.46,
+    emissiveHex: 0x2c6e60,
+    emissiveIntensity: 0.36,
   });
-  sporeMat.userData.__keepTransparent = true;
-  const sporeInst = new THREE.InstancedMesh(new THREE.SphereGeometry(2.5, 6, 6), sporeMat, count);
-  const rand = makeSeededRandom(1515);
-  const seeds = Array.from({ length: count }, () => ({
-    x: (rand() - 0.5) * 1500,
-    y: (rand() - 0.5) * 850 - 110,
-    z: -70 - rand() * 100,
-    phase: rand() * Math.PI * 2,
-    rise: 12 + rand() * 16,
-  }));
-  const dummy = new THREE.Object3D();
-  group.add(sporeInst);
 
-  const setOp = makeOpacityController(group, shaderMats);
+  // Sweeping organic canopy ribs arching gracefully from left and right outer flanks
+  const canopy = new THREE.Group();
+  canopy.position.set(0, 0, -340);
+  for (const side of [-1, 1]) {
+    const mainArch = createCurvedArchitecturalRib({
+      points: [
+        new THREE.Vector3(side * 650, -440, 0),
+        new THREE.Vector3(side * 610, -80, -10),
+        new THREE.Vector3(side * 520, 220, -20),
+        new THREE.Vector3(side * 280, 385, -35),
+      ],
+      radius: 14,
+      material: stemSlate,
+      tubularSegments: 52,
+    });
+    canopy.add(mainArch);
+
+    const gillRib = createCurvedArchitecturalRib({
+      points: [
+        new THREE.Vector3(side * 620, -420, 6),
+        new THREE.Vector3(side * 580, -70, -4),
+        new THREE.Vector3(side * 490, 205, -14),
+        new THREE.Vector3(side * 270, 355, -28),
+      ],
+      radius: 3.4,
+      material: biolumeRim,
+      tubularSegments: 48,
+    });
+    canopy.add(gillRib);
+  }
+  markRole(canopy, "landmark");
+  group.add(canopy);
+
+  // Bioluminescent twilight valley mist floor
+  const mistMat = createAtmosphericHorizonShader({
+    nearHex: "#0f1524",
+    farHex: "#1d1b36",
+    shimmerHex: "#5aa896",
+    mode: "mist",
+    opacity: 0.64,
+  });
+  shaderMats.push(mistMat);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(2300, 620), mistMat);
+  floor.rotation.x = -Math.PI * 0.42;
+  floor.position.set(0, -360, -550);
+  markRole(floor, "landmark");
+  group.add(floor);
+
+  // Slow-rising spore motes
+  const spores = createAmbientMoteField({
+    count: quality === "high" ? 30 : 14,
+    seed: 1512,
+    colorHex: 0x76cbb6,
+    emissiveHex: 0x4a8c7a,
+    opacity: 0.50,
+    shape: "sphere",
+    driftMode: "rise",
+    speed: 12,
+    sizeMin: 1.6,
+    sizeMax: 3.4,
+  });
+  markRole(spores.mesh, "detail");
+  group.add(spores.mesh);
+
+  const setOpacity = makeOpacityController(group, shaderMats);
+
   return {
     id: "mushroom_valley",
     group,
     backdropMaterial,
-    setOpacity: setOp,
-    update(dt, clock, fx, fyThree) {
+    setOpacity,
+    update(dt, clock, fx, fyThree, audioEnergy) {
       backdropMaterial.uniforms.uTime.value = clock;
+      mistMat.uniforms.uTime.value = clock;
+      mistMat.uniforms.uAudio.value = audioEnergy;
       group.position.set(fx, fyThree, 0);
-
-      for (let i = 0; i < count; i++) {
-        const s = seeds[i];
-        s.y += s.rise * dt;
-        if (s.y > 380) s.y = -480;
-        const pulse = 0.55 + 0.45 * Math.sin(clock * 2.1 + s.phase);
-        dummy.position.set(s.x + Math.sin(clock * 0.7 + s.phase) * 20, s.y, s.z);
-        dummy.scale.setScalar(pulse);
-        dummy.updateMatrix();
-        sporeInst.setMatrixAt(i, dummy.matrix);
-      }
-      sporeInst.instanceMatrix.needsUpdate = true;
+      spores.update(dt, clock, audioEnergy);
     },
     dispose() {
       disposeObjectDeep(group);
@@ -1251,84 +1192,112 @@ function createMushroomValley(quality: GraphicsQuality): WorldDiorama3D {
   };
 }
 
-/* ================================================================== */
-/*  16. INK HORIZON — Sumi-e Mountains, White Mist & Red Seal         */
-/* ================================================================== */
-
-function createInkHorizon(_quality: GraphicsQuality): WorldDiorama3D {
+function createInkHorizon(quality: GraphicsQuality): WorldDiorama3D {
+  // Nocturne sumi-e charcoal slate gallery with receding smooth ink ridges & single vermilion seal
   const group = new THREE.Group();
   const backdropMaterial = createBackdropMaterial("ink_horizon");
-  const shaderMats = [backdropMaterial];
+  const shaderMats: THREE.ShaderMaterial[] = [backdropMaterial];
 
-  // 4 Receding Monochromatic Sumi-e Mountain Ink Wash Ridges
-  const mtnLayers: Array<{ x: number; y: number; z: number; w: number; h: number; hex: number; op: number }> = [
-    { x: -380, y: -395, z: -380, w: 960, h: 360, hex: 0xb0aca2, op: 0.52 },
-    { x: 420, y: -410, z: -330, w: 1080, h: 340, hex: 0x9b978e, op: 0.62 },
-    { x: -160, y: -455, z: -260, w: 1180, h: 290, hex: 0x76746e, op: 0.78 },
-    { x: 260, y: -510, z: -190, w: 1320, h: 260, hex: 0x4b4a46, op: 0.92 },
+  const inkLayers: Array<{ z: number; hex: number; base: number; peaks: Array<[number, number]> }> = [
+    {
+      z: -580,
+      hex: 0xbcb8b0,
+      base: 145,
+      peaks: [
+        [-0.38, 180],
+        [-0.10, 95],
+        [0.22, 165],
+        [0.44, 130],
+      ],
+    },
+    {
+      z: -480,
+      hex: 0x989692,
+      base: 105,
+      peaks: [
+        [-0.44, 132],
+        [-0.16, 70],
+        [0.14, 118],
+        [0.42, 152],
+      ],
+    },
+    {
+      z: -380,
+      hex: 0x737476,
+      base: 72,
+      peaks: [
+        [-0.36, 86],
+        [0.06, 54],
+        [0.38, 96],
+      ],
+    },
   ];
-  for (const m of mtnLayers) {
-    const hw = 2400;
-    const peakY = m.y + m.h * 0.42;
-    const shoulderY = m.y - m.h * 0.16;
-    const sh = new THREE.Shape();
-    sh.moveTo(-hw, -1100);
-    sh.lineTo(-hw, shoulderY);
-    sh.quadraticCurveTo(m.x - m.w * 0.28, peakY * 0.82, m.x, peakY);
-    sh.quadraticCurveTo(m.x + m.w * 0.34, peakY * 0.86, hw, shoulderY);
-    sh.lineTo(hw, -1100);
-    sh.closePath();
-    const geo = new THREE.ShapeGeometry(sh, 32);
-    const mat = new THREE.MeshBasicMaterial({
-      color: m.hex,
-      transparent: true,
-      opacity: m.op,
-      toneMapped: false,
-    });
-    mat.userData.__keepTransparent = true;
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(0, 0, m.z);
-    group.add(mesh);
-  }
 
-  // Drifting horizontal white rice-paper mist bands between mountain peaks
-  const mistBands: Array<{ mesh: THREE.Mesh; bx: number; phase: number }> = [];
-  for (let i = 0; i < 3; i++) {
-    const mistMat = new THREE.MeshBasicMaterial({
-      color: 0xf4f0e8,
-      transparent: true,
-      opacity: 0.34,
-      depthWrite: false,
-      toneMapped: false,
+  inkLayers.forEach((layer, idx) => {
+    const ridge = createSmoothHorizonRidge({
+      width: 2400,
+      baseHeight: layer.base,
+      peaks: layer.peaks,
+      material: makeMatteArchitecturalMaterial(layer.hex, { roughness: 0.92 }),
+      thickness: 4,
     });
-    mistMat.userData.__keepTransparent = true;
-    const mb = new THREE.Mesh(new THREE.PlaneGeometry(1750, 95), mistMat);
-    mb.position.set(0, -340 - i * 65, -220 + i * 30);
-    group.add(mb);
-    mistBands.push({ mesh: mb, bx: 0, phase: i * 1.9 });
-  }
+    ridge.position.set(0, -435, layer.z);
+    markRole(ridge, idx === 0 ? "landmark" : "detail");
+    group.add(ridge);
+  });
 
-  // Single minimalist vermilion Hanko seal stamp tucked below top-right HUD pills
-  const hanko = new THREE.Mesh(
-    new THREE.PlaneGeometry(34, 34),
-    new THREE.MeshBasicMaterial({ color: 0xc03a2e, toneMapped: false })
+  // Single restrained vermilion hanko seal accent tucked quietly at upper-right perimeter
+  const seal = new THREE.Mesh(
+    new THREE.BoxGeometry(28, 28, 4),
+    makeMatteArchitecturalMaterial(0xb4443a, { roughness: 0.78 })
   );
-  hanko.position.set(575, 135, -145);
-  group.add(hanko);
+  seal.position.set(520, 210, -410);
+  markRole(seal, "accent");
+  group.add(seal);
 
-  const setOp = makeOpacityController(group, shaderMats);
+  // Soft rice-paper mist horizon
+  const mistMat = createAtmosphericHorizonShader({
+    nearHex: "#b8b2a8",
+    farHex: "#dcd7ce",
+    shimmerHex: "#f4f1ea",
+    mode: "mist",
+    opacity: 0.64,
+  });
+  shaderMats.push(mistMat);
+  const mist = new THREE.Mesh(new THREE.PlaneGeometry(2400, 620), mistMat);
+  mist.rotation.x = -Math.PI * 0.42;
+  mist.position.set(0, -365, -550);
+  markRole(mist, "landmark");
+  group.add(mist);
+
+  const motes = createAmbientMoteField({
+    count: quality === "high" ? 18 : 10,
+    seed: 1613,
+    colorHex: 0x9aa0a8,
+    emissiveHex: 0x484c52,
+    opacity: 0.34,
+    shape: "sphere",
+    driftMode: "float",
+    speed: 7,
+    sizeMin: 1.5,
+    sizeMax: 2.6,
+  });
+  markRole(motes.mesh, "detail");
+  group.add(motes.mesh);
+
+  const setOpacity = makeOpacityController(group, shaderMats);
+
   return {
     id: "ink_horizon",
     group,
     backdropMaterial,
-    setOpacity: setOp,
-    update(_dt, clock, fx, fyThree) {
+    setOpacity,
+    update(dt, clock, fx, fyThree, audioEnergy) {
       backdropMaterial.uniforms.uTime.value = clock;
+      mistMat.uniforms.uTime.value = clock;
+      mistMat.uniforms.uAudio.value = audioEnergy;
       group.position.set(fx, fyThree, 0);
-
-      for (const mb of mistBands) {
-        mb.mesh.position.x = mb.bx + Math.sin(clock * 0.25 + mb.phase) * 75;
-      }
+      motes.update(dt, clock, audioEnergy);
     },
     dispose() {
       disposeObjectDeep(group);
