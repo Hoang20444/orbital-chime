@@ -474,20 +474,41 @@ function buildLeadInDualRail(
       let wasOnRail = false;
       let entered = false;
       let exited = false;
+      let enterCount = 0;
       let enterSub = -1;
       let exitSub = -1;
+      let minT = 1;
+      let maxT = 0;
+      let prevOnT = -1;
+      let maxTJump = 0;
 
       for (let s = 0; s < substepsTotal; s++) {
         simBody.vy += effectiveGravity * SUB_DT;
         clampVel(simBody);
         simBody.x += simBody.vx * SUB_DT;
         simBody.y += simBody.vy * SUB_DT;
-        const res = resolveMarbleOnDualRail(simBody, localRail, localGeom, SUB_DT);
+        const res = resolveMarbleOnDualRail(
+          simBody,
+          localRail,
+          localGeom,
+          SUB_DT,
+          wasOnRail
+        );
         clampVel(simBody);
         if (res.onRail) {
-          if (!entered) enterSub = s;
+          if (!wasOnRail) {
+            enterCount++;
+            if (!entered) enterSub = s;
+          }
           entered = true;
           wasOnRail = true;
+          if (res.t < minT) minT = res.t;
+          if (res.t > maxT) maxT = res.t;
+          if (prevOnT >= 0 && res.t > prevOnT) {
+            const jump = res.t - prevOnT;
+            if (jump > maxTJump) maxTJump = jump;
+          }
+          prevOnT = res.t;
         } else if (wasOnRail) {
           wasOnRail = false;
           exited = true;
@@ -501,6 +522,10 @@ function buildLeadInDualRail(
         !entered ||
         !exited ||
         wasOnRail ||
+        enterCount !== 1 ||
+        minT > 0.24 ||
+        maxT < 0.9 ||
+        maxTJump > 0.08 ||
         exitSub - enterSub < 14 ||
         exitSub > substepsTotal - 16 ||
         simBody.vy <= Math.max(24, 48 * Math.max(0.55, fallSpeedScale)) ||
@@ -1105,8 +1130,14 @@ function tryPlaceMidSongDualRail(
         let bumperHits = 0;
         let entered = false;
         let exited = false;
+        let enterCount = 0;
         let enterTick = -1;
         let exitTick = -1;
+        let onTicks = 0;
+        let minT = 1;
+        let maxT = 0;
+        let prevOnT = -1;
+        let maxTJump = 0;
 
         for (let t = midTick; t < nextTargetTick; t++) {
           const evs = stepFixed(probe, true);
@@ -1123,10 +1154,23 @@ function tryPlaceMidSongDualRail(
             } else if (ev.type === "rail_enter" && ev.railId === rail.id) {
               if (!entered) enterTick = t;
               entered = true;
+              enterCount++;
             } else if (ev.type === "rail_exit" && ev.railId === rail.id) {
               exited = true;
               exitTick = t;
             }
+          }
+          const pm = probe.marbles[0];
+          if (pm && pm.activeRailId === rail.id && pm.activeRailT !== undefined) {
+            const rt = pm.activeRailT;
+            if (rt < minT) minT = rt;
+            if (rt > maxT) maxT = rt;
+            if (prevOnT >= 0 && rt > prevOnT) {
+              const jump = rt - prevOnT;
+              if (jump > maxTJump) maxTJump = jump;
+            }
+            prevOnT = rt;
+            onTicks++;
           }
         }
 
@@ -1140,7 +1184,12 @@ function tryPlaceMidSongDualRail(
           bumperHits > 0 ||
           !entered ||
           !exited ||
-          exitTick - enterTick < 5 ||
+          enterCount !== 1 ||
+          onTicks < 10 ||
+          minT > 0.26 ||
+          maxT < 0.88 ||
+          maxTJump > 0.1 ||
+          exitTick - enterTick < 10 ||
           exitTick > nextTargetTick - 5 ||
           m.vy <= Math.max(20, 34 * Math.max(0.55, fallSpeedScale)) ||
           Math.hypot(m.vx, m.vy) > MAX_SPEED - 30 ||
@@ -1397,6 +1446,13 @@ function tryPlaceChainedDualRails(
       let exitTickA = -1;
       const handoffStates: Array<{ tick: number; x: number; y: number; vx: number; vy: number }> = [];
 
+      let enterCountA = 0;
+      let onTicksA = 0;
+      let minTA = 1;
+      let maxTA = 0;
+      let prevOnTA = -1;
+      let maxTJumpA = 0;
+
       for (let t = midTick; t < nextTargetTick - 24; t++) {
         const evs = stepFixed(probeA, true);
         for (const ev of evs) {
@@ -1410,10 +1466,23 @@ function tryPlaceChainedDualRails(
           } else if (ev.type === "rail_enter" && ev.railId === railA.id) {
             if (!enteredA) enterTickA = t;
             enteredA = true;
+            enterCountA++;
           } else if (ev.type === "rail_exit" && ev.railId === railA.id) {
             exitedA = true;
             exitTickA = t;
           }
+        }
+        const pmA = probeA.marbles[0];
+        if (pmA && pmA.activeRailId === railA.id && pmA.activeRailT !== undefined) {
+          const rt = pmA.activeRailT;
+          if (rt < minTA) minTA = rt;
+          if (rt > maxTA) maxTA = rt;
+          if (prevOnTA >= 0 && rt > prevOnTA) {
+            const jump = rt - prevOnTA;
+            if (jump > maxTJumpA) maxTJumpA = jump;
+          }
+          prevOnTA = rt;
+          onTicksA++;
         }
         if (exitedA && probeA.marbles[0]) {
           const dtAfter = t - exitTickA;
@@ -1431,7 +1500,12 @@ function tryPlaceChainedDualRails(
         otherBarHitsA > 0 ||
         !enteredA ||
         !exitedA ||
-        exitTickA - enterTickA < 7 ||
+        enterCountA !== 1 ||
+        onTicksA < 10 ||
+        minTA > 0.26 ||
+        maxTA < 0.88 ||
+        maxTJumpA > 0.1 ||
+        exitTickA - enterTickA < 10 ||
         handoffStates.length === 0
       ) {
         continue;
@@ -1508,10 +1582,17 @@ function tryPlaceChainedDualRails(
           let otherHits = 0;
           let entA = false;
           let extA = false;
+          let entCountA = 0;
           let entB = false;
           let extB = false;
+          let entCountB = 0;
           let entTickB = -1;
           let extTickB = -1;
+          let onTicksB = 0;
+          let minTB = 1;
+          let maxTB = 0;
+          let prevOnTB = -1;
+          let maxTJumpB = 0;
 
           for (let t = midTick; t < nextTargetTick; t++) {
             const evs = stepFixed(probeFull, true);
@@ -1524,10 +1605,13 @@ function tryPlaceChainedDualRails(
                   otherHits++;
                 }
               } else if (ev.type === "rail_enter") {
-                if (ev.railId === railA.id) entA = true;
-                else if (ev.railId === railB.id) {
+                if (ev.railId === railA.id) {
+                  entA = true;
+                  entCountA++;
+                } else if (ev.railId === railB.id) {
                   if (!entB) entTickB = t;
                   entB = true;
+                  entCountB++;
                 }
               } else if (ev.type === "rail_exit") {
                 if (ev.railId === railA.id) extA = true;
@@ -1536,6 +1620,18 @@ function tryPlaceChainedDualRails(
                   extTickB = t;
                 }
               }
+            }
+            const pmF = probeFull.marbles[0];
+            if (pmF && pmF.activeRailId === railB.id && pmF.activeRailT !== undefined) {
+              const rt = pmF.activeRailT;
+              if (rt < minTB) minTB = rt;
+              if (rt > maxTB) maxTB = rt;
+              if (prevOnTB >= 0 && rt > prevOnTB) {
+                const jump = rt - prevOnTB;
+                if (jump > maxTJumpB) maxTJumpB = jump;
+              }
+              prevOnTB = rt;
+              onTicksB++;
             }
           }
 
@@ -1549,9 +1645,15 @@ function tryPlaceChainedDualRails(
             otherHits > 0 ||
             !entA ||
             !extA ||
+            entCountA !== 1 ||
             !entB ||
             !extB ||
-            extTickB - entTickB < 6 ||
+            entCountB !== 1 ||
+            onTicksB < 10 ||
+            minTB > 0.26 ||
+            maxTB < 0.88 ||
+            maxTJumpB > 0.1 ||
+            extTickB - entTickB < 10 ||
             extTickB > nextTargetTick - 5 ||
             m.vy <= Math.max(20, 34 * Math.max(0.55, fallSpeedScale)) ||
             Math.hypot(m.vx, m.vy) > MAX_SPEED - 30 ||

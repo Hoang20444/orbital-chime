@@ -75,7 +75,8 @@ export function resolveMarbleOnDualRail(
   body: { x: number; y: number; vx: number; vy: number; radius: number },
   rail: TransferRailPiece,
   geom: RailGeometry,
-  dt: number
+  dt: number,
+  wasRiding = false
 ): { onRail: boolean; t: number; hitPoint?: Vec2 } {
   const pad = body.radius + geom.supportHeight + 16;
   if (
@@ -124,7 +125,8 @@ export function resolveMarbleOnDualRail(
             maxImpact = imp;
             hitPoint = proj.closest;
           }
-          const restitution = rail.boost < 0 ? 0 : imp > 280 ? 0.04 : 0;
+          // Zero bounce on the upper dual-rod saddle so marbles seat into the groove immediately
+          const restitution = 0;
           body.vx -= (1 + restitution) * vn * proj.upNormal.x;
           body.vy -= (1 + restitution) * vn * proj.upNormal.y;
         }
@@ -135,6 +137,26 @@ export function resolveMarbleOnDualRail(
         const damp = Math.max(0.9965, 1 - baseDamp * wedge);
         body.vx *= damp;
         body.vy *= damp;
+      } else if (
+        wasRiding &&
+        proj.t > 0.01 &&
+        proj.t < 0.99 &&
+        proj.signedUpDist >= supportH &&
+        proj.signedUpDist <= supportH + 9.5
+      ) {
+        // Smooth groove-tracking over convex crests (s / double_s / curved transitions):
+        // keep a seated marble hugging the dual-rod saddle instead of launching airborne mid-rail.
+        const vDotT = body.vx * proj.tangent.x + body.vy * proj.tangent.y;
+        const vn = body.vx * proj.upNormal.x + body.vy * proj.upNormal.y;
+        if (Math.abs(vDotT) > 20 && vn >= -20 && vn < 210) {
+          const pull = proj.signedUpDist - supportH;
+          body.x -= proj.upNormal.x * pull;
+          body.y -= proj.upNormal.y * pull;
+          const speed = Math.hypot(body.vx, body.vy);
+          const dir = vDotT >= 0 ? 1 : -1;
+          body.vx = proj.tangent.x * dir * speed;
+          body.vy = proj.tangent.y * dir * speed;
+        }
       } else if (
         proj.signedUpDist < -geom.rodRadius * 0.35 &&
         Math.abs(proj.signedUpDist) < solidR
@@ -161,7 +183,7 @@ export function resolveMarbleOnDualRail(
         body.y += ny * overlap;
         const vn = body.vx * nx + body.vy * ny;
         if (vn < 0) {
-          const restitution = proj.signedUpDist >= 0 ? 0.02 : 0.25;
+          const restitution = proj.signedUpDist >= 0 ? 0 : 0.25;
           body.vx -= (1 + restitution) * vn * nx;
           body.vy -= (1 + restitution) * vn * ny;
         }
@@ -202,6 +224,11 @@ export function resolveMarbleOnDualRail(
         body.vx += finalProj.tangent.x * push;
         body.vy += finalProj.tangent.y * push;
       }
+    } else if (vDotT < 135 && vDotT > -35) {
+      // Prevent stalling on wave crests / deep basins when boost === 0
+      const push = (135 - vDotT) * 3.2 * dt;
+      body.vx += finalProj.tangent.x * push;
+      body.vy += finalProj.tangent.y * push;
     }
   }
 
@@ -523,7 +550,13 @@ export function stepFixed(
         if (m.trackChannel && rail.trackChannel && m.trackChannel !== rail.trackChannel) {
           continue;
         }
-        const res = resolveMarbleOnDualRail(m, rail, geom, subDt);
+        const res = resolveMarbleOnDualRail(
+          m,
+          rail,
+          geom,
+          subDt,
+          m.activeRailId === rail.id
+        );
         clampSpeed(m);
         if (res.hitPoint) {
           rail.hitFlash = 1;
