@@ -33,6 +33,10 @@ interface SongShowcasePopoverProps {
   activeSongId: string | null;
   activeTimbre?: MelodicInstrumentId;
   customSongs: CustomSongDraft[];
+  favoriteIds: string[];
+  onToggleFavorite: (songId: string) => void;
+  autoNext: boolean;
+  onToggleAutoNext: () => void;
   align?: "center" | "right";
   onLoadSongWorld: (
     world: WorldState,
@@ -45,7 +49,7 @@ interface SongShowcasePopoverProps {
 }
 
 type LeadVoiceChoice = "auto" | MelodicInstrumentId;
-type SongCategoryFilter = "all" | MarbleSongCategory;
+type SongCategoryFilter = "all" | "favorites" | MarbleSongCategory;
 
 const TIMBRE_OPTIONS: {
   id: LeadVoiceChoice;
@@ -76,6 +80,7 @@ const CATEGORY_TABS: {
   labelVi: string;
 }[] = [
   { id: "all", labelEn: "All", labelVi: "Tất cả" },
+  { id: "favorites", labelEn: "Favorites", labelVi: "Yêu thích" },
   { id: "piano", labelEn: "Piano Hits", labelVi: "Piano Nổi Tiếng" },
   { id: "western", labelEn: "Western", labelVi: "Âu Mỹ" },
   { id: "classical", labelEn: "Classical", labelVi: "Cổ Điển" },
@@ -86,6 +91,10 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
   activeSongId,
   activeTimbre,
   customSongs,
+  favoriteIds,
+  onToggleFavorite,
+  autoNext,
+  onToggleAutoNext,
   align = "center",
   onLoadSongWorld,
   onOpenStudio,
@@ -201,10 +210,17 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
     }
   };
 
+  const favoriteSet = new Set(favoriteIds);
+  const filteredCustomSongs =
+    categoryFilter === "favorites"
+      ? customSongs.filter((cs) => favoriteSet.has(cs.id))
+      : customSongs;
   const filteredSongs =
     categoryFilter === "all"
       ? MARBLE_SONGS
-      : MARBLE_SONGS.filter((s) => s.category === categoryFilter);
+      : categoryFilter === "favorites"
+        ? MARBLE_SONGS.filter((s) => favoriteSet.has(s.id))
+        : MARBLE_SONGS.filter((s) => s.category === categoryFilter);
 
   return (
     <div
@@ -465,8 +481,9 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
               : "No custom songs yet. Click “+ Create Song / Import MP3” above to compose your own melody or turn an MP3 into a marble machine."}
           </div>
         ) : (
-          customSongs.map((cs) => {
+          filteredCustomSongs.map((cs) => {
             const isSelected = activeSongId === cs.id;
+            const isFav = favoriteSet.has(cs.id);
             const total = cs.melodyNotes.length + cs.bassNotes.length + cs.drumNotes.length;
             return (
               <div
@@ -514,6 +531,20 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
                 </button>
                 <button
                   type="button"
+                  onClick={() => onToggleFavorite(cs.id)}
+                  className="hw-btn"
+                  aria-label={isFav ? "Remove favorite" : "Add favorite"}
+                  style={{
+                    padding: "3px 6px",
+                    fontSize: 12,
+                    color: isFav ? "#E88B8B" : "var(--slate)",
+                    borderColor: isFav ? "rgba(232, 139, 139, 0.5)" : undefined,
+                  }}
+                >
+                  {isFav ? "♥" : "♡"}
+                </button>
+                <button
+                  type="button"
                   onClick={() => {
                     onClose();
                     onOpenStudio(cs);
@@ -550,15 +581,35 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
         >
           <span
             style={{
-              fontSize: 10.5,
+              fontSize: 11,
               fontWeight: 600,
               color: "var(--slate)",
-              textTransform: "uppercase",
-              letterSpacing: "0.04em",
             }}
           >
             {locale === "vi" ? "Thư viện bài hát" : "Song Collection"} ({filteredSongs.length})
           </span>
+          <button
+            type="button"
+            onClick={() => {
+              synthEngine.unlock();
+              synthEngine.playUiTick();
+              onToggleAutoNext();
+            }}
+            className={`hw-btn ${autoNext ? "is-selected" : ""}`}
+            style={{
+              padding: "3px 9px",
+              fontSize: 11,
+              fontWeight: 600,
+              color: autoNext ? "#E8CFA4" : "var(--slate)",
+            }}
+            title={
+              locale === "vi"
+                ? "Tự động chuyển sang bài kế tiếp khi hết vòng nhạc"
+                : "Automatically play the next track when a song finishes"
+            }
+          >
+            {locale === "vi" ? "Tự chuyển bài" : "Auto-Next"}: {autoNext ? (locale === "vi" ? "Bật" : "On") : (locale === "vi" ? "Tắt" : "Off")}
+          </button>
         </div>
 
         <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
@@ -567,7 +618,10 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
             const count =
               cat.id === "all"
                 ? MARBLE_SONGS.length
-                : MARBLE_SONGS.filter((s) => s.category === cat.id).length;
+                : cat.id === "favorites"
+                  ? MARBLE_SONGS.filter((s) => favoriteSet.has(s.id)).length +
+                    customSongs.filter((cs) => favoriteSet.has(cs.id)).length
+                  : MARBLE_SONGS.filter((s) => s.category === cat.id).length;
             return (
               <button
                 key={cat.id}
@@ -590,78 +644,129 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
           })}
         </div>
 
-        {filteredSongs.map((song) => {
-          const isSelected = activeSongId === song.id;
-          const totalNotes = song.chains.reduce((acc, c) => acc + c.notes.length, 0);
-          return (
-            <button
-              key={song.id}
-              type="button"
-              onClick={() => handleSelectSong(song, timbre)}
-              style={{
-                textAlign: "left",
-                padding: "9px 11px",
-                borderRadius: 11,
-                border: `1px solid ${
-                  isSelected ? "rgba(197, 167, 124, 0.72)" : "var(--border)"
-                }`,
-                backgroundColor: isSelected ? "rgba(197, 167, 124, 0.12)" : "#21263B",
-                cursor: "pointer",
-                display: "flex",
-                flexDirection: "column",
-                gap: 3,
-              }}
-            >
+        {filteredSongs.length === 0 && categoryFilter === "favorites" ? (
+          <div
+            style={{
+              padding: "12px 10px",
+              borderRadius: 10,
+              border: "1px dashed var(--border-strong)",
+              backgroundColor: "rgba(33, 38, 59, 0.55)",
+              fontSize: 11.5,
+              color: "var(--slate)",
+              textAlign: "center",
+              lineHeight: 1.45,
+            }}
+          >
+            {locale === "vi"
+              ? "Chưa có bài yêu thích nào. Nhấn ♡ ở bài bạn thích để tạo danh sách phát riêng."
+              : "No favorite songs yet. Tap ♡ on any track to build your personal playlist."}
+          </div>
+        ) : (
+          filteredSongs.map((song) => {
+            const isSelected = activeSongId === song.id;
+            const isFav = favoriteSet.has(song.id);
+            const totalNotes = song.chains.reduce((acc, c) => acc + c.notes.length, 0);
+            return (
               <div
+                key={song.id}
                 style={{
+                  padding: "9px 11px",
+                  borderRadius: 11,
+                  border: `1px solid ${
+                    isSelected ? "rgba(197, 167, 124, 0.72)" : "var(--border)"
+                  }`,
+                  backgroundColor: isSelected ? "rgba(197, 167, 124, 0.12)" : "#21263B",
                   display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
+                  alignItems: "flex-start",
                   gap: 8,
                 }}
               >
-                <span
+                <button
+                  type="button"
+                  onClick={() => handleSelectSong(song, timbre)}
                   style={{
-                    fontSize: 13,
-                    fontWeight: 700,
-                    color: "var(--ink)",
+                    flex: 1,
+                    minWidth: 0,
+                    border: "none",
+                    background: "transparent",
+                    textAlign: "left",
+                    padding: 0,
+                    cursor: "pointer",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 3,
                   }}
                 >
-                  {locale === "vi" ? song.titleVi : song.titleEn}
-                </span>
-                <span
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 8,
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontSize: 13,
+                        fontWeight: 700,
+                        color: "var(--ink)",
+                      }}
+                    >
+                      {locale === "vi" ? song.titleVi : song.titleEn}
+                    </span>
+                    <span
+                      style={{
+                        fontSize: 10.5,
+                        fontFamily: "var(--font-mono)",
+                        fontWeight: 600,
+                        color: isSelected ? "#C5A77C" : "var(--slate)",
+                        flexShrink: 0,
+                      }}
+                    >
+                      {song.bpm} BPM · {totalNotes} {locale === "vi" ? "thanh" : "bars"}
+                    </span>
+                  </div>
+                  <span
+                    style={{
+                      fontSize: 10.5,
+                      color: "#C5A77C",
+                      fontWeight: 600,
+                      opacity: 0.9,
+                    }}
+                  >
+                    {song.composer}
+                  </span>
+                  <span
+                    style={{
+                      fontSize: 11,
+                      color: "var(--slate)",
+                      lineHeight: 1.35,
+                    }}
+                  >
+                    {locale === "vi" ? song.subtitleVi : song.subtitleEn}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onToggleFavorite(song.id)}
+                  aria-label={isFav ? "Remove favorite" : "Add favorite"}
                   style={{
-                    fontSize: 10.5,
-                    fontFamily: "var(--font-mono)",
-                    fontWeight: 600,
-                    color: isSelected ? "#C5A77C" : "var(--slate)",
+                    border: "none",
+                    background: "transparent",
+                    color: isFav ? "#E88B8B" : "var(--slate)",
+                    fontSize: 15,
+                    lineHeight: 1,
+                    padding: "2px 4px",
+                    cursor: "pointer",
+                    flexShrink: 0,
                   }}
                 >
-                  {song.bpm} BPM · {totalNotes} {locale === "vi" ? "thanh" : "bars"}
-                </span>
+                  {isFav ? "♥" : "♡"}
+                </button>
               </div>
-              <span
-                style={{
-                  fontSize: 10.5,
-                  color: "#C5A77C",
-                  fontWeight: 600,
-                  opacity: 0.9,
-                }}
-              >
-                {song.composer}
-              </span>
-              <span
-                style={{
-                  fontSize: 11,
-                  color: "var(--slate)",
-                  lineHeight: 1.35,
-                }}
-              >
-                {locale === "vi" ? song.subtitleVi : song.subtitleEn}
-              </span>
-            </button>
-          );
-        })}
+            );
+          })
+        )}
       </div>
     </div>
   );

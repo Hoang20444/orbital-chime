@@ -17,6 +17,18 @@ class SynthEngineFacade {
     return this.manager.getCurrentTime();
   }
 
+  public getFrequencyBinCount(): number {
+    return this.manager.getFrequencyBinCount();
+  }
+
+  public getSampleRate(): number {
+    return this.manager.getSampleRate();
+  }
+
+  public getFrequencyData(target: Uint8Array<ArrayBuffer>): boolean {
+    return this.manager.getFrequencyData(target);
+  }
+
   public setMuted(muted: boolean): void {
     this.manager.setMuted(muted);
   }
@@ -33,8 +45,24 @@ class SynthEngineFacade {
     this.manager.setReverbEnabled(enabled);
   }
 
+  public setReverbAmount(amount: number): void {
+    this.manager.setReverbAmount(amount);
+  }
+
+  public getReverbAmount(): number {
+    return this.manager.getReverbAmount();
+  }
+
   public setDelayEnabled(enabled: boolean): void {
     this.manager.setDelayEnabled(enabled);
+  }
+
+  public setDelayAmount(amount: number): void {
+    this.manager.setDelayAmount(amount);
+  }
+
+  public getDelayAmount(): number {
+    return this.manager.getDelayAmount();
   }
 
   public setLowCpuMode(enabled: boolean): void {
@@ -75,14 +103,21 @@ class SynthEngineFacade {
       instrumentOverride?: MelodicInstrumentId;
       drumOverride?: DrumId;
       noteLabel?: string;
+      volumeScale?: number;
     }
   ): string {
-    const velocity = Math.max(0.24, Math.min(1, speed / 480));
+    const volScale = override?.volumeScale ?? 1;
+    if (volScale <= 0.001) {
+      if (override?.drumOverride) return override.noteLabel ?? override.drumOverride.toUpperCase();
+      if (override?.fixedMidi !== undefined) return override.noteLabel ?? midiToName(override.fixedMidi);
+      return lengthToNote(length, scaleId, material).noteName;
+    }
+    const velocity = Math.max(0.12, Math.min(1, (speed / 480) * volScale));
     const pan = this.manager.worldXToPan(worldX);
 
     if (override?.drumOverride) {
       this.manager.playDrum(override.drumOverride, {
-        velocity: Math.max(0.32, Math.min(0.84, velocity * 0.84)),
+        velocity: Math.max(0.16, Math.min(0.92, velocity * 0.84)),
         when,
         pan,
       });
@@ -95,7 +130,7 @@ class SynthEngineFacade {
       const inst = override.instrumentOverride ?? material;
       this.manager.playNote(inst, {
         freq,
-        velocity: Math.max(0.38, velocity),
+        velocity: Math.max(0.18, Math.min(1, velocity)),
         duration: 1.05,
         when,
         pan,

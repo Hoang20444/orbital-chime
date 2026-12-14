@@ -1,4 +1,5 @@
 import { TOKENS } from "../theme/tokens.ts";
+import { backgroundThemeManager } from "../theme/BackgroundThemeManager.ts";
 import {
   BAR_STYLE_SPECS,
   HARDWARE_STYLE_SPECS,
@@ -26,6 +27,52 @@ function hexToRgba(hex: number, alpha: number): string {
   const g = (hex >> 8) & 255;
   const b = hex & 255;
   return `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`;
+}
+
+let cachedDustThemeId = "";
+let cachedDustBright = false;
+let cachedDustPrimaryRgb = "240, 178, 100";
+let cachedDustSecondaryRgb = "255, 216, 156";
+let cachedDustCoreRgb = "255, 248, 232";
+
+function parseCssHexRgb(hexStr: string): [number, number, number] {
+  const clean = hexStr.startsWith("#") ? hexStr.slice(1) : hexStr;
+  const num = parseInt(clean, 16);
+  if (Number.isNaN(num)) return [240, 178, 100];
+  return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+}
+
+function getActiveThemeDustRgb(brightMode: boolean): {
+  primary: string;
+  secondary: string;
+  core: string;
+} {
+  const theme = backgroundThemeManager.getEffectiveTheme();
+  if (theme.id !== cachedDustThemeId || brightMode !== cachedDustBright) {
+    cachedDustThemeId = theme.id;
+    cachedDustBright = brightMode;
+    const [pr, pg, pb] = parseCssHexRgb(theme.accentHex);
+    const [sr, sg, sb] = parseCssHexRgb(theme.swatches[2] || theme.transitionColorHex);
+    const lift = brightMode ? 0.0 : 0.22;
+    const lr = Math.min(255, Math.round(pr + (255 - pr) * lift));
+    const lg = Math.min(255, Math.round(pg + (255 - pg) * lift));
+    const lb = Math.min(255, Math.round(pb + (255 - pb) * lift));
+    const sr2 = Math.min(255, Math.round(sr + (255 - sr) * (lift + 0.08)));
+    const sg2 = Math.min(255, Math.round(sg + (255 - sg) * (lift + 0.08)));
+    const sb2 = Math.min(255, Math.round(sb + (255 - sb) * (lift + 0.08)));
+    const coreMix = brightMode ? 0.34 : 0.68;
+    const cr = Math.min(255, Math.round(lr + (255 - lr) * coreMix));
+    const cg = Math.min(255, Math.round(lg + (255 - lg) * coreMix));
+    const cb = Math.min(255, Math.round(lb + (255 - lb) * coreMix));
+    cachedDustPrimaryRgb = `${lr}, ${lg}, ${lb}`;
+    cachedDustSecondaryRgb = `${sr2}, ${sg2}, ${sb2}`;
+    cachedDustCoreRgb = `${cr}, ${cg}, ${cb}`;
+  }
+  return {
+    primary: cachedDustPrimaryRgb,
+    secondary: cachedDustSecondaryRgb,
+    core: cachedDustCoreRgb,
+  };
 }
 
 /**
@@ -1085,6 +1132,63 @@ export function drawPremiumMarble(
             Math.max(1.2, r * 0.22 * f),
             `rgba(${silkColors.inner}, ${(f * 0.85).toFixed(3)})`
           );
+        }
+      }
+    }
+
+    // Theme-matched glowing particle dust drifting softly along the marble wake
+    {
+      const themeDust = getActiveThemeDustRgb(brightMode);
+      const isMinimal = trailStyle === "minimal_pure";
+      const isRich = trailStyle === "stardust_mist" || trailStyle === "aurora_comet" || trailStyle === "silk_ribbon";
+      const step = isMinimal ? 3 : isRich ? 1 : 2;
+      const motesPerPt = isMinimal ? 1 : isRich ? 2 : 1;
+      ctx.globalCompositeOperation = brightMode ? "source-over" : "lighter";
+
+      for (let i = 1; i < count; i += step) {
+        const p0 = pts[i - 1];
+        const p1 = pts[i];
+        const f = i / (count - 1);
+        if (f < 0.08) continue;
+        const dx = p1.x - p0.x;
+        const dy = p1.y - p0.y;
+        const dl = Math.hypot(dx, dy) || 1;
+        const nx = -dy / dl;
+        const ny = dx / dl;
+        const spread = r * (isMinimal ? 0.85 : 1.55) * (1.22 - f * 0.55);
+
+        for (let k = 0; k < motesPerPt; k++) {
+          const seed = i * 3.71 + k * 7.13 + m.id * 1.91;
+          const drift = Math.sin(seed + nowSec * 2.8) * spread;
+          const floatY = -Math.abs(Math.cos(seed * 0.7 + nowSec * 2.1)) * r * 0.55 * (1 - f * 0.5);
+          const mx = p1.x + nx * drift;
+          const my = p1.y + ny * drift + floatY;
+          const twinkle = 0.52 + 0.48 * Math.sin(nowSec * 7.6 + seed * 2.3);
+          const alpha = Math.pow(f, 1.15) * twinkle * (isMinimal ? 0.58 : brightMode ? 0.74 : 0.88);
+          const moteR = Math.max(1.1, r * (0.14 + 0.18 * ((i + k) % 3) * 0.5) * (0.55 + f * 0.65));
+          const dustRgb = (i + k) % 3 === 0 ? themeDust.secondary : themeDust.primary;
+
+          // Soft luminous outer halo
+          ctx.fillStyle = `rgba(${dustRgb}, ${(alpha * 0.28).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(mx, my, moteR * 2.75, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Warm mid glow
+          ctx.fillStyle = `rgba(${dustRgb}, ${(alpha * 0.62).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(mx, my, moteR * 1.35, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Crisp incandescent core or star glint
+          if ((i + k) % 4 === 0 && moteR > 1.45) {
+            drawSparkle(mx, my, moteR * 1.2, `rgba(${themeDust.core}, ${(alpha * 0.94).toFixed(3)})`);
+          } else {
+            ctx.fillStyle = `rgba(${themeDust.core}, ${(alpha * 0.92).toFixed(3)})`;
+            ctx.beginPath();
+            ctx.arc(mx, my, Math.max(0.7, moteR * 0.52), 0, Math.PI * 2);
+            ctx.fill();
+          }
         }
       }
     }

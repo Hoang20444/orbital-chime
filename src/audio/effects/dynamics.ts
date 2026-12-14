@@ -6,6 +6,7 @@ export class MasterProcessor {
   private readonly highShelf: BiquadFilterNode;
   private readonly glueCompressor: DynamicsCompressorNode;
   private readonly limiter: DynamicsCompressorNode;
+  public readonly outputNode: GainNode;
   private readonly masterGain: GainNode;
   private muted = false;
   private volume = 0.88;
@@ -55,6 +56,7 @@ export class MasterProcessor {
 
     this.masterGain = ctx.createGain();
     this.masterGain.gain.value = this.muted ? 0.0001 : this.volume;
+    this.outputNode = this.masterGain;
 
     this.input
       .connect(this.subHighPass)

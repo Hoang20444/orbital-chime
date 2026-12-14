@@ -469,6 +469,187 @@ export const MARBLE_SONGS: MarbleSongDef[] = [
     ],
   },
   {
+    id: "cause_i_love_you",
+    category: "piano",
+    titleEn: "Cause I Love You (Viral Piano)",
+    titleVi: "Cause I Love You · Noo Phước Thịnh",
+    composer: "Đỗ Hiếu · Noo Phước Thịnh",
+    subtitleEn: "Viral C-minor piano intro cascading into the iconic ballad chorus with 3 parallel piano voices",
+    subtitleVi: "Đoạn intro piano viral nối tiếp điệp khúc kinh điển tông Đô thứ với 3 bè piano song song",
+    bpm: 96,
+    scaleId: "g_dorian",
+    loopBeats: 32,
+    chains: [
+      {
+        id: "melody",
+        trackChannel: "melody",
+        minX: -185,
+        startX: -115,
+        maxX: 250,
+        startY: 132,
+        stepX: 128,
+        dropPerHit: 48,
+        barLen: 60,
+        defaultInstrument: "piano",
+        notes: [
+          // Viral Piano Intro — Bar 1 (Ab Maj7)
+          m(0.0, 79, "brass"),    // G5
+          m(0.5, 75, "ceramic"),  // Eb5
+          m(1.0, 72, "ceramic"),  // C5
+          m(1.5, 75, "ceramic"),  // Eb5
+          m(2.0, 77, "brass"),    // F5
+          m(2.5, 75, "ceramic"),  // Eb5
+          m(3.0, 74, "marimba"),  // D5
+          m(3.5, 72, "marimba"),  // C5
+          // Bar 2 (Bb)
+          m(4.0, 77, "brass"),    // F5
+          m(4.5, 74, "ceramic"),  // D5
+          m(5.0, 70, "marimba"),  // Bb4
+          m(5.5, 74, "ceramic"),  // D5
+          m(6.0, 75, "ceramic"),  // Eb5
+          m(6.5, 74, "ceramic"),  // D5
+          m(7.0, 72, "marimba"),  // C5
+          m(7.5, 70, "marimba"),  // Bb4
+          // Bar 3 (Gm)
+          m(8.0, 74, "brass"),    // D5
+          m(8.5, 70, "marimba"),  // Bb4
+          m(9.0, 67, "marimba"),  // G4
+          m(9.5, 70, "marimba"),  // Bb4
+          m(10.0, 72, "ceramic"), // C5
+          m(10.5, 74, "ceramic"), // D5
+          m(11.0, 75, "ceramic"), // Eb5
+          m(11.5, 77, "brass"),   // F5
+          // Bar 4 (Cm -> G7 turnaround)
+          m(12.0, 79, "brass"),   // G5
+          m(12.5, 75, "ceramic"), // Eb5
+          m(13.0, 72, "ceramic"), // C5
+          m(13.5, 67, "marimba"), // G4
+          m(14.5, 72, "ceramic"), // C5
+          m(15.0, 74, "ceramic"), // D5
+          m(15.5, 75, "brass"),   // Eb5
+          // Iconic Piano Chorus — "Giờ người đang bước bên ai không phải anh..."
+          m(16.0, 72, "ceramic"), // C5
+          m(16.5, 74, "ceramic"), // D5
+          m(17.0, 75, "ceramic"), // Eb5
+          m(17.5, 77, "brass"),   // F5
+          m(18.0, 75, "ceramic"), // Eb5
+          m(18.5, 74, "ceramic"), // D5
+          m(19.0, 72, "marimba"), // C5
+          m(19.5, 70, "marimba"), // Bb4
+          m(20.0, 74, "brass"),   // D5
+          // "Giờ người đang say bên ai không phải anh..."
+          m(21.0, 72, "ceramic"), // C5
+          m(21.5, 74, "ceramic"), // D5
+          m(22.0, 75, "ceramic"), // Eb5
+          m(22.5, 77, "brass"),   // F5
+          m(23.0, 75, "ceramic"), // Eb5
+          m(23.5, 74, "ceramic"), // D5
+          m(24.0, 72, "ceramic"), // C5
+          m(24.5, 70, "marimba"), // Bb4
+          m(25.0, 67, "marimba"), // G4
+          // "Chắc do anh vô tâm hay tình em đã phai phôi nhạt nhoà..."
+          m(26.0, 75, "ceramic"), // Eb5
+          m(26.5, 77, "ceramic"), // F5
+          m(27.0, 79, "brass"),   // G5
+          m(27.5, 77, "ceramic"), // F5
+          m(28.0, 75, "ceramic"), // Eb5
+          m(28.5, 72, "marimba"), // C5
+          m(29.0, 75, "ceramic"), // Eb5
+          m(29.5, 77, "ceramic"), // F5
+          m(30.0, 79, "brass"),   // G5
+          m(30.5, 77, "ceramic"), // F5
+          m(31.0, 75, "ceramic"), // Eb5
+          m(31.5, 74, "brass"),   // D5
+        ],
+      },
+      {
+        id: "harmony",
+        trackChannel: "harmony",
+        minX: 315,
+        startX: 380,
+        maxX: 735,
+        startY: 132,
+        stepX: 128,
+        dropPerHit: 48,
+        barLen: 60,
+        defaultInstrument: "feltPiano",
+        notes: [
+          m(0.5, 60, "marimba"),  // C4
+          m(1.5, 63, "ceramic"),  // Eb4
+          m(2.5, 68, "ceramic"),  // Ab4
+          m(3.5, 63, "marimba"),  // Eb4
+          m(4.5, 62, "marimba"),  // D4
+          m(5.5, 65, "ceramic"),  // F4
+          m(6.5, 70, "ceramic"),  // Bb4
+          m(7.5, 65, "marimba"),  // F4
+          m(8.5, 58, "marimba"),  // Bb3
+          m(9.5, 62, "ceramic"),  // D4
+          m(10.5, 67, "ceramic"), // G4
+          m(11.5, 62, "marimba"), // D4
+          m(12.5, 60, "marimba"), // C4
+          m(13.5, 63, "ceramic"), // Eb4
+          m(14.5, 67, "ceramic"), // G4
+          m(15.5, 59, "marimba"), // B3 (G7 leading tone)
+          m(16.5, 63, "ceramic"), // Eb4
+          m(17.5, 68, "ceramic"), // Ab4
+          m(18.5, 63, "marimba"), // Eb4
+          m(19.5, 60, "marimba"), // C4
+          m(20.5, 65, "ceramic"), // F4
+          m(21.5, 70, "ceramic"), // Bb4
+          m(22.5, 65, "marimba"), // F4
+          m(23.5, 62, "marimba"), // D4
+          m(24.5, 62, "ceramic"), // D4
+          m(25.5, 67, "ceramic"), // G4
+          m(26.5, 62, "marimba"), // D4
+          m(27.5, 58, "marimba"), // Bb3
+          m(28.5, 63, "ceramic"), // Eb4
+          m(29.5, 67, "ceramic"), // G4
+          m(30.5, 62, "ceramic"), // D4
+          m(31.5, 59, "marimba"), // B3
+        ],
+      },
+      {
+        id: "bass",
+        trackChannel: "bass",
+        minX: 800,
+        startX: 865,
+        maxX: 1220,
+        startY: 132,
+        stepX: 132,
+        dropPerHit: 48,
+        barLen: 70,
+        defaultInstrument: "feltPiano",
+        notes: [
+          m(0.0, 44, "bass"),  // Ab2
+          m(1.5, 51, "bass"),  // Eb3
+          m(3.0, 56, "bass"),  // Ab3
+          m(4.0, 46, "bass"),  // Bb2
+          m(5.5, 53, "bass"),  // F3
+          m(7.0, 58, "bass"),  // Bb3
+          m(8.0, 43, "bass"),  // G2
+          m(9.5, 50, "bass"),  // D3
+          m(11.0, 55, "bass"), // G3
+          m(12.0, 48, "bass"), // C3
+          m(13.5, 55, "bass"), // G3
+          m(15.0, 43, "bass"), // G2
+          m(16.0, 44, "bass"), // Ab2
+          m(17.5, 51, "bass"), // Eb3
+          m(19.0, 56, "bass"), // Ab3
+          m(20.0, 46, "bass"), // Bb2
+          m(21.5, 53, "bass"), // F3
+          m(23.0, 58, "bass"), // Bb3
+          m(24.0, 43, "bass"), // G2
+          m(25.5, 50, "bass"), // D3
+          m(27.0, 55, "bass"), // G3
+          m(28.0, 36, "bass"), // C2
+          m(29.0, 48, "bass"), // C3
+          m(30.0, 43, "bass"), // G2
+          m(31.0, 50, "bass"), // D3
+        ],
+      },
+    ],
+  },
+  {
     id: "broken_world",
     category: "piano",
     titleEn: "Broken World (破旧世界)",

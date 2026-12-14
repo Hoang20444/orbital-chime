@@ -120,24 +120,11 @@ interface BarMeshEntry {
   cantileverPivot: THREE.Group;
   cantileverOffset: THREE.Group;
   body: THREE.Mesh;
-  contrastOutline: THREE.Mesh;
   core: THREE.Mesh;
-  collarA: THREE.Mesh;
-  collarB: THREE.Mesh;
-  finialA: THREE.Mesh;
-  finialB: THREE.Mesh;
   accentGroup: THREE.Group;
   ledMat: THREE.MeshPhysicalMaterial | null;
   pendantA: THREE.Group | null;
   pendantB: THREE.Group | null;
-  impactFlash: THREE.Sprite;
-  impactRippleA: THREE.Mesh;
-  impactRippleB: THREE.Mesh;
-  impactRippleC: THREE.Mesh;
-  impactSparkles: THREE.Points;
-  sparkleSeeds: Array<{ vx: number; vy: number; vz: number }>;
-  wallWash: THREE.Mesh;
-  bgBloomWash: THREE.Mesh;
   dropShadow: THREE.Mesh;
   recoil: BarRecoilSpring;
   lastRecoilSeq: number;
@@ -194,6 +181,10 @@ interface RailMeshEntry {
   wallWash: THREE.Mesh;
   sig: string;
   geom: RailGeometry;
+  localGeom: RailGeometry;
+  lastX: number;
+  lastY: number;
+  lastRot: number;
 }
 
 interface MarbleMeshEntry {
@@ -213,6 +204,9 @@ interface MarbleMeshEntry {
   trailMesh: THREE.Mesh;
   trailDots: THREE.Points;
   ballStyle: BallStyleId;
+  prevVx: number;
+  prevVy: number;
+  dustCarry: number;
 }
 
 interface ActiveLampLight {
@@ -452,15 +446,48 @@ export class OrbitalRenderer3D {
   private isBrightWorld = false;
 
   // Lightweight pool of soft local lights for rich dynamic musical spill
-  private readonly LAMP_LIGHT_COUNT = 6;
+  private readonly LAMP_LIGHT_COUNT = 3;
   private lampLights: THREE.PointLight[] = [];
   private activeLampCandidates: ActiveLampLight[] = [];
+  private overlayHadContent = true;
   private marbleReflectUniforms: MarbleReflectionUniforms = createMarbleReflectionUniforms();
   private marbleGlossUniforms: GlossyMarbleUniforms = createGlossyMarbleUniforms();
   private trailRawX = new Float32Array(32);
   private trailRawY = new Float32Array(32);
   private trailSmoothX = new Float32Array(64);
   private trailSmoothY = new Float32Array(64);
+
+  // Pooled single-draw-call glowing particle dust matching the active background theme color
+  private readonly MAX_TRAIL_DUST = 240;
+  private trailDustGeo!: THREE.BufferGeometry;
+  private trailDustMat!: THREE.ShaderMaterial;
+  private trailDustPoints!: THREE.Points;
+  private dustPosAttr!: THREE.BufferAttribute;
+  private dustColAttr!: THREE.BufferAttribute;
+  private dustAlphaAttr!: THREE.BufferAttribute;
+  private dustSizeAttr!: THREE.BufferAttribute;
+  private dustPhaseAttr!: THREE.BufferAttribute;
+  private dustVx = new Float32Array(240);
+  private dustVy = new Float32Array(240);
+  private dustVz = new Float32Array(240);
+  private dustAge = new Float32Array(240);
+  private dustLife = new Float32Array(240);
+  private dustBaseSize = new Float32Array(240);
+  private dustColorMix = new Float32Array(240);
+  private dustCursor = 0;
+  private dustSeed = 1337;
+  private dustWasVisible = false;
+  private dustFromThemeId = "";
+  private dustToThemeId = "";
+  private dustFromPrimary = new THREE.Color(0xf0b264);
+  private dustToPrimary = new THREE.Color(0xf0b264);
+  private dustFromSecondary = new THREE.Color(0xffd89c);
+  private dustToSecondary = new THREE.Color(0xffd89c);
+  private themeDustPrimary = new THREE.Color(0xf0b264);
+  private themeDustSecondary = new THREE.Color(0xffd89c);
+  private themeDustCore = new THREE.Color(0xfff6e5);
+  private tmpDustHsl = { h: 0, s: 0, l: 0 };
+
   private baseWarmIntensity = 0.22;
   private baseWarmColor = new THREE.Color(0xc5a77c);
 
@@ -517,6 +544,15 @@ export class OrbitalRenderer3D {
   private railGraphiteMat: THREE.MeshPhysicalMaterial;
   private railChampagneMat: THREE.MeshPhysicalMaterial;
   private cameraViewMode: "perspective" | "front" = "perspective";
+  private cinematicCamEnabled = false;
+  private cinematicPhaseSec = 0;
+  private cineLat = 0.43;
+  private cineVert = 0.25;
+  private cineZ = 0.87;
+  private cineZoomMul = 1.0;
+  private cineFovOffset = 0;
+  private baseFov = 34;
+  private mutedChannels: ReadonlySet<string> | null = null;
 
   private currentThemeState: ThemeTransitionState = backgroundThemeManager.getFrameState();
   private audioEnergy = 0;
@@ -545,15 +581,11 @@ export class OrbitalRenderer3D {
     this.activeQuality = this.currentThemeState.quality;
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: !this.isSoftwareGl,
+      antialias: !this.isSoftwareGl && this.activeQuality === "high",
       alpha: false,
       powerPreference: "high-performance",
     });
-    this.renderer.setPixelRatio(
-      this.isSoftwareGl || this.activeQuality === "low"
-        ? 1
-        : Math.min(window.devicePixelRatio || 1, 2)
-    );
+    this.renderer.setPixelRatio(this.getTargetDpr(this.activeQuality));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.activeQuality === "high";
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.AgXToneMapping;
@@ -654,7 +686,7 @@ export class OrbitalRenderer3D {
 
     this.sunLight = new THREE.DirectionalLight(0xdcd6e2, 0.86);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(2048, 2048);
+    this.sunLight.shadow.mapSize.set(1024, 1024);
     this.sunLight.shadow.camera.near = 100;
     this.sunLight.shadow.camera.far = 1750;
     const d = 560;
@@ -711,6 +743,9 @@ export class OrbitalRenderer3D {
     this.shadowPlane.receiveShadow = true;
     this.shadowPlane.renderOrder = -1;
     this.scene.add(this.shadowPlane);
+
+    // Pooled world-space glowing particle dust system matching the active background theme color
+    this.initTrailDustSystem();
 
     const metalMaps = this.pbrBank.get("brushed_metal");
 
@@ -1057,13 +1092,16 @@ export class OrbitalRenderer3D {
     this.lastTime = performance.now();
   }
 
+  private getTargetDpr(quality: GraphicsQuality): number {
+    if (this.isSoftwareGl || quality === "low") return 1;
+    if (typeof window !== "undefined" && window.innerWidth <= 900) return 1;
+    return Math.min(window.devicePixelRatio || 1, 1.5);
+  }
+
   public resize(width: number, height: number): void {
     const w = Math.max(1, Math.floor(width));
     const h = Math.max(1, Math.floor(height));
-    const dpr =
-      this.isSoftwareGl || this.activeQuality === "low"
-        ? 1
-        : Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = this.getTargetDpr(this.activeQuality);
     if (w === this.lastResizeW && h === this.lastResizeH && dpr === this.lastResizeDpr) {
       return;
     }
@@ -1080,8 +1118,79 @@ export class OrbitalRenderer3D {
     this.cameraViewMode = mode;
   }
 
-  public updateCamera(cameraState: CameraState): void {
-    const zoom = Math.max(0.28, Math.min(2.6, cameraState.zoom));
+  public setCinematicCamEnabled(enabled: boolean): void {
+    this.cinematicCamEnabled = enabled;
+    if (enabled) {
+      this.cinematicPhaseSec = 0;
+    }
+  }
+
+  public setMutedChannels(channels: ReadonlySet<string> | null): void {
+    this.mutedChannels = channels && channels.size > 0 ? channels : null;
+  }
+
+  public updateCamera(
+    cameraState: CameraState,
+    dt = 0.016,
+    bpm = 110,
+    isPlaying = false
+  ): void {
+    const isNarrowPortrait = this.camera.aspect < 0.85;
+    let targetLat = this.cameraViewMode === "front" ? 0 : isNarrowPortrait ? 0.22 : 0.43;
+    let targetVert = this.cameraViewMode === "front" ? 0.04 : isNarrowPortrait ? 0.18 : 0.25;
+    let targetZ = this.cameraViewMode === "front" ? 0.998 : isNarrowPortrait ? 0.94 : 0.87;
+    let targetZoomMul = 1.0;
+    let targetFovOffset = 0;
+
+    if (this.cinematicCamEnabled && !this.reducedMotion) {
+      this.cinematicPhaseSec += isPlaying ? dt : dt * 0.22;
+      const phraseSec = Math.max(5.5, Math.min(9.5, (10 * 60) / Math.max(60, bpm)));
+      const shotIdx = Math.floor(this.cinematicPhaseSec / phraseSec) % 4;
+      const sway = Math.sin(this.cinematicPhaseSec * 0.48) * (isNarrowPortrait ? 0.025 : 0.045);
+
+      if (shotIdx === 0) {
+        // Hero 3/4 right angle
+        targetLat = (isNarrowPortrait ? 0.21 : 0.39) + sway;
+        targetVert = isNarrowPortrait ? 0.17 : 0.23;
+        targetZ = isNarrowPortrait ? 0.94 : 0.88;
+        targetZoomMul = 1.02;
+      } else if (shotIdx === 1) {
+        // Intimate front close-up
+        targetLat = sway * 0.6;
+        targetVert = 0.07;
+        targetZ = 0.99;
+        targetZoomMul = isNarrowPortrait ? 1.07 : 1.1;
+      } else if (shotIdx === 2) {
+        // Sweeping 3/4 left angle
+        targetLat = (isNarrowPortrait ? -0.2 : -0.37) + sway;
+        targetVert = isNarrowPortrait ? 0.16 : 0.21;
+        targetZ = isNarrowPortrait ? 0.94 : 0.89;
+        targetZoomMul = 1.04;
+      } else {
+        // Elevated wide reveal
+        targetLat = (isNarrowPortrait ? 0.11 : 0.19) + sway;
+        targetVert = isNarrowPortrait ? 0.24 : 0.33;
+        targetZ = isNarrowPortrait ? 0.95 : 0.91;
+        targetZoomMul = 0.94;
+      }
+      targetFovOffset = -Math.min(1.35, this.audioEnergy * 1.15);
+    }
+
+    const dampLambda = this.cinematicCamEnabled ? 1.45 : 4.2;
+    const safeDt = Math.min(0.05, Math.max(0.001, dt));
+    this.cineLat = THREE.MathUtils.damp(this.cineLat, targetLat, dampLambda, safeDt);
+    this.cineVert = THREE.MathUtils.damp(this.cineVert, targetVert, dampLambda, safeDt);
+    this.cineZ = THREE.MathUtils.damp(this.cineZ, targetZ, dampLambda, safeDt);
+    this.cineZoomMul = THREE.MathUtils.damp(this.cineZoomMul, targetZoomMul, dampLambda, safeDt);
+    this.cineFovOffset = THREE.MathUtils.damp(this.cineFovOffset, targetFovOffset, 4.5, safeDt);
+
+    const desiredFov = this.baseFov + this.cineFovOffset;
+    if (Math.abs(this.camera.fov - desiredFov) > 0.02) {
+      this.camera.fov = desiredFov;
+      this.camera.updateProjectionMatrix();
+    }
+
+    const zoom = Math.max(0.28, Math.min(2.6, cameraState.zoom * this.cineZoomMul));
     const fovRad = (this.camera.fov * Math.PI) / 180;
     const baseDist = (STAGE_H * 1.32) / (2 * Math.tan(fovRad * 0.5));
     const aspectScale =
@@ -1090,22 +1199,15 @@ export class OrbitalRenderer3D {
 
     const fx = cameraState.focusX;
     const fy = -cameraState.focusY;
+    const lookZ =
+      !this.cinematicCamEnabled && this.cameraViewMode === "front" ? 0 : -14 * Math.min(1, Math.abs(this.cineLat) * 2.5);
 
-    if (this.cameraViewMode === "front") {
-      this.camera.position.set(fx, fy + dist * 0.04, dist * 0.998);
-      this.camera.lookAt(fx, fy, 0);
-    } else {
-      const isNarrowPortrait = this.camera.aspect < 0.85;
-      const latFactor = isNarrowPortrait ? 0.22 : 0.43;
-      const vertFactor = isNarrowPortrait ? 0.18 : 0.25;
-      const zFactor = isNarrowPortrait ? 0.94 : 0.87;
-      this.camera.position.set(
-        fx + dist * latFactor,
-        fy + dist * vertFactor,
-        dist * zFactor
-      );
-      this.camera.lookAt(fx, fy, -14);
-    }
+    this.camera.position.set(
+      fx + dist * this.cineLat,
+      fy + dist * this.cineVert,
+      dist * this.cineZ
+    );
+    this.camera.lookAt(fx, fy, lookZ);
     this.camera.updateMatrixWorld();
 
     // Synchronize directional key sun & backdrop shadow receiver with active camera focus
@@ -1921,7 +2023,13 @@ export class OrbitalRenderer3D {
   /*  Scene sync                                                    */
   /* -------------------------------------------------------------- */
 
-  private syncBars(bars: BarPiece[], selectedId: string | null, dt: number): void {
+  private syncBars(
+    bars: BarPiece[],
+    selectedId: string | null,
+    dt: number,
+    camFocusY: number,
+    camZoom: number
+  ): void {
     for (const [id, st] of this.barImpactStates.entries()) {
       st.age += dt;
       if (st.age >= BAR_IMPACT_DURATION) {
@@ -1932,10 +2040,26 @@ export class OrbitalRenderer3D {
     const activeBarStyle = this.activeStyle.barStyle;
     const activeBarShape = this.activeStyle.barShape;
     const activeImpactStyle = this.activeStyle.impactStyle;
+    const isLite = this.activeQuality === "low";
+    const cullHalfH = Math.max(760, 740 / Math.max(0.32, camZoom));
 
     const alive = new Set<string>();
     for (const bar of bars) {
       alive.add(bar.id);
+      const midX = (bar.ax + bar.bx) * 0.5;
+      const midY = (bar.ay + bar.by) * 0.5;
+      const isSel = selectedId === bar.id;
+      let entry = this.barMeshes.get(bar.id);
+
+      // Vertical frustum culling: skip off-screen bars far above/below camera focus
+      if (Math.abs(midY - camFocusY) > cullHalfH && !isSel) {
+        if (entry) {
+          entry.group.visible = false;
+          entry.dropShadow.visible = false;
+        }
+        continue;
+      }
+
       const tone = getStyledBarTone(bar.id, bar.material, activeBarStyle);
       const rawDx = bar.bx - bar.ax;
       const rawDy = bar.by - bar.ay;
@@ -1948,8 +2072,6 @@ export class OrbitalRenderer3D {
       const halfThick = spec.thickness * 0.5;
       const depth = bar.material === "bass" ? 21 : 17;
       const angle = Math.atan2(visDy, visDx);
-      const midX = (bar.ax + bar.bx) * 0.5;
-      const midY = (bar.ay + bar.by) * 0.5;
       const flex = bar.flexOffset ?? 0;
 
       // Strictly independent per-bar illumination from this bar's own collision event
@@ -1963,7 +2085,6 @@ export class OrbitalRenderer3D {
       const qLen = Math.round(len);
       const isStructuralWall = Boolean(bar.silent || (bar.locked && halfLen > 95));
 
-      let entry = this.barMeshes.get(bar.id);
       if (!entry) {
         const group = new THREE.Group();
         const barSeed = hashPhase(bar.id);
@@ -1974,12 +2095,8 @@ export class OrbitalRenderer3D {
           this.getBarGeometry(halfLen, halfThick, depth, activeBarShape, activeBarStyle, isStructuralWall),
           baseMat
         );
-        body.castShadow = true;
-        body.receiveShadow = true;
-
-        const contrastOutline = new THREE.Mesh(body.geometry, this.barContrastRimMat);
-        contrastOutline.visible = this.isBrightWorld;
-        contrastOutline.renderOrder = -1;
+        body.castShadow = !isLite;
+        body.receiveShadow = !isLite;
 
         const coreMat = new THREE.MeshBasicMaterial({
           color: tone.coreHex,
@@ -1993,95 +2110,12 @@ export class OrbitalRenderer3D {
           this.getCoreGeometry(halfLen, halfThick, activeBarShape, isStructuralWall),
           coreMat
         );
-
-        const collarMat = this.getCollarMaterialForTone(tone);
-        const collarA = new THREE.Mesh(this.sharedCollarGeo, collarMat);
-        const collarB = new THREE.Mesh(this.sharedCollarGeo, collarMat);
-
-        const finialMat = new THREE.MeshPhysicalMaterial({
-          color: tone.litHex,
-          emissive: new THREE.Color(tone.emissiveHex),
-          emissiveIntensity: 0.24,
-          roughness: 0.14,
-          metalness: 0.12,
-          clearcoat: 1.0,
-          clearcoatRoughness: 0.05,
-          envMap: this.envTexture,
-          envMapIntensity: 1.45,
-          fog: false,
-        });
-        const finialA = new THREE.Mesh(this.sharedFinialGeo, finialMat);
-        const finialB = new THREE.Mesh(this.sharedFinialGeo, finialMat);
+        core.visible = false;
 
         const accentGroup = new THREE.Group();
-
-        const impactFlash = new THREE.Sprite(
-          new THREE.SpriteMaterial({
-            map: this.impactStarTex,
-            color: tone.emissiveHex,
-            transparent: true,
-            opacity: 0,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false,
-            fog: false,
-          })
-        );
-        impactFlash.visible = false;
-
-        const makeRippleMesh = (hex: number) => {
-          const m = new THREE.Mesh(
-            this.sharedImpactRingGeo,
-            new THREE.MeshBasicMaterial({
-              color: hex,
-              transparent: true,
-              opacity: 0,
-              side: THREE.DoubleSide,
-              blending: THREE.AdditiveBlending,
-              depthWrite: false,
-              fog: false,
-            })
-          );
-          m.rotation.x = Math.PI * 0.38;
-          m.visible = false;
-          return m;
-        };
-        const impactRippleA = makeRippleMesh(tone.emissiveHex);
-        const impactRippleB = makeRippleMesh(tone.litHex);
-        const impactRippleC = makeRippleMesh(tone.emissiveHex);
-
-        const sparkleCount = 14;
-        const spPos = new Float32Array(sparkleCount * 3);
-        const spGeo = new THREE.BufferGeometry();
-        spGeo.setAttribute("position", new THREE.BufferAttribute(spPos, 3));
-        const spMat = new THREE.PointsMaterial({
-          map: this.impactStarTex,
-          color: tone.emissiveHex,
-          size: 11.5,
-          sizeAttenuation: true,
-          transparent: true,
-          opacity: 0,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-          fog: false,
-        });
-        const impactSparkles = new THREE.Points(spGeo, spMat);
-        impactSparkles.visible = false;
-        impactSparkles.frustumCulled = false;
-
         const phase = hashPhase(bar.id);
-        const sparkleSeeds = Array.from({ length: sparkleCount }, (_, idx) => {
-          const a = phase + idx * 0.91;
-          return {
-            vx: Math.cos(a) * (18 + (idx % 4) * 11),
-            vy: 22 + (idx % 5) * 12,
-            vz: Math.sin(a * 1.6) * 12,
-          };
-        });
-
-        const wallWash = this.makeWallWashMesh(tone.emissiveHex, 1.0);
-        const bgBloomWash = this.makeWallWashMesh(tone.emissiveHex, 0.7);
         const dropShadow = this.makeDropShadowMesh();
-        this.scene.add(wallWash, bgBloomWash, dropShadow);
+        this.scene.add(dropShadow);
 
         const wallSocketGroup = new THREE.Group();
         const pivotY = -12.8;
@@ -2091,21 +2125,7 @@ export class OrbitalRenderer3D {
         cantileverOffset.position.set(0, -pivotY, -(BACKWALL_Z + 1.4));
         cantileverPivot.add(cantileverOffset);
 
-        cantileverOffset.add(
-          body,
-          contrastOutline,
-          core,
-          collarA,
-          collarB,
-          finialA,
-          finialB,
-          accentGroup,
-          impactFlash,
-          impactRippleA,
-          impactRippleB,
-          impactRippleC,
-          impactSparkles
-        );
+        cantileverOffset.add(body, core, accentGroup);
         group.add(wallSocketGroup, cantileverPivot);
         this.scene.add(group);
         entry = {
@@ -2114,24 +2134,11 @@ export class OrbitalRenderer3D {
           cantileverPivot,
           cantileverOffset,
           body,
-          contrastOutline,
           core,
-          collarA,
-          collarB,
-          finialA,
-          finialB,
           accentGroup,
           ledMat: null,
           pendantA: null,
           pendantB: null,
-          impactFlash,
-          impactRippleA,
-          impactRippleB,
-          impactRippleC,
-          impactSparkles,
-          sparkleSeeds,
-          wallWash,
-          bgBloomWash,
           dropShadow,
           recoil: createBarRecoilSpring(),
           lastRecoilSeq: 0,
@@ -2146,6 +2153,10 @@ export class OrbitalRenderer3D {
         };
         this.barMeshes.set(bar.id, entry);
       }
+
+      entry.group.visible = true;
+      entry.body.castShadow = !isLite;
+      entry.body.receiveShadow = !isLite;
 
       const needsRebuild =
         entry.cachedLen !== qLen ||
@@ -2164,7 +2175,6 @@ export class OrbitalRenderer3D {
           activeBarStyle,
           isStructuralWall
         );
-        entry.contrastOutline.geometry = entry.body.geometry;
         entry.core.geometry = this.getCoreGeometry(
           halfLen,
           halfThick,
@@ -2172,23 +2182,12 @@ export class OrbitalRenderer3D {
           isStructuralWall
         );
 
-        // Side ferrules omitted in Z-cantilevered shelf layout
-        entry.collarA.visible = false;
-        entry.collarB.visible = false;
-        entry.finialA.visible = false;
-        entry.finialB.visible = false;
-
         const nextMat = bar.silent
           ? this.silentMaterial.clone()
           : this.createStyledBarMaterial(activeBarStyle, tone, entry.phase);
         (entry.body.material as THREE.Material).dispose();
         entry.body.material = nextMat;
         (entry.core.material as THREE.MeshBasicMaterial).color.setHex(tone.coreHex);
-        const fMat = entry.finialA.material as THREE.MeshPhysicalMaterial;
-        fMat.color.setHex(tone.litHex);
-        fMat.emissive.setHex(tone.emissiveHex);
-        (entry.wallWash.material as THREE.MeshBasicMaterial).color.setHex(tone.emissiveHex);
-        (entry.bgBloomWash.material as THREE.MeshBasicMaterial).color.setHex(tone.emissiveHex);
 
         this.rebuildBarAccents(
           entry,
@@ -2234,9 +2233,7 @@ export class OrbitalRenderer3D {
       }
       stepBarRecoilSpring(entry.recoil, dt);
 
-      const isSel = selectedId === bar.id;
       const bodyMat = entry.body.material as THREE.MeshPhysicalMaterial;
-      const finialMat = entry.finialA.material as THREE.MeshPhysicalMaterial;
       const shapeDim = getBarShapeDimensions(
         halfThick,
         depth,
@@ -2245,10 +2242,7 @@ export class OrbitalRenderer3D {
         isStructuralWall
       );
 
-      // Pure, deep-saturated glossy PBR lacquer color with zero milky ACES wash
-      // (zero rest emissive on bright worlds preserves rich dark bevel shadows & unmistakable hue)
       if (!bar.silent) {
-        entry.contrastOutline.visible = false;
         const brightAtten = this.isBrightWorld ? 0.72 : 1.0;
         const litBlend = (activeImpactStyle === "zen_whisper" ? bulbEase * 0.08 : bulbEase * 0.14) * brightAtten;
         if (activeBarStyle === "artisan_marimba") {
@@ -2271,7 +2265,6 @@ export class OrbitalRenderer3D {
           bodyMat.color.copy(this.tmpColorA).lerp(this.tmpColorB, litBlend);
         }
 
-        // Pure saturated impact glow (restEmissive 0.0 on bright worlds eliminates chalky pastel look)
         this.tmpColorA.setHex(tone.emissiveHex);
         this.tmpColorB.setHex(tone.litHex);
         bodyMat.emissive.copy(this.tmpColorA).lerp(this.tmpColorB, bulbEase * 0.04 + pulseEnv.contactPeak * 0.06);
@@ -2285,7 +2278,6 @@ export class OrbitalRenderer3D {
         bodyMat.emissiveIntensity = isSel
           ? Math.max(0.36, restEmissive + bulbEase * emissiveMul)
           : restEmissive + bulbEase * emissiveMul;
-        finialMat.emissiveIntensity = (0.14 + bulbEase * 0.68) * brightAtten;
 
         if (entry.ledMat) {
           this.tmpColorA.setHex(tone.emissiveHex);
@@ -2295,20 +2287,28 @@ export class OrbitalRenderer3D {
             (this.isBrightWorld ? 0.42 : activeBarShape === "neon_plinth" ? 0.82 : 0.56) +
             bulbEase * (activeBarShape === "neon_plinth" ? 1.5 : 1.15) * brightAtten;
         }
+
+        if (this.mutedChannels && bar.trackChannel && this.mutedChannels.has(bar.trackChannel)) {
+          bodyMat.color.multiplyScalar(0.38);
+          bodyMat.emissiveIntensity *= 0.14;
+          if (entry.ledMat) {
+            entry.ledMat.emissiveIntensity *= 0.12;
+          }
+        }
       } else {
-        entry.contrastOutline.visible = false;
         bodyMat.emissive.setHex(0xc5a77c);
         bodyMat.emissiveIntensity = isSel ? 0.18 : 0;
-        finialMat.emissiveIntensity = 0;
       }
 
       const coreMat = entry.core.material as THREE.MeshBasicMaterial;
       const showCore = activeBarShape === "slender_bar" || activeBarShape === "crystal_prism";
       const coreStrength = activeImpactStyle === "kintsugi_bloom" ? 0.58 : 0.48;
-      coreMat.opacity =
+      const coreOp =
         !showCore || bar.silent ? 0 : bulbEase > 0.01 ? bulbEase * coreStrength * (this.isBrightWorld ? 0.45 : 0.85) : 0;
+      coreMat.opacity = coreOp;
+      entry.core.visible = coreOp > 0.01;
 
-      if (entry.pendantA && entry.pendantB) {
+      if (entry.pendantA && entry.pendantB && !isLite) {
         const sway =
           Math.sin(this.clock * 1.6 + entry.phase) * 0.05 +
           Math.sin(this.clock * 14 + entry.phase) * bulbEase * 0.24;
@@ -2316,14 +2316,7 @@ export class OrbitalRenderer3D {
         entry.pendantB.rotation.z = -sway * 0.92;
       }
 
-      // Keep bar collisions physically crisp (clean spring recoil & glossy marble reflection, no halo/rings/sparks)
-      entry.impactFlash.visible = false;
-      entry.impactRippleA.visible = false;
-      entry.impactRippleB.visible = false;
-      entry.impactRippleC.visible = false;
-      entry.impactSparkles.visible = false;
-
-      // Grounded directional cast drop-shadow on backdrop wall (scaled for protruding shelf at BACKWALL_Z = -66)
+      // Grounded directional cast drop-shadow on backdrop wall
       const shadowMat = entry.dropShadow.material as THREE.MeshBasicMaterial;
       const sunOffX = THREE.MathUtils.clamp(-this.activeSunDir.x * 40, -48, 48);
       const sunOffY = THREE.MathUtils.clamp(-this.activeSunDir.y * 40 - 10, -52, -12);
@@ -2338,12 +2331,8 @@ export class OrbitalRenderer3D {
       );
       entry.dropShadow.rotation.z = -angle + entry.recoil.tiltZ * 0.6;
       entry.dropShadow.scale.set(shapeShadowW, shapeShadowH, 1);
-      const shadowBaseOp = (this.renderer.shadowMap.enabled ? 0.34 : 0.52) * (this.isBrightWorld ? 1.28 : 1.0);
-      shadowMat.opacity = Math.min(0.68, shadowBaseOp);
-
-      // No glowing halo wash behind struck bars
-      entry.wallWash.visible = false;
-      entry.bgBloomWash.visible = false;
+      const shadowBaseOp = (this.renderer.shadowMap.enabled ? 0.34 : 0.5) * (this.isBrightWorld ? 1.24 : 1.0);
+      shadowMat.opacity = Math.min(0.64, shadowBaseOp);
 
       // Stationary wall-socket anchor + hinged cantilevered boom & protruding shelf
       const selOffsetZ = isSel ? 4 : 0;
@@ -2371,20 +2360,9 @@ export class OrbitalRenderer3D {
 
   private disposeBarEntry(entry: BarMeshEntry): void {
     this.scene.remove(entry.group);
-    this.scene.remove(entry.wallWash);
-    this.scene.remove(entry.bgBloomWash);
     this.scene.remove(entry.dropShadow);
     (entry.body.material as THREE.Material).dispose();
     (entry.core.material as THREE.Material).dispose();
-    (entry.finialA.material as THREE.Material).dispose();
-    (entry.impactFlash.material as THREE.Material).dispose();
-    (entry.impactRippleA.material as THREE.Material).dispose();
-    (entry.impactRippleB.material as THREE.Material).dispose();
-    (entry.impactRippleC.material as THREE.Material).dispose();
-    entry.impactSparkles.geometry.dispose();
-    (entry.impactSparkles.material as THREE.Material).dispose();
-    (entry.wallWash.material as THREE.Material).dispose();
-    (entry.bgBloomWash.material as THREE.Material).dispose();
     (entry.dropShadow.material as THREE.Material).dispose();
     this.disposeGroupSafely(entry.wallSocketGroup);
     this.disposeGroupSafely(entry.accentGroup);
@@ -3190,6 +3168,9 @@ export class OrbitalRenderer3D {
           trailMesh,
           trailDots,
           ballStyle,
+          prevVx: m.vx,
+          prevVy: m.vy,
+          dustCarry: 0,
         };
         this.configureMarbleSubparts(entry, ballStyle);
         this.marbleMeshes.set(m.id, entry);
@@ -3264,7 +3245,8 @@ export class OrbitalRenderer3D {
 
       // Build spline-smoothed trajectory points (Chaikin subdivision, zero GC allocations)
       const pts = m.trail;
-      const maxRaw = 27;
+      const isLiteTrail = this.activeQuality === "low";
+      const maxRaw = isLiteTrail ? 15 : 27;
       const rawCount = Math.min(maxRaw, pts.length + 1);
       if (rawCount >= 2) {
         const startIdx = Math.max(0, pts.length - (maxRaw - 1));
@@ -3424,13 +3406,23 @@ export class OrbitalRenderer3D {
           }
         };
 
+        const tdR = this.themeDustPrimary.r;
+        const tdG = this.themeDustPrimary.g;
+        const tdB = this.themeDustPrimary.b;
+        const tcR = this.themeDustCore.r;
+        const tcG = this.themeDustCore.g;
+        const tcB = this.themeDustCore.b;
+
         const addTrailSparkles = (
           count: number,
           spread: number,
           colorPicker: (f: number, idx: number, out: [number, number, number]) => void,
-          alphaGain: number
+          alphaGain: number,
+          themeTint = 0.56
         ) => {
-          const usable = Math.min(48 - dotCount, count);
+          const scaledCount = isLiteTrail ? Math.max(4, Math.round(count * 0.44)) : count;
+          const usable = Math.min(48 - dotCount, scaledCount);
+          const invTint = 1 - themeTint;
           for (let k = 0; k < usable; k++) {
             const frac = (k + 0.5) / Math.max(1, usable);
             const f = 0.08 + frac * 0.88;
@@ -3448,9 +3440,16 @@ export class OrbitalRenderer3D {
             const drift = Math.sin(k * 3.17 + m.id * 2.3 + clk * 2.6) * spread * (1.12 - f * 0.65);
             const twinkle = 0.42 + 0.58 * Math.pow(0.5 + 0.5 * Math.sin(clk * 7.8 + k * 2.41 + m.id), 2.0);
             colorPicker(f, k, tmpRgb0);
-            const a = Math.min(1, Math.pow(f, 0.95) * twinkle * alphaGain);
+            const useCore = k % 3 === 0 ? 0.42 : 0.14;
+            const tr = tdR * (1 - useCore) + tcR * useCore;
+            const tg = tdG * (1 - useCore) + tcG * useCore;
+            const tb = tdB * (1 - useCore) + tcB * useCore;
+            const rr = Math.min(1, tmpRgb0[0] * invTint + tr * themeTint);
+            const gg = Math.min(1, tmpRgb0[1] * invTint + tg * themeTint);
+            const bb = Math.min(1, tmpRgb0[2] * invTint + tb * themeTint);
+            const a = Math.min(1, Math.pow(f, 0.92) * twinkle * alphaGain);
             dPos.setXYZ(dotCount, px + nx * drift, py + ny * drift, 1.85);
-            dCol.setXYZW(dotCount, tmpRgb0[0], tmpRgb0[1], tmpRgb0[2], a);
+            dCol.setXYZW(dotCount, rr, gg, bb, a);
             dotCount++;
           }
         };
@@ -3477,7 +3476,7 @@ export class OrbitalRenderer3D {
             },
             (f) => Math.pow(f, 1.75) * 0.92
           );
-          // 3. Prismatic star flecks
+          // 3. Prismatic star flecks harmonized with theme dust
           addTrailSparkles(
             24,
             9.5 * sScale,
@@ -3487,7 +3486,8 @@ export class OrbitalRenderer3D {
               out[1] = Math.min(1, out[1] * 0.75 + 0.25);
               out[2] = Math.min(1, out[2] * 0.75 + 0.25);
             },
-            0.96
+            0.96,
+            0.46
           );
           tMat.opacity = this.isBrightWorld ? 0.84 : 0.92;
           dMat.size = 13.5 * sScale;
@@ -3528,8 +3528,8 @@ export class OrbitalRenderer3D {
             (f) => Math.pow(f, 1.55) * 0.78
           );
           addTrailSparkles(
-            16,
-            6.5 * sScale,
+            18,
+            7.0 * sScale,
             (_f, k, out) => {
               if (k % 2 === 0) {
                 out[0] = 0.35; out[1] = 1.0; out[2] = 0.88;
@@ -3537,44 +3537,48 @@ export class OrbitalRenderer3D {
                 out[0] = 1.0; out[1] = 0.56; out[2] = 0.86;
               }
             },
-            0.88
+            0.9,
+            0.55
           );
           tMat.opacity = this.isBrightWorld ? 0.86 : 0.94;
-          dMat.size = 12.0 * sScale;
+          dMat.size = 12.2 * sScale;
           dMat.opacity = 0.9;
         } else if (trailStyle === "stardust_mist") {
-          // Subtle luminous gossamer thread + dense 44-star constellation wake
+          // Subtle luminous gossamer thread + dense 44-star constellation wake matched to theme
           pushCustomRibbon(
             (f) => (0.2 + Math.pow(f, 1.4) * 3.1) * sScale,
             () => 0,
             () => 1.2,
             (f, out) => {
-              out[0] = silkTail[0] + (silkHead[0] - silkTail[0]) * f;
-              out[1] = silkTail[1] + (silkHead[1] - silkTail[1]) * f;
-              out[2] = silkTail[2] + (silkHead[2] - silkTail[2]) * f;
+              out[0] = (silkTail[0] + (silkHead[0] - silkTail[0]) * f) * 0.42 + tdR * 0.58;
+              out[1] = (silkTail[1] + (silkHead[1] - silkTail[1]) * f) * 0.42 + tdG * 0.58;
+              out[2] = (silkTail[2] + (silkHead[2] - silkTail[2]) * f) * 0.42 + tdB * 0.58;
             },
-            (f) => Math.pow(f, 1.8) * 0.34
+            (f) => Math.pow(f, 1.8) * 0.36
           );
           addTrailSparkles(
             44,
-            12.0 * sScale,
+            12.8 * sScale,
             (_f, k, out) => {
               const band = k % 3;
               if (band === 0) {
-                out[0] = 1.0; out[1] = 0.86; out[2] = 0.38;
+                out[0] = tdR; out[1] = tdG; out[2] = tdB;
               } else if (band === 1) {
-                out[0] = 0.36; out[1] = 0.88; out[2] = 1.0;
+                out[0] = tcR; out[1] = tcG; out[2] = tcB;
               } else {
-                out[0] = 0.86; out[1] = 0.54; out[2] = 1.0;
+                out[0] = this.themeDustSecondary.r;
+                out[1] = this.themeDustSecondary.g;
+                out[2] = this.themeDustSecondary.b;
               }
             },
-            1.0
+            1.0,
+            0.78
           );
-          tMat.opacity = 0.6;
-          dMat.size = 15.5 * sScale;
+          tMat.opacity = 0.62;
+          dMat.size = 16.0 * sScale;
           dMat.opacity = 0.96;
         } else if (trailStyle === "gold_calligraphy") {
-          // Expressive speed-reactive molten-gold ink stroke + glowing core + ember flecks
+          // Expressive speed-reactive molten-gold ink stroke + glowing core + theme-kissed ember flecks
           pushCustomRibbon(
             (f) => (0.4 + Math.sin(f * Math.PI * 0.92) * 6.8 * speedNorm) * sScale,
             () => 0,
@@ -3598,18 +3602,19 @@ export class OrbitalRenderer3D {
             (f) => Math.pow(f, 1.6) * 0.92
           );
           addTrailSparkles(
-            18,
-            8.2 * sScale,
+            20,
+            8.8 * sScale,
             (_f, _k, out) => {
               out[0] = 1.0; out[1] = 0.82; out[2] = 0.32;
             },
-            0.9
+            0.92,
+            0.52
           );
           tMat.opacity = this.isBrightWorld ? 0.86 : 0.92;
-          dMat.size = 11.8 * sScale;
-          dMat.opacity = 0.88;
+          dMat.size = 12.2 * sScale;
+          dMat.opacity = 0.9;
         } else if (trailStyle === "prism_wake") {
-          // Three vibrating parallel chromatic acoustic filaments
+          // Three vibrating parallel chromatic acoustic filaments + theme dust glints
           pushCustomRibbon(
             (f) => (0.25 + Math.pow(f, 1.2) * 1.95) * sScale,
             (f) => (4.2 + Math.sin(f * 18.0 - clk * 11.0 + m.id) * 1.35) * f * sScale,
@@ -3643,31 +3648,59 @@ export class OrbitalRenderer3D {
             },
             (f) => Math.pow(f, 1.35) * 0.82 * brightBoost
           );
+          addTrailSparkles(
+            16,
+            8.5 * sScale,
+            (_f, _k, out) => {
+              out[0] = tdR; out[1] = tdG; out[2] = tdB;
+            },
+            0.84,
+            0.85
+          );
           tMat.opacity = this.isBrightWorld ? 0.84 : 0.9;
+          dMat.size = 11.4 * sScale;
+          dMat.opacity = 0.86;
         } else if (trailStyle === "minimal_pure") {
-          // Ultra-sleek translucent crystalline glass filament
+          // Ultra-sleek translucent crystalline glass filament + subtle theme-tinted micro-dust
           pushCustomRibbon(
             (f) => (0.14 + Math.pow(f, 1.45) * 2.1) * sScale,
             () => 0,
             () => 1.4,
             (f, out) => {
-              out[0] = this.isBrightWorld ? 0.34 + f * 0.28 : 0.78 + f * 0.2;
-              out[1] = this.isBrightWorld ? 0.42 + f * 0.28 : 0.84 + f * 0.14;
-              out[2] = this.isBrightWorld ? 0.6 + f * 0.24 : 0.96;
+              const baseR = this.isBrightWorld ? 0.34 + f * 0.28 : 0.78 + f * 0.2;
+              const baseG = this.isBrightWorld ? 0.42 + f * 0.28 : 0.84 + f * 0.14;
+              const baseB = this.isBrightWorld ? 0.6 + f * 0.24 : 0.96;
+              out[0] = baseR * 0.68 + tdR * 0.32;
+              out[1] = baseG * 0.68 + tdG * 0.32;
+              out[2] = baseB * 0.68 + tdB * 0.32;
             },
             (f) => Math.pow(f, 1.65) * (this.isBrightWorld ? 0.56 : 0.52)
           );
+          addTrailSparkles(
+            10,
+            5.6 * sScale,
+            (_f, _k, out) => {
+              out[0] = tcR; out[1] = tcG; out[2] = tcB;
+            },
+            0.66,
+            0.82
+          );
           tMat.opacity = 0.72;
+          dMat.size = 9.2 * sScale;
+          dMat.opacity = 0.76;
         } else {
-          // Default: silk_ribbon — Dual-layer Luminous Comet Silk matched to the active orb + micro-sparkles
+          // Default: silk_ribbon — Dual-layer Luminous Comet Silk matched to orb + theme-glowing dust sparkles
           pushCustomRibbon(
             (f) => (0.35 + Math.pow(f, 1.28) * 6.8 * (0.88 + speedNorm * 0.16)) * sScale,
             () => 0,
             () => 1.25,
             (f, out) => {
-              out[0] = silkTail[0] + (silkHead[0] - silkTail[0]) * f;
-              out[1] = silkTail[1] + (silkHead[1] - silkTail[1]) * f;
-              out[2] = silkTail[2] + (silkHead[2] - silkTail[2]) * f;
+              const r0 = silkTail[0] + (silkHead[0] - silkTail[0]) * f;
+              const g0 = silkTail[1] + (silkHead[1] - silkTail[1]) * f;
+              const b0 = silkTail[2] + (silkHead[2] - silkTail[2]) * f;
+              out[0] = r0 * 0.66 + tdR * 0.34;
+              out[1] = g0 * 0.66 + tdG * 0.34;
+              out[2] = b0 * 0.66 + tdB * 0.34;
             },
             (f) => Math.pow(f, 1.48) * 0.78 * brightBoost
           );
@@ -3683,19 +3716,74 @@ export class OrbitalRenderer3D {
             (f) => Math.pow(f, 1.72) * 0.92
           );
           addTrailSparkles(
-            20,
-            8.0 * sScale,
+            24,
+            8.8 * sScale,
             (f, _k, out) => {
               out[0] = silkHead[0] * (1 - f * 0.35) + silkCore[0] * (f * 0.35);
               out[1] = silkHead[1] * (1 - f * 0.35) + silkCore[1] * (f * 0.35);
               out[2] = silkHead[2] * (1 - f * 0.35) + silkCore[2] * (f * 0.35);
             },
-            0.9
+            0.94,
+            0.72
           );
           tMat.opacity = this.isBrightWorld ? 0.84 : 0.92;
-          dMat.size = 12.2 * sScale;
-          dMat.opacity = 0.9;
+          dMat.size = 13.0 * sScale;
+          dMat.opacity = 0.92;
         }
+
+        // Emit physics-driven drifting glowing dust particles matching the active background theme
+        const spd = Math.hypot(m.vx, m.vy);
+        const dv = Math.hypot(m.vx - entry.prevVx, m.vy - entry.prevVy);
+        if (spd > 18 && dt > 0) {
+          const styleRate =
+            trailStyle === "stardust_mist"
+              ? 1.5
+              : trailStyle === "minimal_pure"
+                ? 0.55
+                : trailStyle === "aurora_comet" || trailStyle === "silk_ribbon"
+                  ? 1.18
+                  : 1.0;
+          const qualityScale = this.reducedMotion ? 0.38 : isLiteTrail ? 0.46 : 1.0;
+          entry.dustCarry += dt * (20 + Math.min(54, spd * 0.095)) * styleRate * qualityScale;
+          const emitCount = Math.min(4, Math.floor(entry.dustCarry));
+          if (emitCount > 0) {
+            entry.dustCarry -= emitCount;
+            const invSpd = 1 / Math.max(1, spd);
+            const dirX = m.vx * invSpd;
+            const dirY = -m.vy * invSpd;
+            for (let e = 0; e < emitCount; e++) {
+              this.spawnTrailDustParticle(
+                ix - dirX * m.radius * (0.55 + e * 0.16),
+                -iy - dirY * m.radius * (0.55 + e * 0.16),
+                dirX,
+                dirY,
+                spd,
+                sScale,
+                false
+              );
+            }
+          }
+          // Extra glowing dust burst on sharp bounce / bar strike
+          if (dv > 175 || (pulse > 0.62 && dv > 55)) {
+            const burstCount = this.reducedMotion ? 2 : isLiteTrail ? 3 : 6;
+            const invSpd = 1 / Math.max(1, spd);
+            const dirX = m.vx * invSpd;
+            const dirY = -m.vy * invSpd;
+            for (let b = 0; b < burstCount; b++) {
+              this.spawnTrailDustParticle(
+                ix - dirX * m.radius * 0.35,
+                -iy - dirY * m.radius * 0.35,
+                dirX,
+                dirY,
+                spd,
+                sScale,
+                true
+              );
+            }
+          }
+        }
+        entry.prevVx = m.vx;
+        entry.prevVy = m.vy;
 
         entry.trailMesh.visible = vIdx > 0;
         if (vIdx > 0) {
@@ -3711,6 +3799,8 @@ export class OrbitalRenderer3D {
           dCol.needsUpdate = true;
         }
       } else {
+        entry.prevVx = m.vx;
+        entry.prevVy = m.vy;
         entry.trailMesh.visible = false;
         entry.trailDots.visible = false;
       }
@@ -3736,15 +3826,256 @@ export class OrbitalRenderer3D {
     }
   }
 
+  private initTrailDustSystem(): void {
+    const N = this.MAX_TRAIL_DUST;
+    this.trailDustGeo = new THREE.BufferGeometry();
+    this.dustPosAttr = new THREE.BufferAttribute(new Float32Array(N * 3), 3);
+    this.dustColAttr = new THREE.BufferAttribute(new Float32Array(N * 3), 3);
+    this.dustAlphaAttr = new THREE.BufferAttribute(new Float32Array(N), 1);
+    this.dustSizeAttr = new THREE.BufferAttribute(new Float32Array(N), 1);
+    this.dustPhaseAttr = new THREE.BufferAttribute(new Float32Array(N), 1);
+
+    this.dustPosAttr.setUsage(THREE.DynamicDrawUsage);
+    this.dustColAttr.setUsage(THREE.DynamicDrawUsage);
+    this.dustAlphaAttr.setUsage(THREE.DynamicDrawUsage);
+    this.dustSizeAttr.setUsage(THREE.DynamicDrawUsage);
+    this.dustPhaseAttr.setUsage(THREE.DynamicDrawUsage);
+
+    this.trailDustGeo.setAttribute("position", this.dustPosAttr);
+    this.trailDustGeo.setAttribute("aColor", this.dustColAttr);
+    this.trailDustGeo.setAttribute("aAlpha", this.dustAlphaAttr);
+    this.trailDustGeo.setAttribute("aSize", this.dustSizeAttr);
+    this.trailDustGeo.setAttribute("aPhase", this.dustPhaseAttr);
+
+    this.trailDustMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uPixelRatio: { value: this.renderer.getPixelRatio() },
+        uBrightWorld: { value: 0 },
+      },
+      vertexShader: `
+        attribute vec3 aColor;
+        attribute float aAlpha;
+        attribute float aSize;
+        attribute float aPhase;
+        varying vec3 vColor;
+        varying float vAlpha;
+        varying float vPhase;
+        uniform float uPixelRatio;
+        void main() {
+          vColor = aColor;
+          vAlpha = aAlpha;
+          vPhase = aPhase;
+          vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+          gl_Position = projectionMatrix * mvPosition;
+          float persp = 560.0 / max(120.0, -mvPosition.z);
+          gl_PointSize = clamp(aSize * uPixelRatio * persp, 1.5, 52.0);
+        }
+      `,
+      fragmentShader: `
+        varying vec3 vColor;
+        varying float vAlpha;
+        varying float vPhase;
+        uniform float uTime;
+        uniform float uBrightWorld;
+        void main() {
+          if (vAlpha <= 0.005) discard;
+          vec2 uv = gl_PointCoord - 0.5;
+          float r2 = dot(uv, uv) * 4.0;
+          if (r2 > 1.0) discard;
+          float halo = exp(-r2 * 4.0) * (1.0 - r2);
+          float core = exp(-r2 * 22.0);
+          float ang = vPhase * 6.28318 + uTime * 0.65;
+          float cs = cos(ang);
+          float sn = sin(ang);
+          vec2 ruv = vec2(uv.x * cs - uv.y * sn, uv.x * sn + uv.y * cs);
+          float crossGlint = exp(-abs(ruv.x) * 30.0) * exp(-abs(ruv.y) * 7.5)
+                           + exp(-abs(ruv.y) * 30.0) * exp(-abs(ruv.x) * 7.5);
+          float twinkle = 0.62 + 0.38 * sin(uTime * 7.4 + vPhase * 25.132);
+          float starBoost = crossGlint * 0.30 * twinkle * (1.0 - r2);
+          vec3 darkCol = mix(vColor * 1.18, vec3(1.0, 0.99, 0.96), clamp(core * 0.72 + starBoost * 0.45, 0.0, 1.0));
+          vec3 brightCol = mix(vColor * 0.86, min(vec3(1.0), vColor * 1.24 + vec3(0.22)), core * 0.65);
+          vec3 finalCol = mix(darkCol, brightCol, uBrightWorld);
+          float intensity = halo * 0.82 + core * 0.94 + starBoost;
+          float alpha = clamp(intensity * vAlpha * (0.78 + 0.22 * twinkle), 0.0, 1.0);
+          if (alpha <= 0.004) discard;
+          gl_FragColor = vec4(finalCol, alpha);
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      fog: false,
+    });
+
+    this.trailDustPoints = new THREE.Points(this.trailDustGeo, this.trailDustMat);
+    this.trailDustPoints.renderOrder = 1;
+    this.trailDustPoints.frustumCulled = false;
+    this.trailDustPoints.visible = false;
+    this.scene.add(this.trailDustPoints);
+  }
+
+  private nextDustRand(): number {
+    // Fast deterministic LCG PRNG (zero Math.random GC overhead)
+    this.dustSeed = (this.dustSeed * 1664525 + 1013904223) >>> 0;
+    return this.dustSeed / 4294967296;
+  }
+
+  private spawnTrailDustParticle(
+    x: number,
+    y: number,
+    dirX: number,
+    dirY: number,
+    speed: number,
+    sScale: number,
+    isBurst: boolean
+  ): void {
+    const cap = this.reducedMotion ? 64 : this.activeQuality === "low" ? 96 : this.MAX_TRAIL_DUST;
+    const idx = this.dustCursor % cap;
+    this.dustCursor = (idx + 1) % cap;
+
+    const r1 = this.nextDustRand();
+    const r2 = this.nextDustRand();
+    const r3 = this.nextDustRand();
+    const r4 = this.nextDustRand();
+
+    const nx = -dirY;
+    const ny = dirX;
+    const spread = (isBurst ? 7.5 : 4.8) * sScale;
+    const lateral = (r1 - 0.5) * 2.0 * spread;
+    const backJitter = (r2 - 0.2) * (isBurst ? 6.0 : 4.5) * sScale;
+
+    this.dustPosAttr.setXYZ(
+      idx,
+      x + nx * lateral - dirX * backJitter,
+      y + ny * lateral - dirY * backJitter,
+      1.1 + r3 * 2.6
+    );
+
+    const driftSide = (r1 - 0.5) * (isBurst ? 92 : 44);
+    const wakeDrag = Math.min(115, speed * (isBurst ? 0.16 : 0.11));
+    this.dustVx[idx] = -dirX * wakeDrag * (0.4 + r2 * 0.75) + nx * driftSide;
+    this.dustVy[idx] = -dirY * wakeDrag * (0.4 + r2 * 0.75) + ny * driftSide + (isBurst ? 22 : 12);
+    this.dustVz[idx] = (r3 - 0.5) * (isBurst ? 18 : 9);
+
+    this.dustAge[idx] = 0.001;
+    this.dustLife[idx] = (isBurst ? 0.62 : 0.52) + r4 * (isBurst ? 0.78 : 0.68);
+    this.dustBaseSize[idx] = ((isBurst ? 5.8 : 3.6) + r3 * (isBurst ? 9.5 : 7.8)) * sScale;
+    this.dustColorMix[idx] = r4;
+    this.dustPhaseAttr.setX(idx, r2);
+  }
+
+  private updateTrailDust(dt: number): void {
+    const targetBlend = this.isBrightWorld ? THREE.NormalBlending : THREE.AdditiveBlending;
+    if (this.trailDustMat.blending !== targetBlend) {
+      this.trailDustMat.blending = targetBlend;
+      this.trailDustMat.needsUpdate = true;
+    }
+    this.trailDustMat.uniforms.uTime.value = this.clock;
+    this.trailDustMat.uniforms.uPixelRatio.value = this.renderer.getPixelRatio();
+    this.trailDustMat.uniforms.uBrightWorld.value = this.isBrightWorld ? 1.0 : 0.0;
+
+    const pR = this.themeDustPrimary.r;
+    const pG = this.themeDustPrimary.g;
+    const pB = this.themeDustPrimary.b;
+    const sR = this.themeDustSecondary.r;
+    const sG = this.themeDustSecondary.g;
+    const sB = this.themeDustSecondary.b;
+    const cR = this.themeDustCore.r;
+    const cG = this.themeDustCore.g;
+    const cB = this.themeDustCore.b;
+
+    const drag = Math.exp(-dt * 2.35);
+    const cap = this.reducedMotion ? 64 : this.activeQuality === "low" ? 96 : this.MAX_TRAIL_DUST;
+    let aliveCount = 0;
+
+    for (let i = 0; i < this.MAX_TRAIL_DUST; i++) {
+      const life = this.dustLife[i];
+      if (i >= cap || life <= 0 || this.dustAge[i] >= life) {
+        if (this.dustAlphaAttr.getX(i) > 0) {
+          this.dustAlphaAttr.setX(i, 0);
+          this.dustLife[i] = 0;
+        }
+        continue;
+      }
+
+      const age = this.dustAge[i] + dt;
+      this.dustAge[i] = age;
+      if (age >= life) {
+        this.dustAlphaAttr.setX(i, 0);
+        this.dustLife[i] = 0;
+        continue;
+      }
+
+      const t = age / life;
+      const phase = this.dustPhaseAttr.getX(i);
+      const swirl = Math.sin(this.clock * 2.6 + phase * 18.84) * 18;
+      const swirlY = Math.cos(this.clock * 2.1 + phase * 15.7) * 12;
+
+      const vx = this.dustVx[i] * drag + swirl * dt;
+      const vy = this.dustVy[i] * drag + (14 + swirlY) * dt;
+      const vz = this.dustVz[i] * drag;
+      this.dustVx[i] = vx;
+      this.dustVy[i] = vy;
+      this.dustVz[i] = vz;
+
+      const px = this.dustPosAttr.getX(i) + vx * dt;
+      const py = this.dustPosAttr.getY(i) + vy * dt;
+      const pz = this.dustPosAttr.getZ(i) + vz * dt;
+      this.dustPosAttr.setXYZ(i, px, py, pz);
+
+      // Smooth fade-in then graceful glowing tail decay
+      const fadeIn = Math.min(1, t * 7.5);
+      const fadeOut = Math.pow(1 - t, 1.65);
+      const alpha = fadeIn * fadeOut * (this.isBrightWorld ? 0.86 : 0.94);
+      this.dustAlphaAttr.setX(i, alpha);
+
+      // Slight bloom expand on birth, gentle taper as dust dissolves
+      const sizeScale = 0.68 + fadeIn * 0.36 * (1 - t * 0.42);
+      this.dustSizeAttr.setX(i, this.dustBaseSize[i] * sizeScale);
+
+      // Live theme-matched luminous tinting (shifts seamlessly when user switches worlds)
+      const mixVal = this.dustColorMix[i];
+      let cr: number;
+      let cg: number;
+      let cb: number;
+      if (mixVal < 0.62) {
+        const m = mixVal / 0.62;
+        cr = pR + (sR - pR) * m;
+        cg = pG + (sG - pG) * m;
+        cb = pB + (sB - pB) * m;
+      } else {
+        const m = (mixVal - 0.62) / 0.38;
+        cr = pR + (cR - pR) * m;
+        cg = pG + (cG - pG) * m;
+        cb = pB + (cB - pB) * m;
+      }
+      this.dustColAttr.setXYZ(i, cr, cg, cb);
+      aliveCount++;
+    }
+
+    const visibleNow = aliveCount > 0;
+    this.trailDustPoints.visible = visibleNow;
+    if (visibleNow || this.dustWasVisible) {
+      this.dustPosAttr.needsUpdate = true;
+      this.dustColAttr.needsUpdate = true;
+      this.dustAlphaAttr.needsUpdate = true;
+      this.dustSizeAttr.needsUpdate = true;
+      this.dustPhaseAttr.needsUpdate = true;
+    }
+    this.dustWasVisible = visibleNow;
+  }
+
   private syncLampLights(): void {
-    if (this.activeLampCandidates.length > this.LAMP_LIGHT_COUNT) {
+    const activeBudget = this.activeQuality === "low" ? 1 : this.LAMP_LIGHT_COUNT;
+    if (this.activeLampCandidates.length > activeBudget) {
       this.activeLampCandidates.sort((a, b) => b.power - a.power);
     }
     let leadColor = 0;
     let leadPower = 0;
     for (let i = 0; i < this.LAMP_LIGHT_COUNT; i++) {
       const pl = this.lampLights[i];
-      const cand = this.activeLampCandidates[i];
+      const cand = i < activeBudget ? this.activeLampCandidates[i] : undefined;
       if (cand && cand.power > 0.03) {
         pl.color.setHex(cand.color);
         pl.intensity = cand.power;
@@ -3870,15 +4201,17 @@ export class OrbitalRenderer3D {
       }
       this.activeQuality = quality;
       this.activeBackdropMode = backdropMode;
-      this.renderer.setPixelRatio(
-        this.isSoftwareGl || quality === "low"
-          ? 1
-          : Math.min(window.devicePixelRatio || 1, 2)
-      );
+      this.lastResizeDpr = 0; // force next resize() to apply new pixel ratio cleanly
+      this.renderer.setPixelRatio(this.getTargetDpr(quality));
       this.renderer.shadowMap.enabled = !this.isSoftwareGl && quality === "high";
       this.activeDiorama = buildDioramaForWorld(toTheme.id, quality, backdropMode);
       this.worldContainer.add(this.activeDiorama.group);
     }
+
+    const isLiteMode = quality === "low";
+    this.shadowPlane.visible = this.renderer.shadowMap.enabled;
+    this.backdropLightCatcher.visible = !isLiteMode;
+    this.focusWashMesh.visible = !isLiteMode;
 
     const syncSkyFocusUniforms = (mat: THREE.ShaderMaterial) => {
       if (mat.uniforms.uFocusAmount) mat.uniforms.uFocusAmount.value = focusBlend;
@@ -3921,13 +4254,13 @@ export class OrbitalRenderer3D {
     }
     this.updateDiorama(this.activeDiorama, dt, this.clock, fx, fyThree, reactive);
 
-    // Optional volumetric sky overlay pass (e.g. Abyssal Bloom underwater volumetric god rays)
-    if (this.activeDiorama.skyOverlayMaterial) {
+    // Optional volumetric sky overlay pass (skipped in Lite mode to eliminate extra full-screen shader overdraw)
+    if (!isLiteMode && this.activeDiorama.skyOverlayMaterial) {
       this.skyOverlayMesh.material = this.activeDiorama.skyOverlayMaterial;
       this.activeDiorama.skyOverlayMaterial.uniforms.uOpacity.value =
         (isTransitioning ? blend : 1.0) * skyOverlayScale;
       this.skyOverlayMesh.visible = true;
-    } else if (this.outgoingDiorama?.skyOverlayMaterial && isTransitioning) {
+    } else if (!isLiteMode && this.outgoingDiorama?.skyOverlayMaterial && isTransitioning) {
       this.skyOverlayMesh.material = this.outgoingDiorama.skyOverlayMaterial;
       this.outgoingDiorama.skyOverlayMaterial.uniforms.uOpacity.value =
         (1 - blend) * skyOverlayScale;
@@ -3959,17 +4292,16 @@ export class OrbitalRenderer3D {
     this.sunLight.target.position.set(fx, fyThree, 0);
     this.sunLight.target.updateMatrixWorld();
 
-    // Subtle aerial perspective fog matched to world horizon (amplified in Focus mode so distant props fade softly)
+    // Subtle aerial perspective fog matched to world horizon
     lerpColor(this.sceneFog.color, fromAtmo.fogHex, toAtmo.fogHex);
     this.sceneFog.density = lerpNum(fromAtmo.fogDensity, toAtmo.fogDensity) * fogMultiplier;
 
-    // Crepuscular sky rays pass projected from unified world sun direction (tamed in Focus mode)
+    // Crepuscular sky rays pass (skipped in Lite mode for big fill-rate savings)
     const raysFrom = fromAtmo.skyRays;
     const raysTo = toAtmo.skyRays;
     const rayIntensity = lerpNum(raysFrom?.intensity ?? 0, raysTo?.intensity ?? 0) * skyRayScale;
-    if (rayIntensity > 0.01 && !this.skyOverlayMesh.visible) {
+    if (!isLiteMode && rayIntensity > 0.01 && !this.skyOverlayMesh.visible) {
       this.skyRaysMesh.visible = true;
-      // Anchor distant sky sun coherently in the upper sky dome relative to camera view
       this.camera.getWorldDirection(this.tmpCamForward);
       this.tmpSunWorld
         .copy(this.camera.position)
@@ -4035,6 +4367,44 @@ export class OrbitalRenderer3D {
     lerpColor(wallMat.color, fromAtmo.fogHex, toAtmo.fogHex);
     wallMat.opacity = this.isBrightWorld ? 0.1 : 0.18;
 
+    // Live-interpolated glowing particle dust palette matched to the active background theme
+    if (fromTheme.id !== this.dustFromThemeId || toTheme.id !== this.dustToThemeId) {
+      this.dustFromThemeId = fromTheme.id;
+      this.dustToThemeId = toTheme.id;
+      this.dustFromPrimary.set(fromTheme.accentHex);
+      this.dustToPrimary.set(toTheme.accentHex);
+      this.dustFromSecondary.set(fromTheme.swatches[2] || fromTheme.transitionColorHex);
+      this.dustToSecondary.set(toTheme.swatches[2] || toTheme.transitionColorHex);
+    }
+    this.themeDustPrimary.copy(this.dustFromPrimary).lerp(this.dustToPrimary, blend);
+    this.themeDustSecondary.copy(this.dustFromSecondary).lerp(this.dustToSecondary, blend);
+    // Keep dust hues luminous and readable on both dark starry worlds and bright pastel worlds
+    this.themeDustPrimary.getHSL(this.tmpDustHsl);
+    if (this.isBrightWorld) {
+      this.themeDustPrimary.setHSL(
+        this.tmpDustHsl.h,
+        Math.min(1, Math.max(0.52, this.tmpDustHsl.s * 1.15)),
+        Math.min(0.56, Math.max(0.36, this.tmpDustHsl.l))
+      );
+    } else {
+      this.themeDustPrimary.setHSL(
+        this.tmpDustHsl.h,
+        Math.min(1, Math.max(0.58, this.tmpDustHsl.s * 1.12)),
+        Math.min(0.76, Math.max(0.56, this.tmpDustHsl.l))
+      );
+    }
+    this.themeDustSecondary.getHSL(this.tmpDustHsl);
+    this.themeDustSecondary.setHSL(
+      this.tmpDustHsl.h,
+      Math.min(1, Math.max(0.48, this.tmpDustHsl.s * 1.1)),
+      this.isBrightWorld
+        ? Math.min(0.6, Math.max(0.38, this.tmpDustHsl.l))
+        : Math.min(0.82, Math.max(0.6, this.tmpDustHsl.l))
+    );
+    this.themeDustCore
+      .copy(this.themeDustPrimary)
+      .lerp(this.tmpColorA.setHex(0xffffff), this.isBrightWorld ? 0.28 : 0.56);
+
     const agxScale = lerpNum(fromAtmo.agxExposureScale, toAtmo.agxExposureScale);
     this.renderer.toneMappingExposure = lerpNum(fl.exposure, tl.exposure) * agxScale;
   }
@@ -4079,9 +4449,15 @@ export class OrbitalRenderer3D {
   /*  Curved Dual-Support Rails                                     */
   /* -------------------------------------------------------------- */
 
-  private syncRails(rails: TransferRailPiece[], selectedId: string | null): void {
+  private syncRails(
+    rails: TransferRailPiece[],
+    selectedId: string | null,
+    camFocusY: number,
+    camZoom: number
+  ): void {
     const hwId = this.activeStyle.hardwareStyle;
     const hw = HARDWARE_STYLE_SPECS[hwId];
+    const cullHalfH = Math.max(820, 780 / Math.max(0.32, camZoom));
     const alive = new Set<string>();
     for (const rail of rails) {
       alive.add(rail.id);
@@ -4089,6 +4465,14 @@ export class OrbitalRenderer3D {
       const bSpacing = Math.max(12, Math.min(96, rail.bridgeSpacing || 22));
       const sig = `${hwId}_${rail.variant}_${rail.armLength.toFixed(1)}_${rail.openingAngle.toFixed(1)}_${rail.curvature.toFixed(2)}_${rail.slopeBias.toFixed(2)}_${rSpacing.toFixed(1)}_${bSpacing.toFixed(0)}_${rail.flipped ? 1 : 0}`;
       let entry = this.railMeshes.get(rail.id);
+
+      if (Math.abs(rail.y - camFocusY) > cullHalfH && selectedId !== rail.id) {
+        if (entry) {
+          entry.group.visible = false;
+          entry.wallWash.visible = false;
+        }
+        continue;
+      }
 
       if (!entry || entry.sig !== sig) {
         if (entry) {
@@ -4273,11 +4657,25 @@ export class OrbitalRenderer3D {
           wallWash,
           sig,
           geom: worldGeom,
+          localGeom,
+          lastX: rail.x,
+          lastY: rail.y,
+          lastRot: rail.rotation,
         };
         this.railMeshes.set(rail.id, entry);
       }
 
-      entry.geom = buildRailGeometry(rail);
+      entry.group.visible = true;
+      if (
+        entry.lastX !== rail.x ||
+        entry.lastY !== rail.y ||
+        entry.lastRot !== rail.rotation
+      ) {
+        entry.geom = buildRailGeometry(rail);
+        entry.lastX = rail.x;
+        entry.lastY = rail.y;
+        entry.lastRot = rail.rotation;
+      }
       entry.group.position.set(rail.x, -rail.y, RAIL_CENTER_Z);
       entry.group.rotation.z = -rail.rotation;
 
@@ -4297,7 +4695,7 @@ export class OrbitalRenderer3D {
 
       const washMat = entry.wallWash.material as THREE.MeshBasicMaterial;
       if (bulb > 0.04) {
-        const localGeom = buildRailGeometry({ ...rail, x: 0, y: 0, rotation: 0 });
+        const localGeom = entry.localGeom;
         const pose = sampleRailPose(localGeom, rail.pulseT ?? 0.5);
         const cx = pose.point.x + pose.upNormal.x * (localGeom.rodRadius * 0.7);
         const cy = -(pose.point.y + pose.upNormal.y * (localGeom.rodRadius * 0.7));
@@ -4356,7 +4754,8 @@ export class OrbitalRenderer3D {
     cameraState: CameraState,
     alpha: number,
     selectedId: string | null,
-    reactive?: WorldReactiveState
+    reactive?: WorldReactiveState,
+    isPlaying = false
   ): void {
     if (this.contextLost) return;
     const now = performance.now();
@@ -4373,7 +4772,7 @@ export class OrbitalRenderer3D {
 
     this.currentThemeState = backgroundThemeManager.getFrameState(now);
     this.syncInstrumentStyle();
-    this.updateCamera(cameraState);
+    this.updateCamera(cameraState, dt, world.bpm || 110, isPlaying);
     this.applyThemeState3D(
       this.currentThemeState,
       ambientDt,
@@ -4382,13 +4781,14 @@ export class OrbitalRenderer3D {
       reactive
     );
     this.updateFocusWashGeometry(cameraState.focusX, -cameraState.focusY);
-    this.syncRails(world.rails ?? [], selectedId);
-    this.syncBars(world.bars, selectedId, dt);
+    this.syncRails(world.rails ?? [], selectedId, cameraState.focusY, cameraState.zoom);
+    this.syncBars(world.bars, selectedId, dt, cameraState.focusY, cameraState.zoom);
     this.syncBumpers(world.bumpers);
     this.syncSplitters(world.splitters, ambientDt);
     this.syncEmitters(world.emitters, ambientDt);
     this.syncRings(world.rings);
     this.syncMarbles(world.marbles, alpha, dt);
+    this.updateTrailDust(dt);
     this.syncLampLights();
     this.renderer.clear();
     this.renderer.render(this.skyScene, this.skyCamera);
@@ -4403,7 +4803,23 @@ export class OrbitalRenderer3D {
     world: WorldState,
     opts: RenderOptions
   ): void {
+    const hasGhost = opts.showGhost && opts.ghostBranches.length > 0;
+    const hasRipples = world.ripples.length > 0;
+    const hasDraft = Boolean(opts.draftBar);
+    const hasSel = opts.selectedId !== null;
+    const drawRestLabels = this.activeQuality === "high";
+
+    // Zero-cost fast exit when nothing needs painting on the 2D overlay canvas
+    if (!hasGhost && !hasRipples && !hasDraft && !hasSel && !drawRestLabels) {
+      if (this.overlayHadContent) {
+        ctx.clearRect(0, 0, viewW, viewH);
+        this.overlayHadContent = false;
+      }
+      return;
+    }
+
     ctx.clearRect(0, 0, viewW, viewH);
+    this.overlayHadContent = true;
 
     const activeReadability: BackgroundThemeConfig["readability"] =
       this.currentThemeState.blend >= 0.5
@@ -4411,7 +4827,7 @@ export class OrbitalRenderer3D {
         : this.currentThemeState.fromTheme.readability;
 
     // 1. Ghost prediction ribbons
-    if (opts.showGhost && opts.ghostBranches.length > 0) {
+    if (hasGhost) {
       for (const branch of opts.ghostBranches) {
         if (branch.points.length < 2) continue;
         ctx.save();
@@ -4436,121 +4852,123 @@ export class OrbitalRenderer3D {
     }
 
     // 2. Calm collision light pulse & expanding harmonic rings (synchronized to impact)
-    for (const rip of world.ripples) {
-      const p = this.projectToScreen(rip.x, rip.y, 4, viewW, viewH);
-      if (!p.visible) continue;
-      const t = Math.max(0, Math.min(1, rip.age / Math.max(0.05, rip.duration)));
-      const easeOut = 1 - Math.pow(1 - t, 3);
-      const fade = Math.pow(1 - t, 1.6);
+    if (hasRipples) {
+      for (const rip of world.ripples) {
+        const p = this.projectToScreen(rip.x, rip.y, 4, viewW, viewH);
+        if (!p.visible || p.x < -60 || p.x > viewW + 60 || p.y < -60 || p.y > viewH + 60) continue;
+        const t = Math.max(0, Math.min(1, rip.age / Math.max(0.05, rip.duration)));
+        const easeOut = 1 - Math.pow(1 - t, 3);
+        const fade = Math.pow(1 - t, 1.6);
 
-      ctx.save();
-      const pulseR = 12 + easeOut * 12;
-      const pg = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, pulseR);
-      pg.addColorStop(0, `rgba(212, 206, 209, ${(fade * 0.3).toFixed(3)})`);
-      pg.addColorStop(0.6, `rgba(197, 167, 124, ${(fade * 0.12).toFixed(3)})`);
-      pg.addColorStop(1, "rgba(212, 206, 209, 0)");
-      ctx.fillStyle = pg;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, pulseR, 0, Math.PI * 2);
-      ctx.fill();
-
-      const ringR = 5 + easeOut * (rip.maxRadius * 0.8);
-      ctx.strokeStyle = rip.color;
-      ctx.globalAlpha = fade * 0.44;
-      ctx.lineWidth = 1.5 * (1 - t * 0.6);
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, ringR, 0, Math.PI * 2);
-      ctx.stroke();
-
-      if (rip.doubleRing && t < 0.85) {
-        ctx.globalAlpha = fade * 0.24;
-        ctx.lineWidth = 1.05;
+        ctx.save();
+        const ringR = 5 + easeOut * (rip.maxRadius * 0.8);
+        ctx.strokeStyle = rip.color;
+        ctx.globalAlpha = fade * 0.44;
+        ctx.lineWidth = 1.5 * (1 - t * 0.6);
         ctx.beginPath();
-        ctx.arc(p.x, p.y, ringR * 0.64, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, ringR, 0, Math.PI * 2);
         ctx.stroke();
+
+        if (rip.doubleRing && t < 0.85) {
+          ctx.globalAlpha = fade * 0.24;
+          ctx.lineWidth = 1.05;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, ringR * 0.64, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
       }
-      ctx.restore();
     }
 
-    // 3. Note labels & selection handles
-    for (const bar of world.bars) {
-      const isSel = opts.selectedId === bar.id;
-      const mx = (bar.ax + bar.bx) * 0.5;
-      const topY = Math.min(bar.ay, bar.by) - (isSel ? 22 : 14);
-      const labelPos = this.projectToScreen(mx, topY, 6, viewW, viewH);
+    // 3. Note labels & selection handles (viewport-culled)
+    if (hasSel || drawRestLabels) {
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      for (const bar of world.bars) {
+        const isSel = opts.selectedId === bar.id;
+        if (!isSel && (!drawRestLabels || !bar.noteLabel)) continue;
+        const mx = (bar.ax + bar.bx) * 0.5;
+        const topY = Math.min(bar.ay, bar.by) - (isSel ? 22 : 14);
+        const labelPos = this.projectToScreen(mx, topY, 6, viewW, viewH);
 
-      if (isSel) {
-        const pa = this.projectToScreen(bar.ax, bar.ay, 2.5, viewW, viewH);
-        const pb = this.projectToScreen(bar.bx, bar.by, 2.5, viewW, viewH);
-        [pa, pb].forEach((pt) => {
-          if (!pt.visible) return;
-          ctx.fillStyle = "#191E30";
-          ctx.strokeStyle = "#C5A77C";
-          ctx.lineWidth = 2.0;
-          ctx.beginPath();
-          ctx.arc(pt.x, pt.y, 6, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-        });
+        if (isSel) {
+          const pa = this.projectToScreen(bar.ax, bar.ay, 2.5, viewW, viewH);
+          const pb = this.projectToScreen(bar.bx, bar.by, 2.5, viewW, viewH);
+          [pa, pb].forEach((pt) => {
+            if (!pt.visible) return;
+            ctx.fillStyle = "#191E30";
+            ctx.strokeStyle = "#C5A77C";
+            ctx.lineWidth = 2.0;
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, 6, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          });
 
-        if (labelPos.visible) {
-          const len = Math.hypot(bar.bx - bar.ax, bar.by - bar.ay);
-          const text = bar.noteLabel ?? lengthToNote(len, world.scaleId, bar.material).noteName;
-          ctx.font = `600 12px ${FONTS.mono}`;
-          const lw = ctx.measureText(text).width + 14;
-          ctx.fillStyle = "rgba(25, 30, 48, 0.92)";
-          ctx.strokeStyle = "rgba(197, 167, 124, 0.62)";
-          ctx.lineWidth = 1.2;
-          ctx.beginPath();
-          ctx.roundRect(labelPos.x - lw * 0.5, labelPos.y - 10, lw, 20, 6);
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = "#EAE6EC";
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          ctx.fillText(text, labelPos.x, labelPos.y);
+          if (labelPos.visible) {
+            const len = Math.hypot(bar.bx - bar.ax, bar.by - bar.ay);
+            const text = bar.noteLabel ?? lengthToNote(len, world.scaleId, bar.material).noteName;
+            ctx.font = `600 12px ${FONTS.mono}`;
+            const lw = ctx.measureText(text).width + 14;
+            ctx.fillStyle = "rgba(25, 30, 48, 0.92)";
+            ctx.strokeStyle = "rgba(197, 167, 124, 0.62)";
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.roundRect(labelPos.x - lw * 0.5, labelPos.y - 10, lw, 20, 6);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = "#EAE6EC";
+            ctx.fillText(text, labelPos.x, labelPos.y);
+          }
+        } else if (
+          bar.noteLabel &&
+          labelPos.visible &&
+          labelPos.x >= -30 &&
+          labelPos.x <= viewW + 30 &&
+          labelPos.y >= -20 &&
+          labelPos.y <= viewH + 20
+        ) {
+          ctx.font = `600 10px ${FONTS.mono}`;
+          ctx.fillStyle = activeReadability.labelRestCss;
+          ctx.fillText(bar.noteLabel, labelPos.x, labelPos.y);
         }
-      } else if (bar.noteLabel && labelPos.visible) {
-        ctx.font = `600 10px ${FONTS.mono}`;
-        ctx.fillStyle = activeReadability.labelRestCss;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(bar.noteLabel, labelPos.x, labelPos.y);
       }
     }
 
     // 3.5. Selected Dual-Support Rail handles & direction markers
-    for (const rail of world.rails ?? []) {
-      if (opts.selectedId !== rail.id) continue;
-      const geom = buildRailGeometry(rail);
-      const pEntry = this.projectToScreen(geom.entryPoint.x, geom.entryPoint.y, 10, viewW, viewH);
-      const pExit = this.projectToScreen(geom.exitPoint.x, geom.exitPoint.y, 10, viewW, viewH);
-      const pCenter = this.projectToScreen(rail.x, rail.y, 10, viewW, viewH);
-      [
-        { pt: pEntry, label: "IN", col: "#C5A77C" },
-        { pt: pExit, label: "OUT", col: "#89819F" },
-      ].forEach(({ pt, label, col }) => {
-        if (!pt.visible) return;
-        ctx.fillStyle = "#191E30";
-        ctx.strokeStyle = col;
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, 7.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
+    if (hasSel) {
+      for (const rail of world.rails ?? []) {
+        if (opts.selectedId !== rail.id) continue;
+        const geom = buildRailGeometry(rail);
+        const pEntry = this.projectToScreen(geom.entryPoint.x, geom.entryPoint.y, 10, viewW, viewH);
+        const pExit = this.projectToScreen(geom.exitPoint.x, geom.exitPoint.y, 10, viewW, viewH);
+        const pCenter = this.projectToScreen(rail.x, rail.y, 10, viewW, viewH);
+        [
+          { pt: pEntry, label: "IN", col: "#C5A77C" },
+          { pt: pExit, label: "OUT", col: "#89819F" },
+        ].forEach(({ pt, label, col }) => {
+          if (!pt.visible) return;
+          ctx.fillStyle = "#191E30";
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 7.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
 
-        ctx.font = `700 9px ${FONTS.mono}`;
-        ctx.fillStyle = col;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(label, pt.x, pt.y - 14);
-      });
-      if (pCenter.visible) {
-        ctx.strokeStyle = "rgba(197, 167, 124, 0.7)";
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ctx.arc(pCenter.x, pCenter.y, 5, 0, Math.PI * 2);
-        ctx.stroke();
+          ctx.font = `700 9px ${FONTS.mono}`;
+          ctx.fillStyle = col;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(label, pt.x, pt.y - 14);
+        });
+        if (pCenter.visible) {
+          ctx.strokeStyle = "rgba(197, 167, 124, 0.7)";
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(pCenter.x, pCenter.y, 5, 0, Math.PI * 2);
+          ctx.stroke();
+        }
       }
     }
 
@@ -4574,46 +4992,6 @@ export class OrbitalRenderer3D {
       ctx.stroke();
       ctx.restore();
     }
-
-    // Note popups intentionally omitted for a clean physical instrument view
-
-    // Layer 5: Gentle soft vignette matching current theme palette
-    const ts = this.currentThemeState;
-    const innerRatio =
-      ts.fromTheme.vignette.innerRadiusRatio +
-      (ts.toTheme.vignette.innerRadiusRatio - ts.fromTheme.vignette.innerRadiusRatio) * ts.blend;
-    const lerpRgba = (a: string, b: string, t: number): string => {
-      const p = (s: string): [number, number, number, number] => {
-        const m = s.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/i);
-        return m ? [Number(m[1]), Number(m[2]), Number(m[3]), m[4] !== undefined ? Number(m[4]) : 1] : [10, 12, 22, 0.38];
-      };
-      const pa = p(a);
-      const pb = p(b);
-      return `rgba(${Math.round(pa[0] + (pb[0] - pa[0]) * t)}, ${Math.round(pa[1] + (pb[1] - pa[1]) * t)}, ${Math.round(pa[2] + (pb[2] - pa[2]) * t)}, ${(pa[3] + (pb[3] - pa[3]) * t).toFixed(3)})`;
-    };
-    const vg = ctx.createRadialGradient(
-      viewW * 0.5,
-      viewH * 0.48,
-      Math.min(viewW, viewH) * innerRatio,
-      viewW * 0.5,
-      viewH * 0.5,
-      Math.max(viewW, viewH) * 0.78
-    );
-    vg.addColorStop(0, "rgba(0, 0, 0, 0)");
-    vg.addColorStop(
-      0.62,
-      ts.isTransitioning
-        ? lerpRgba(ts.fromTheme.vignette.midRgba, ts.toTheme.vignette.midRgba, ts.blend)
-        : ts.toTheme.vignette.midRgba
-    );
-    vg.addColorStop(
-      1,
-      ts.isTransitioning
-        ? lerpRgba(ts.fromTheme.vignette.edgeRgba, ts.toTheme.vignette.edgeRgba, ts.blend)
-        : ts.toTheme.vignette.edgeRgba
-    );
-    ctx.fillStyle = vg;
-    ctx.fillRect(0, 0, viewW, viewH);
   }
 
   public dispose(): void {
@@ -4712,6 +5090,8 @@ export class OrbitalRenderer3D {
       (entry.trailDots.material as THREE.Material).dispose();
     }
     this.marbleMeshes.clear();
+    this.trailDustGeo.dispose();
+    this.trailDustMat.dispose();
     this.activeDiorama.dispose();
     if (this.outgoingDiorama) {
       this.outgoingDiorama.dispose();

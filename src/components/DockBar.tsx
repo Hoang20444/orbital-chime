@@ -34,6 +34,9 @@ interface DockBarProps {
   activeStyleAccentHex: string;
   mobileEditTools: boolean;
   onToggleMobileEditTools: () => void;
+  hudHidden?: boolean;
+  cinematicCam: boolean;
+  onToggleCinematicCam: () => void;
 }
 
 const INSTRUMENT_TOOLS: MaterialType[] = ["marimba", "brass", "ceramic", "bass"];
@@ -288,6 +291,9 @@ export const DockBar: React.FC<DockBarProps> = ({
   activeStyleAccentHex,
   mobileEditTools,
   onToggleMobileEditTools,
+  hudHidden = false,
+  cinematicCam,
+  onToggleCinematicCam,
 }) => {
   const groupLabelStyle: React.CSSProperties = {
     fontSize: 10,
@@ -301,7 +307,7 @@ export const DockBar: React.FC<DockBarProps> = ({
   if (isMobile) {
     const showToolStrip = mode === "create" || mobileEditTools;
     return (
-      <div className="dock-shell">
+      <div className={`dock-shell hud-auto-bottom ${hudHidden ? "is-hud-hidden" : ""}`}>
         {!showToolStrip ? (
           <div className="mobile-dock-bar">
             <button
@@ -390,6 +396,22 @@ export const DockBar: React.FC<DockBarProps> = ({
                   ↻
                 </button>
               )}
+
+              <button
+                type="button"
+                onClick={onToggleCinematicCam}
+                className={`hw-btn ${cinematicCam ? "is-selected" : ""}`}
+                style={{
+                  padding: "0 8px",
+                  height: 40,
+                  fontSize: 11.5,
+                  fontWeight: 600,
+                  whiteSpace: "nowrap",
+                  color: cinematicCam ? "#E8CFA4" : undefined,
+                }}
+              >
+                {locale === "vi" ? "Điện ảnh" : "Cine"}
+              </button>
 
               <button
                 type="button"
@@ -599,7 +621,7 @@ export const DockBar: React.FC<DockBarProps> = ({
   }
 
   return (
-    <div className="dock-shell">
+    <div className={`dock-shell hud-auto-bottom ${hudHidden ? "is-hud-hidden" : ""}`}>
       {showTip && (
         <div
           className="hud-surface"

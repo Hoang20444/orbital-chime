@@ -47,6 +47,8 @@ export interface AudioStats {
   totalSamples: number;
   reverbEnabled: boolean;
   delayEnabled: boolean;
+  reverbAmount: number;
+  delayAmount: number;
   lowCpuMode: boolean;
 }
 
@@ -61,6 +63,7 @@ export class InstrumentManager {
   private reverbBus: StudioReverbBus | null = null;
   private delayBus: StereoDelayBus | null = null;
   private masterProcessor: MasterProcessor | null = null;
+  private analyser: AnalyserNode | null = null;
   private mixer: TrackMixer | null = null;
   private noiseBuffer: AudioBuffer | null = null;
 
@@ -68,6 +71,8 @@ export class InstrumentManager {
   private bpm = 104;
   private reverbEnabled = true;
   private delayEnabled = true;
+  private reverbAmount = 1.0;
+  private delayAmount = 0.9;
   private lowCpuMode = false;
   private samplesPreloaded = false;
 
@@ -101,10 +106,12 @@ export class InstrumentManager {
     dry.connect(master.input);
 
     const reverb = new StudioReverbBus(ctx, master.input);
+    reverb.setAmount(this.reverbAmount, ctx.currentTime);
     reverb.setEnabled(this.reverbEnabled, ctx.currentTime);
 
     const delay = new StereoDelayBus(ctx, master.input);
     delay.setBpm(this.bpm, ctx.currentTime);
+    delay.setAmount(this.delayAmount, ctx.currentTime);
     delay.setEnabled(this.delayEnabled, ctx.currentTime);
 
     const mixer = new TrackMixer(ctx, dry, reverb.input, delay.input);
@@ -117,7 +124,18 @@ export class InstrumentManager {
       nd[i] = Math.random() * 2 - 1;
     }
 
+    let analyser: AnalyserNode | null = null;
+    if (typeof ctx.createAnalyser === "function") {
+      analyser = ctx.createAnalyser();
+      analyser.fftSize = 512;
+      analyser.smoothingTimeConstant = 0.72;
+      analyser.minDecibels = -86;
+      analyser.maxDecibels = -16;
+      master.outputNode.connect(analyser);
+    }
+
     this.masterProcessor = master;
+    this.analyser = analyser;
     this.dryBus = dry;
     this.reverbBus = reverb;
     this.delayBus = delay;
@@ -127,6 +145,20 @@ export class InstrumentManager {
 
   public getCurrentTime(): number {
     return this.contextManager.getCurrentTime();
+  }
+
+  public getFrequencyBinCount(): number {
+    return this.analyser ? this.analyser.frequencyBinCount : 256;
+  }
+
+  public getSampleRate(): number {
+    return this.contextManager.getContext()?.sampleRate ?? 44100;
+  }
+
+  public getFrequencyData(target: Uint8Array<ArrayBuffer>): boolean {
+    if (!this.analyser) return false;
+    this.analyser.getByteFrequencyData(target);
+    return true;
   }
 
   public setMuted(muted: boolean): void {
@@ -157,12 +189,40 @@ export class InstrumentManager {
     }
   }
 
+  public setReverbAmount(amount: number): void {
+    const clamped = Math.max(0, Math.min(1.5, amount));
+    this.reverbAmount = clamped;
+    this.reverbEnabled = clamped > 0.01;
+    const ctx = this.contextManager.getContext();
+    if (ctx && this.reverbBus) {
+      this.reverbBus.setAmount(clamped, ctx.currentTime);
+    }
+  }
+
+  public getReverbAmount(): number {
+    return this.reverbEnabled ? this.reverbAmount : 0;
+  }
+
   public setDelayEnabled(enabled: boolean): void {
     this.delayEnabled = enabled;
     const ctx = this.contextManager.getContext();
     if (ctx && this.delayBus) {
       this.delayBus.setEnabled(enabled, ctx.currentTime);
     }
+  }
+
+  public setDelayAmount(amount: number): void {
+    const clamped = Math.max(0, Math.min(1.5, amount));
+    this.delayAmount = clamped;
+    this.delayEnabled = clamped > 0.01;
+    const ctx = this.contextManager.getContext();
+    if (ctx && this.delayBus) {
+      this.delayBus.setAmount(clamped, ctx.currentTime);
+    }
+  }
+
+  public getDelayAmount(): number {
+    return this.delayEnabled ? this.delayAmount : 0;
   }
 
   public setLowCpuMode(enabled: boolean): void {
@@ -190,6 +250,8 @@ export class InstrumentManager {
       totalSamples: this.sampleManager.getTotalCount(),
       reverbEnabled: this.reverbEnabled,
       delayEnabled: this.delayEnabled,
+      reverbAmount: this.getReverbAmount(),
+      delayAmount: this.getDelayAmount(),
       lowCpuMode: this.lowCpuMode,
     };
   }

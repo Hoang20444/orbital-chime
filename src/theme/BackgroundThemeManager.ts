@@ -85,17 +85,37 @@ function savePersistedThemeId(id: BackgroundThemeId): void {
   }
 }
 
+function detectPreferLiteQuality(): boolean {
+  try {
+    if (typeof window === "undefined" || typeof navigator === "undefined") return false;
+    const cores = typeof navigator.hardwareConcurrency === "number" ? navigator.hardwareConcurrency : 8;
+    const mem = typeof (navigator as Navigator & { deviceMemory?: number }).deviceMemory === "number"
+      ? (navigator as Navigator & { deviceMemory?: number }).deviceMemory!
+      : 8;
+    const isSmallScreen = window.innerWidth <= 900;
+    const reducedMotion =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (cores <= 6 || mem <= 4 || isSmallScreen || reducedMotion) {
+      return true;
+    }
+  } catch {
+    // ignore detection errors
+  }
+  return false;
+}
+
 function loadPersistedQuality(): GraphicsQuality {
   try {
     if (typeof window === "undefined" || !window.localStorage) {
-      return "high";
+      return detectPreferLiteQuality() ? "low" : "high";
     }
     const raw = window.localStorage.getItem(QUALITY_STORAGE_KEY);
     if (raw === "low" || raw === "high") return raw;
   } catch {
     // ignore storage errors
   }
-  return "high";
+  return detectPreferLiteQuality() ? "low" : "high";
 }
 
 function savePersistedQuality(q: GraphicsQuality): void {
