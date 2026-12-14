@@ -254,9 +254,9 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                 alignItems: "center",
                 gap: 2,
                 padding: 2,
-                borderRadius: 8,
-                background: "rgba(15, 18, 30, 0.72)",
-                border: "1px solid rgba(181, 176, 189, 0.16)",
+                borderRadius: 6,
+                background: "#121215",
+                border: "1px solid rgba(255, 255, 255, 0.1)",
               }}
             >
               {(["focus", "scenic"] as BackdropDensityMode[]).map((mode) => {
@@ -269,13 +269,13 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                     onClick={() => handleToggleBackdropMode(mode)}
                     style={{
                       border: "none",
-                      borderRadius: 6,
+                      borderRadius: 5,
                       padding: "4px 8px",
                       fontSize: 10.5,
                       fontWeight: 600,
                       cursor: "pointer",
-                      background: active ? "rgba(197, 167, 124, 0.24)" : "transparent",
-                      color: active ? "#F3E4CA" : "#89819F",
+                      background: active ? "rgba(213, 190, 151, 0.2)" : "transparent",
+                      color: active ? "#F3E4CA" : "#9898A0",
                     }}
                   >
                     {mode === "focus" ? t.galleryBackdropFocus : t.galleryBackdropScenic}
@@ -293,9 +293,9 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                 alignItems: "center",
                 gap: 2,
                 padding: 2,
-                borderRadius: 8,
-                background: "rgba(15, 18, 30, 0.72)",
-                border: "1px solid rgba(181, 176, 189, 0.16)",
+                borderRadius: 6,
+                background: "#121215",
+                border: "1px solid rgba(255, 255, 255, 0.1)",
               }}
             >
               {(["high", "low"] as GraphicsQuality[]).map((q) => {
@@ -308,13 +308,13 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                     onClick={() => handleToggleQuality(q)}
                     style={{
                       border: "none",
-                      borderRadius: 6,
+                      borderRadius: 5,
                       padding: "4px 8px",
                       fontSize: 10.5,
                       fontWeight: 600,
                       cursor: "pointer",
-                      background: active ? "rgba(197, 167, 124, 0.24)" : "transparent",
-                      color: active ? "#F3E4CA" : "#89819F",
+                      background: active ? "rgba(213, 190, 151, 0.2)" : "transparent",
+                      color: active ? "#F3E4CA" : "#9898A0",
                     }}
                   >
                     {q === "high" ? t.galleryQualityHigh : t.galleryQualityLite}
@@ -344,12 +344,13 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
 
         {/* Category Exhibition Tabs */}
         <div
+          className="no-scrollbar"
           style={{
             display: "flex",
             alignItems: "center",
-            gap: 5,
-            padding: "9px 18px",
-            borderBottom: "1px solid rgba(181, 176, 189, 0.1)",
+            gap: 4,
+            padding: "8px 18px",
+            borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
             overflowX: "auto",
             flexShrink: 0,
           }}
@@ -363,19 +364,19 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                 aria-pressed={active}
                 onClick={() => setCategory(cat)}
                 style={{
-                  borderRadius: 999,
-                  padding: "4px 10px",
+                  borderRadius: 6,
+                  padding: "4px 9px",
                   fontSize: 11,
                   fontWeight: 600,
                   cursor: "pointer",
                   whiteSpace: "nowrap",
                   background: active
-                    ? "rgba(212, 206, 209, 0.16)"
-                    : "rgba(25, 30, 48, 0.55)",
+                    ? "rgba(213, 190, 151, 0.14)"
+                    : "rgba(255, 255, 255, 0.03)",
                   border: active
                     ? `1px solid ${selectedTheme.accentHex}AA`
-                    : "1px solid rgba(181, 176, 189, 0.14)",
-                  color: active ? "#F2EEF6" : "#9A93B0",
+                    : "1px solid rgba(255, 255, 255, 0.08)",
+                  color: active ? "#F5F5F7" : "#9898A0",
                 }}
               >
                 {t.galleryCategories[cat]}
@@ -399,10 +400,10 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
           {/* Large Live Exhibition Hero Preview */}
           <div
             style={{
-              borderRadius: 12,
+              borderRadius: 8,
               overflow: "hidden",
-              border: "1px solid rgba(181, 176, 189, 0.22)",
-              background: "#111522",
+              border: "1px solid rgba(255, 255, 255, 0.12)",
+              background: "#0E0E10",
               flexShrink: 0,
             }}
           >
@@ -422,7 +423,7 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                   position: "absolute",
                   inset: 0,
                   background:
-                    "linear-gradient(180deg, rgba(14,17,28,0.12) 0%, rgba(14,17,28,0.16) 40%, rgba(14,17,28,0.94) 100%)",
+                    "linear-gradient(180deg, rgba(14,14,17,0.10) 0%, rgba(14,14,17,0.16) 40%, rgba(14,14,17,0.94) 100%)",
                   pointerEvents: "none",
                 }}
               />
@@ -443,21 +444,21 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                     display: "flex",
                     alignItems: "center",
                     gap: 5,
-                    padding: "3px 9px",
-                    borderRadius: 999,
-                    background: "rgba(15, 18, 30, 0.78)",
+                    padding: "3px 8px",
+                    borderRadius: 5,
+                    background: "rgba(14, 14, 17, 0.84)",
                     backdropFilter: "blur(8px)",
                     border: `1px solid ${selectedTheme.accentHex}77`,
                     fontSize: 10.5,
                     fontWeight: 600,
-                    color: "#EAE6EE",
+                    color: "#F5F5F7",
                   }}
                 >
                   <span
                     style={{
                       width: 6,
                       height: 6,
-                      borderRadius: 999,
+                      borderRadius: "50%",
                       backgroundColor: selectedTheme.accentHex,
                     }}
                   />
@@ -468,12 +469,12 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                 <span
                   style={{
                     padding: "3px 8px",
-                    borderRadius: 999,
-                    background: "rgba(15, 18, 30, 0.72)",
-                    border: "1px solid rgba(181, 176, 189, 0.16)",
+                    borderRadius: 5,
+                    background: "rgba(14, 14, 17, 0.78)",
+                    border: "1px solid rgba(255, 255, 255, 0.12)",
                     fontSize: 10,
                     fontWeight: 600,
-                    color: "#CFC8D8",
+                    color: "#D4D4D8",
                   }}
                 >
                   {selectedMood}
@@ -490,10 +491,10 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                   alignItems: "center",
                   gap: 4,
                   padding: "4px 7px",
-                  borderRadius: 999,
-                  background: "rgba(15, 18, 30, 0.78)",
+                  borderRadius: 6,
+                  background: "rgba(14, 14, 17, 0.84)",
                   backdropFilter: "blur(8px)",
-                  border: "1px solid rgba(181, 176, 189, 0.18)",
+                  border: "1px solid rgba(255, 255, 255, 0.12)",
                 }}
               >
                 {selectedTheme.swatches.map((hex, i) => (
@@ -502,7 +503,7 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                     style={{
                       width: 10,
                       height: 10,
-                      borderRadius: 999,
+                      borderRadius: "50%",
                       backgroundColor: hex,
                       border: "1px solid rgba(255,255,255,0.28)",
                     }}
@@ -548,7 +549,7 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                 gap: 8,
                 padding: "8px 12px",
                 borderTop: "1px solid rgba(181, 176, 189, 0.12)",
-                background: "rgba(18, 22, 38, 0.92)",
+                background: "rgba(15, 15, 18, 0.92)",
               }}
             >
               <div>
@@ -629,22 +630,22 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                   style={{
                     textAlign: "left",
                     padding: 0,
-                    borderRadius: 11,
+                    borderRadius: 8,
                     overflow: "hidden",
                     cursor: "pointer",
                     background: isSelected
-                      ? "rgba(41, 47, 71, 0.92)"
-                      : "rgba(25, 30, 48, 0.68)",
+                      ? "#222227"
+                      : "#18181C",
                     border: isSelected
-                      ? `1.6px solid ${theme.accentHex}`
-                      : "1px solid rgba(181, 176, 189, 0.14)",
+                      ? `1.5px solid ${theme.accentHex}`
+                      : "1px solid rgba(255, 255, 255, 0.09)",
                     boxShadow: isSelected
-                      ? `0 0 0 1px ${theme.accentHex}44, 0 10px 22px rgba(8, 10, 18, 0.48)`
+                      ? `0 0 0 1px ${theme.accentHex}33, 0 8px 20px rgba(0, 0, 0, 0.45)`
                       : "none",
                     transition: "border-color 0.16s ease, background 0.16s ease",
                   }}
                 >
-                  <div style={{ position: "relative", height: 92, background: "#111522" }}>
+                  <div style={{ position: "relative", height: 92, background: "#0E0E10" }}>
                     {thumbUrl && (
                       <img
                         src={thumbUrl}
@@ -663,11 +664,11 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                         top: 6,
                         left: 6,
                         padding: "2px 6px",
-                        borderRadius: 6,
-                        background: "rgba(15, 18, 30, 0.78)",
+                        borderRadius: 4,
+                        background: "rgba(14, 14, 17, 0.82)",
                         fontSize: 9.5,
                         fontWeight: 600,
-                        color: "#D4CED1",
+                        color: "#D4D4D8",
                       }}
                     >
                       {theme.number} · {catLabel}
@@ -678,13 +679,13 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                           position: "absolute",
                           top: 6,
                           right: 6,
-                          padding: "2px 7px",
-                          borderRadius: 999,
-                          background: "rgba(15, 18, 30, 0.86)",
+                          padding: "2px 6px",
+                          borderRadius: 4,
+                          background: "rgba(14, 14, 17, 0.88)",
                           border: `1px solid ${theme.accentHex}99`,
                           fontSize: 9.5,
                           fontWeight: 600,
-                          color: "#F2EEF6",
+                          color: "#F5F5F7",
                         }}
                       >
                         ✓ {t.galleryActiveBadge}
@@ -696,8 +697,8 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                           top: 6,
                           right: 6,
                           padding: "2px 6px",
-                          borderRadius: 6,
-                          background: "rgba(15, 18, 30, 0.82)",
+                          borderRadius: 4,
+                          background: "rgba(14, 14, 17, 0.86)",
                           border: `1px solid ${theme.accentHex}88`,
                           fontSize: 9,
                           fontWeight: 700,
@@ -721,7 +722,7 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                         style={{
                           fontSize: 12.5,
                           fontWeight: 600,
-                          color: "#EDE9F2",
+                          color: "#F5F5F7",
                           whiteSpace: "nowrap",
                           overflow: "hidden",
                           textOverflow: "ellipsis",
@@ -733,7 +734,7 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                         style={{
                           width: 8,
                           height: 8,
-                          borderRadius: 999,
+                          borderRadius: "50%",
                           backgroundColor: theme.accentHex,
                           flexShrink: 0,
                         }}
@@ -743,7 +744,7 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                       style={{
                         marginTop: 2,
                         fontSize: 10.5,
-                        color: "#9A93B0",
+                        color: "#9898A0",
                         whiteSpace: "nowrap",
                         overflow: "hidden",
                         textOverflow: "ellipsis",
@@ -761,9 +762,9 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
         {/* Footer */}
         <div
           style={{
-            padding: "11px 18px 13px",
-            borderTop: "1px solid rgba(181, 176, 189, 0.12)",
-            background: "rgba(16, 19, 32, 0.78)",
+            padding: "10px 18px 12px",
+            borderTop: "1px solid rgba(255, 255, 255, 0.08)",
+            background: "#121215",
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
@@ -773,7 +774,7 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
           <div
             style={{
               fontSize: 11,
-              color: previewId && previewId !== appliedId ? "#E4C08A" : "#8899AE",
+              color: previewId && previewId !== appliedId ? "#D5BE97" : "#9898A0",
               display: "flex",
               alignItems: "center",
               gap: 6,
@@ -783,9 +784,9 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
               style={{
                 width: 6,
                 height: 6,
-                borderRadius: 999,
+                borderRadius: "50%",
                 backgroundColor:
-                  previewId && previewId !== appliedId ? "#E4C08A" : "#71849A",
+                  previewId && previewId !== appliedId ? "#D5BE97" : "#71717A",
                 flexShrink: 0,
               }}
             />

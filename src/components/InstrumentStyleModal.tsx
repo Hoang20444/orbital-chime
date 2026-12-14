@@ -198,7 +198,7 @@ export const InstrumentStyleModal: React.FC<InstrumentStyleModalProps> = ({
 
       // Dark studio architectural backdrop
       const bg = ctx.createLinearGradient(0, 0, 0, h);
-      bg.addColorStop(0, "#0F1424");
+      bg.addColorStop(0, "#101013");
       bg.addColorStop(0.55, "#141A2E");
       bg.addColorStop(1, "#0C101D");
       ctx.fillStyle = bg;
@@ -207,7 +207,7 @@ export const InstrumentStyleModal: React.FC<InstrumentStyleModalProps> = ({
       // Subtle architectural softbox reflection band
       const soft = ctx.createRadialGradient(w * 0.5, 16, 12, w * 0.5, 58, w * 0.45);
       soft.addColorStop(0, "rgba(220, 232, 255, 0.11)");
-      soft.addColorStop(1, "rgba(18, 22, 38, 0)");
+      soft.addColorStop(1, "rgba(14, 14, 17, 0)");
       ctx.fillStyle = soft;
       ctx.fillRect(0, 0, w, h);
 
@@ -469,16 +469,16 @@ export const InstrumentStyleModal: React.FC<InstrumentStyleModalProps> = ({
             style={{
               textAlign: "left",
               padding: "11px 12px",
-              borderRadius: 11,
+              borderRadius: 8,
               cursor: "pointer",
               background: isSelected
-                ? "rgba(42, 49, 74, 0.94)"
-                : "rgba(23, 28, 46, 0.72)",
+                ? "#222227"
+                : "#18181C",
               border: isSelected
                 ? `1.5px solid ${opt.accentHex}`
-                : "1px solid rgba(181, 176, 189, 0.14)",
+                : "1px solid rgba(255, 255, 255, 0.09)",
               boxShadow: isSelected
-                ? `0 0 0 1px ${opt.accentHex}38, 0 8px 18px rgba(8, 10, 18, 0.44)`
+                ? `0 0 0 1px ${opt.accentHex}33, 0 8px 18px rgba(0, 0, 0, 0.44)`
                 : "none",
               display: "flex",
               flexDirection: "column",
@@ -501,7 +501,7 @@ export const InstrumentStyleModal: React.FC<InstrumentStyleModalProps> = ({
                     style={{
                       width: 13,
                       height: 13,
-                      borderRadius: 999,
+                      borderRadius: "50%",
                       background: `radial-gradient(circle at 32% 30%, #ffffff88, ${hex} 62%)`,
                       border: "1px solid rgba(255,255,255,0.26)",
                       display: "inline-block",
@@ -526,10 +526,10 @@ export const InstrumentStyleModal: React.FC<InstrumentStyleModalProps> = ({
               </span>
             </div>
 
-            <div style={{ fontSize: 13, fontWeight: 600, color: "#F2EEF6" }}>
+            <div style={{ fontSize: 13, fontWeight: 600, color: "#F5F5F7" }}>
               {title}
             </div>
-            <div style={{ fontSize: 11, lineHeight: 1.4, color: "#A49EB8" }}>
+            <div style={{ fontSize: 11, lineHeight: 1.4, color: "#9898A0" }}>
               {desc}
             </div>
           </button>
@@ -587,7 +587,7 @@ export const InstrumentStyleModal: React.FC<InstrumentStyleModalProps> = ({
                 margin: "3px 0 0",
                 fontSize: 11.5,
                 lineHeight: 1.4,
-                color: "#9A93B0",
+                color: "#9898A0",
               }}
             >
               {t.styleStudioSubtitle}
@@ -617,12 +617,13 @@ export const InstrumentStyleModal: React.FC<InstrumentStyleModalProps> = ({
         <div
           role="tablist"
           aria-label={t.styleStudioTitle}
+          className="no-scrollbar"
           style={{
             display: "flex",
             alignItems: "center",
-            gap: 6,
-            padding: "9px 18px",
-            borderBottom: "1px solid rgba(181, 176, 189, 0.1)",
+            gap: 4,
+            padding: "8px 18px",
+            borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
             overflowX: "auto",
             flexShrink: 0,
           }}
@@ -641,19 +642,19 @@ export const InstrumentStyleModal: React.FC<InstrumentStyleModalProps> = ({
                   setTab(tabId);
                 }}
                 style={{
-                  borderRadius: 8,
-                  padding: "5px 10px",
+                  borderRadius: 6,
+                  padding: "4px 9px",
                   fontSize: 11.5,
                   fontWeight: 600,
                   cursor: "pointer",
                   whiteSpace: "nowrap",
                   background: active
-                    ? "rgba(212, 206, 209, 0.15)"
-                    : "rgba(22, 27, 44, 0.55)",
+                    ? "rgba(213, 190, 151, 0.14)"
+                    : "rgba(255, 255, 255, 0.03)",
                   border: active
                     ? `1px solid ${activeAccentHex}AA`
-                    : "1px solid rgba(181, 176, 189, 0.14)",
-                  color: active ? "#F4F0F8" : "#9A93B0",
+                    : "1px solid rgba(255, 255, 255, 0.08)",
+                  color: active ? "#F5F5F7" : "#9898A0",
                 }}
               >
                 {t.styleTabs[tabId]}
@@ -677,10 +678,10 @@ export const InstrumentStyleModal: React.FC<InstrumentStyleModalProps> = ({
           {/* Live Animated Workbench Hero Banner */}
           <div
             style={{
-              borderRadius: 12,
+              borderRadius: 8,
               overflow: "hidden",
-              border: "1px solid rgba(181, 176, 189, 0.2)",
-              background: "#0F1424",
+              border: "1px solid rgba(255, 255, 255, 0.12)",
+              background: "#101013",
               flexShrink: 0,
             }}
           >
@@ -756,16 +757,16 @@ export const InstrumentStyleModal: React.FC<InstrumentStyleModalProps> = ({
                     style={{
                       textAlign: "left",
                       padding: "12px 13px",
-                      borderRadius: 11,
+                      borderRadius: 8,
                       cursor: "pointer",
                       background: isSelected
-                        ? "rgba(42, 49, 74, 0.94)"
-                        : "rgba(23, 28, 46, 0.72)",
+                        ? "#222227"
+                        : "#18181C",
                       border: isSelected
                         ? `1.5px solid ${accent}`
-                        : "1px solid rgba(181, 176, 189, 0.14)",
+                        : "1px solid rgba(255, 255, 255, 0.09)",
                       boxShadow: isSelected
-                        ? `0 0 0 1px ${accent}38, 0 8px 18px rgba(8, 10, 18, 0.44)`
+                        ? `0 0 0 1px ${accent}33, 0 8px 18px rgba(0, 0, 0, 0.44)`
                         : "none",
                       display: "flex",
                       flexDirection: "column",
@@ -788,7 +789,7 @@ export const InstrumentStyleModal: React.FC<InstrumentStyleModalProps> = ({
                             style={{
                               width: 14,
                               height: 14,
-                              borderRadius: 999,
+                              borderRadius: "50%",
                               background: `radial-gradient(circle at 32% 30%, #ffffff88, ${hex} 62%)`,
                               border: "1px solid rgba(255,255,255,0.28)",
                               display: "inline-block",
@@ -816,10 +817,10 @@ export const InstrumentStyleModal: React.FC<InstrumentStyleModalProps> = ({
                             : "·"}
                       </span>
                     </div>
-                    <div style={{ fontSize: 13.5, fontWeight: 600, color: "#F2EEF6" }}>
+                    <div style={{ fontSize: 13.5, fontWeight: 600, color: "#F5F5F7" }}>
                       {title}
                     </div>
-                    <div style={{ fontSize: 11, lineHeight: 1.4, color: "#A49EB8" }}>
+                    <div style={{ fontSize: 11, lineHeight: 1.4, color: "#9898A0" }}>
                       {desc}
                     </div>
                   </button>
@@ -850,16 +851,16 @@ export const InstrumentStyleModal: React.FC<InstrumentStyleModalProps> = ({
                     style={{
                       textAlign: "left",
                       padding: "11px 12px",
-                      borderRadius: 11,
+                      borderRadius: 8,
                       cursor: "pointer",
                       background: isSelected
-                        ? "rgba(42, 49, 74, 0.94)"
-                        : "rgba(23, 28, 46, 0.72)",
+                        ? "#222227"
+                        : "#18181C",
                       border: isSelected
                         ? `1.5px solid ${opt.accentHex}`
-                        : "1px solid rgba(181, 176, 189, 0.14)",
+                        : "1px solid rgba(255, 255, 255, 0.09)",
                       boxShadow: isSelected
-                        ? `0 0 0 1px ${opt.accentHex}38, 0 8px 18px rgba(8, 10, 18, 0.44)`
+                        ? `0 0 0 1px ${opt.accentHex}33, 0 8px 18px rgba(0, 0, 0, 0.44)`
                         : "none",
                       display: "flex",
                       flexDirection: "column",
@@ -896,10 +897,10 @@ export const InstrumentStyleModal: React.FC<InstrumentStyleModalProps> = ({
                             : "·"}
                       </span>
                     </div>
-                    <div style={{ fontSize: 13, fontWeight: 600, color: "#F2EEF6" }}>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: "#F5F5F7" }}>
                       {title}
                     </div>
-                    <div style={{ fontSize: 11, lineHeight: 1.4, color: "#A49EB8" }}>
+                    <div style={{ fontSize: 11, lineHeight: 1.4, color: "#9898A0" }}>
                       {desc}
                     </div>
                   </button>
@@ -952,9 +953,9 @@ export const InstrumentStyleModal: React.FC<InstrumentStyleModalProps> = ({
         {/* Footer */}
         <div
           style={{
-            padding: "11px 18px 13px",
-            borderTop: "1px solid rgba(181, 176, 189, 0.12)",
-            background: "rgba(16, 19, 32, 0.78)",
+            padding: "10px 18px 12px",
+            borderTop: "1px solid rgba(255, 255, 255, 0.08)",
+            background: "#121215",
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
@@ -964,7 +965,7 @@ export const InstrumentStyleModal: React.FC<InstrumentStyleModalProps> = ({
           <div
             style={{
               fontSize: 11,
-              color: hasUnappliedChanges ? "#E4C08A" : "#8899AE",
+              color: hasUnappliedChanges ? "#D5BE97" : "#9898A0",
               display: "flex",
               alignItems: "center",
               gap: 6,
@@ -974,8 +975,8 @@ export const InstrumentStyleModal: React.FC<InstrumentStyleModalProps> = ({
               style={{
                 width: 6,
                 height: 6,
-                borderRadius: 999,
-                backgroundColor: hasUnappliedChanges ? "#E4C08A" : "#71849A",
+                borderRadius: "50%",
+                backgroundColor: hasUnappliedChanges ? "#D5BE97" : "#71717A",
                 flexShrink: 0,
               }}
             />

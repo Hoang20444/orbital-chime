@@ -296,12 +296,13 @@ export const DockBar: React.FC<DockBarProps> = ({
   onToggleCinematicCam,
 }) => {
   const groupLabelStyle: React.CSSProperties = {
-    fontSize: 10,
+    fontSize: 9.5,
     fontWeight: 600,
-    color: "var(--slate)",
-    letterSpacing: "0.02em",
+    color: "#8B8B94",
+    letterSpacing: "0.06em",
+    textTransform: "uppercase",
     lineHeight: 1,
-    paddingLeft: 2,
+    paddingLeft: 3,
   };
 
   if (isMobile) {
@@ -350,8 +351,8 @@ export const DockBar: React.FC<DockBarProps> = ({
                   style={{
                     width: 6,
                     height: 6,
-                    borderRadius: 999,
-                    backgroundColor: followBall ? "#C5A77C" : "var(--slate)",
+                    borderRadius: "50%",
+                    backgroundColor: followBall ? "#D5BE97" : "var(--slate)",
                   }}
                 />
                 <span>{locale === "vi" ? "Theo bóng" : "Follow"}</span>
@@ -432,7 +433,7 @@ export const DockBar: React.FC<DockBarProps> = ({
                   style={{
                     width: 7,
                     height: 7,
-                    borderRadius: 999,
+                    borderRadius: "50%",
                     backgroundColor: activeBgAccentHex,
                   }}
                 />
@@ -458,7 +459,7 @@ export const DockBar: React.FC<DockBarProps> = ({
                   style={{
                     width: 7,
                     height: 7,
-                    borderRadius: 999,
+                    borderRadius: "50%",
                     backgroundColor: activeStyleAccentHex,
                   }}
                 />
@@ -626,8 +627,8 @@ export const DockBar: React.FC<DockBarProps> = ({
         <div
           className="hud-surface"
           style={{
-            borderRadius: 999,
-            padding: "4px 14px",
+            borderRadius: 7,
+            padding: "4px 12px",
             fontSize: 12,
             color: "var(--ink-soft)",
             fontWeight: 500,
@@ -645,7 +646,8 @@ export const DockBar: React.FC<DockBarProps> = ({
             onClick={onTogglePlay}
             className={`hw-btn ${isPlaying ? "is-playing" : "is-accent"}`}
             style={{
-              padding: "8px 15px",
+              padding: "8px 16px",
+              borderRadius: 7,
               fontSize: 13,
               display: "flex",
               alignItems: "center",
@@ -661,8 +663,8 @@ export const DockBar: React.FC<DockBarProps> = ({
         <div
           style={{
             width: 1,
-            height: 30,
-            backgroundColor: "var(--border-strong)",
+            height: 28,
+            backgroundColor: "rgba(255, 255, 255, 0.08)",
             alignSelf: "center",
           }}
         />
@@ -701,8 +703,8 @@ export const DockBar: React.FC<DockBarProps> = ({
         <div
           style={{
             width: 1,
-            height: 30,
-            backgroundColor: "var(--border-strong)",
+            height: 28,
+            backgroundColor: "rgba(255, 255, 255, 0.08)",
             alignSelf: "center",
           }}
         />
@@ -738,8 +740,8 @@ export const DockBar: React.FC<DockBarProps> = ({
         <div
           style={{
             width: 1,
-            height: 30,
-            backgroundColor: "var(--border-strong)",
+            height: 28,
+            backgroundColor: "rgba(255, 255, 255, 0.08)",
             alignSelf: "center",
           }}
         />
@@ -809,9 +811,9 @@ export const DockBar: React.FC<DockBarProps> = ({
                 onClick={onShareLink}
                 className="hw-btn"
                 style={{
-                  backgroundColor: shareCopied ? "#45415D" : "rgba(34, 40, 62, 0.82)",
-                  borderColor: shareCopied ? "#C5A77C" : "var(--border)",
-                  color: shareCopied ? "#EAE6EC" : "var(--ink)",
+                  backgroundColor: shareCopied ? "rgba(223, 193, 141, 0.18)" : undefined,
+                  borderColor: shareCopied ? "#DFC18D" : undefined,
+                  color: shareCopied ? "#FAF6EE" : "var(--ink)",
                   padding: "5px 9px",
                   fontSize: 12.5,
                   fontWeight: 600,

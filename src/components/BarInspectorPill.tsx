@@ -146,12 +146,12 @@ export const BarInspectorPill: React.FC<BarInspectorPillProps> = ({
         display: "flex",
         alignItems: "center",
         gap: 8,
-        padding: "6px 12px",
-        backgroundColor: "rgba(25, 30, 48, 0.88)",
+        padding: "6px 11px",
+        backgroundColor: "rgba(18, 18, 21, 0.94)",
         backdropFilter: "blur(14px)",
         border: "1px solid var(--border-strong)",
-        borderRadius: 14,
-        boxShadow: "0 12px 28px rgba(10, 12, 22, 0.48)",
+        borderRadius: 8,
+        boxShadow: "0 12px 28px rgba(0, 0, 0, 0.52)",
         whiteSpace: "nowrap",
       }}
     >

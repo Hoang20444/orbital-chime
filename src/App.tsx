@@ -2740,7 +2740,7 @@ export const App: React.FC = () => {
             style={{
               width: 8,
               height: 8,
-              borderRadius: 999,
+              borderRadius: "50%",
               backgroundColor: activeMechanic.pulseColorHex,
               boxShadow: `0 0 8px ${activeMechanic.pulseColorHex}`,
               flexShrink: 0,
@@ -2751,7 +2751,7 @@ export const App: React.FC = () => {
               style={{
                 fontSize: 11,
                 fontWeight: 700,
-                color: "#F0ECF6",
+                color: "#F5F5F7",
                 letterSpacing: "0.01em",
               }}
             >
@@ -2780,7 +2780,7 @@ export const App: React.FC = () => {
               fontSize: 10.5,
               fontFamily: "var(--font-mono), monospace",
               fontWeight: 700,
-              color: worldPhysicsEnabled ? activeMechanic.pulseColorHex : "#9A93B0",
+              color: worldPhysicsEnabled ? activeMechanic.pulseColorHex : "#9898A0",
               borderColor: worldPhysicsEnabled
                 ? `${activeMechanic.pulseColorHex}88`
                 : undefined,
@@ -2849,38 +2849,6 @@ export const App: React.FC = () => {
           </button>
         )}
 
-        <button
-          type="button"
-          onClick={() => {
-            synthEngine.unlock();
-            synthEngine.playUiTick();
-            setSpectrumEnabled((prev) => {
-              const next = !prev;
-              try {
-                window.localStorage.setItem("orbital_chime_spectrum_v1", next ? "1" : "0");
-              } catch {
-                // Ignore storage errors
-              }
-              return next;
-            });
-          }}
-          className={`hw-btn ${spectrumEnabled ? "is-selected" : ""}`}
-          style={{
-            padding: "4px 7px",
-            fontSize: 11,
-            fontFamily: "var(--font-mono), monospace",
-            fontWeight: 600,
-            color: spectrumEnabled ? "#E8CFA4" : "var(--slate)",
-          }}
-          title={
-            locale === "vi"
-              ? "Bật / tắt dải phổ tần số âm thanh ở đáy màn hình"
-              : "Toggle real-time bottom audio spectrum analyzer"
-          }
-        >
-          {locale === "vi" ? "Phổ" : "EQ"}
-        </button>
-
         {is3d && (
           <button
             type="button"
@@ -2895,7 +2863,7 @@ export const App: React.FC = () => {
               fontSize: 11,
               fontFamily: "var(--font-mono), monospace",
               fontWeight: 600,
-              color: "#D4CED1",
+              color: "#D4D4D8",
             }}
             title={
               locale === "vi"
@@ -2912,6 +2880,17 @@ export const App: React.FC = () => {
                 : "Front"}
           </button>
         )}
+
+        <span
+          aria-hidden="true"
+          style={{
+            width: 1,
+            height: 15,
+            backgroundColor: "rgba(255, 255, 255, 0.09)",
+            margin: "0 2px",
+            flexShrink: 0,
+          }}
+        />
 
         {is3d && (
           <button
@@ -2956,9 +2935,9 @@ export const App: React.FC = () => {
             style={{
               width: 7,
               height: 7,
-              borderRadius: 999,
-              backgroundColor: followBall ? "#C5A77C" : "var(--slate)",
-              boxShadow: followBall ? "0 0 6px rgba(197, 167, 124, 0.6)" : "none",
+              borderRadius: "50%",
+              backgroundColor: followBall ? "#D5BE97" : "var(--slate)",
+              boxShadow: followBall ? "0 0 6px rgba(213, 190, 151, 0.6)" : "none",
               display: "inline-block",
             }}
           />
@@ -3038,6 +3017,49 @@ export const App: React.FC = () => {
           </button>
         )}
 
+        <span
+          aria-hidden="true"
+          style={{
+            width: 1,
+            height: 15,
+            backgroundColor: "rgba(255, 255, 255, 0.09)",
+            margin: "0 2px",
+            flexShrink: 0,
+          }}
+        />
+
+        <button
+          type="button"
+          onClick={() => {
+            synthEngine.unlock();
+            synthEngine.playUiTick();
+            setSpectrumEnabled((prev) => {
+              const next = !prev;
+              try {
+                window.localStorage.setItem("orbital_chime_spectrum_v1", next ? "1" : "0");
+              } catch {
+                // Ignore storage errors
+              }
+              return next;
+            });
+          }}
+          className={`hw-btn ${spectrumEnabled ? "is-selected" : ""}`}
+          style={{
+            padding: "4px 7px",
+            fontSize: 11,
+            fontFamily: "var(--font-mono), monospace",
+            fontWeight: 600,
+            color: spectrumEnabled ? "#E8CFA4" : "var(--slate)",
+          }}
+          title={
+            locale === "vi"
+              ? "Bật / tắt dải phổ tần số âm thanh ở đáy màn hình"
+              : "Toggle real-time bottom audio spectrum analyzer"
+          }
+        >
+          {locale === "vi" ? "Phổ" : "EQ"}
+        </button>
+
         <button
           type="button"
           onClick={() => {
@@ -3053,7 +3075,7 @@ export const App: React.FC = () => {
             fontSize: 11.5,
             fontFamily: "var(--font-mono), monospace",
             fontWeight: 600,
-            color: simSpeed < 1 ? "#C5A77C" : "var(--ink)",
+            color: simSpeed < 1 ? "#DFC18D" : "var(--ink)",
           }}
           title={locale === "vi" ? "Tốc độ (0.55x / 0.7x / 0.85x / 1.0x)" : "Speed (0.55x / 0.7x / 0.85x / 1.0x)"}
         >
@@ -3075,7 +3097,7 @@ export const App: React.FC = () => {
             fontSize: 11.5,
             fontFamily: "var(--font-mono)",
             fontWeight: 600,
-            color: zoomPct !== 100 ? "#C5A77C" : "var(--slate)",
+            color: zoomPct !== 100 ? "#DFC18D" : "var(--slate)",
           }}
           title={locale === "vi" ? "Cuộn chuột để zoom · Bấm để đặt lại 100% (Phím 0)" : "Scroll to zoom · Click to reset 100% (Key 0)"}
         >
@@ -3099,7 +3121,7 @@ export const App: React.FC = () => {
                 motionPanelOpen ||
                 Math.abs(songMotion.fallSpeedScale - DEFAULT_FALL_SPEED_SCALE) > 0.01 ||
                 Math.abs(songMotion.barSpacingScale - DEFAULT_BAR_SPACING_SCALE) > 0.01
-                  ? "#C5A77C"
+                  ? "#DFC18D"
                   : "var(--ink)",
             }}
             title={
@@ -3139,7 +3161,7 @@ export const App: React.FC = () => {
               fontSize: 10.5,
               fontFamily: "var(--font-mono), monospace",
               fontVariantNumeric: "tabular-nums",
-              color: "#B4AEBB",
+              color: "#A1A1AA",
               letterSpacing: "0.02em",
               userSelect: "none",
             }}
@@ -3163,12 +3185,12 @@ export const App: React.FC = () => {
             zIndex: 42,
             width: isMobile ? "min(290px, calc(100vw - 16px))" : 248,
             padding: "11px 12px",
-            borderRadius: 14,
+            borderRadius: 10,
             display: "flex",
             flexDirection: "column",
             gap: 9,
             pointerEvents: "auto",
-            boxShadow: "0 14px 36px rgba(8, 10, 20, 0.56)",
+            boxShadow: "0 14px 36px rgba(0, 0, 0, 0.56)",
           }}
         >
           <div
@@ -3221,7 +3243,7 @@ export const App: React.FC = () => {
               <span style={{ color: "var(--ink)", fontWeight: 600 }}>
                 {locale === "vi" ? "Tốc độ rơi bóng" : "Ball Fall Speed"}
               </span>
-              <span style={{ fontFamily: "var(--font-mono)", color: "#C5A77C", fontWeight: 600 }}>
+              <span style={{ fontFamily: "var(--font-mono)", color: "#DFC18D", fontWeight: 600 }}>
                 {Math.round(songMotion.fallSpeedScale * 100)}%
               </span>
             </div>
@@ -3234,7 +3256,7 @@ export const App: React.FC = () => {
               onChange={(e) =>
                 setSongMotionSettings({ fallSpeedScale: Number(e.target.value) })
               }
-              style={{ width: "100%", accentColor: "#C5A77C", cursor: "pointer" }}
+              style={{ width: "100%", accentColor: "#DFC18D", cursor: "pointer" }}
             />
             <span style={{ fontSize: 10, color: "var(--slate)" }}>
               {locale === "vi"
@@ -3248,7 +3270,7 @@ export const App: React.FC = () => {
               <span style={{ color: "var(--ink)", fontWeight: 600 }}>
                 {locale === "vi" ? "Khoảng cách thanh" : "Bar Spacing"}
               </span>
-              <span style={{ fontFamily: "var(--font-mono)", color: "#C5A77C", fontWeight: 600 }}>
+              <span style={{ fontFamily: "var(--font-mono)", color: "#DFC18D", fontWeight: 600 }}>
                 {Math.round(songMotion.barSpacingScale * 100)}%
               </span>
             </div>
@@ -3261,7 +3283,7 @@ export const App: React.FC = () => {
               onChange={(e) =>
                 setSongMotionSettings({ barSpacingScale: Number(e.target.value) })
               }
-              style={{ width: "100%", accentColor: "#C5A77C", cursor: "pointer" }}
+              style={{ width: "100%", accentColor: "#DFC18D", cursor: "pointer" }}
             />
           </label>
         </div>

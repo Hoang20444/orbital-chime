@@ -1,27 +1,27 @@
 :root {
-  --surround: #111522;
-  --paper: #191E30;
-  --tray: rgba(22, 27, 44, 0.94);
-  --tray-solid: #1D2236;
-  --tray-well: #131726;
-  --tray-hover: #292F47;
-  --hud-bg: rgba(21, 26, 43, 0.94);
-  --hud-shadow: 0 6px 18px rgba(8, 10, 18, 0.42);
-  --hud-radius: 12px;
+  --surround: #0E0E10;
+  --paper: #151518;
+  --tray: rgba(18, 18, 21, 0.93);
+  --tray-solid: #1B1B1F;
+  --tray-well: #101013;
+  --tray-hover: #25252A;
+  --hud-bg: rgba(18, 18, 21, 0.92);
+  --hud-shadow: 0 8px 24px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --hud-radius: 8px;
   --topbar-height: 62px;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
-  --border: rgba(137, 129, 159, 0.24);
-  --border-strong: rgba(137, 129, 159, 0.42);
-  --ink: #EAE6EC;
-  --ink-soft: #C8C2D0;
-  --slate: #968FAD;
-  --accent: #C5A77C;
-  --accent-dark: #9E8158;
-  --accent-tint: rgba(197, 167, 124, 0.16);
-  --lavender: #89819F;
-  --pearl: #D4CED1;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.11);
+  --ink: #F5F5F7;
+  --ink-soft: #D4D4D8;
+  --slate: #9898A0;
+  --accent: #D5BE97;
+  --accent-dark: #AE9468;
+  --accent-tint: rgba(213, 190, 151, 0.13);
+  --lavender: #A1A1AA;
+  --pearl: #E4E4E7;
   --marimba: #B38D6A;
-  --brass: #C5A77C;
+  --brass: #D5BE97;
   --ceramic: #9A91B5;
   --bass: #71849A;
   color-scheme: dark;
@@ -30,6 +30,17 @@
 * {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 html,
@@ -59,22 +70,22 @@ button:disabled {
 
 button:focus-visible,
 select:focus-visible {
-  outline: 2px solid #C5A77C;
+  outline: 2px solid #D5BE97;
   outline-offset: 2px;
 }
 
 select,
 .hw-select {
-  background-color: #1F253B;
+  background-color: #1A1A1E;
   color: var(--ink);
   border: 1px solid var(--border-strong);
-  border-radius: 8px;
+  border-radius: 6px;
   font-family: inherit;
 }
 
 select option,
 select optgroup {
-  background-color: #191E30;
+  background-color: #141417;
   color: var(--ink);
 }
 
@@ -124,8 +135,8 @@ select optgroup {
   font-weight: 500;
   background-color: var(--hud-bg);
   border: 1px solid var(--border-strong);
-  border-radius: 999px;
-  padding: 3px 12px;
+  border-radius: 8px;
+  padding: 3px 11px;
   pointer-events: none;
   white-space: nowrap;
   max-width: calc(100vw - 24px);
@@ -135,31 +146,31 @@ select optgroup {
 
 .hud-camera-bar {
   position: fixed;
-  top: calc(var(--topbar-height) + 10px);
-  right: 14px;
+  top: calc(var(--topbar-height) + 8px);
+  right: 12px;
   z-index: 18;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 8px;
+  gap: 2px;
+  padding: 3px 6px;
   background-color: var(--hud-bg);
   border: 1px solid var(--border-strong);
-  border-radius: var(--hud-radius);
+  border-radius: 8px;
   box-shadow: var(--hud-shadow);
   max-width: calc(100vw - 24px);
 }
 
 .hud-world-pill {
   position: fixed;
-  bottom: 86px;
-  left: 16px;
+  bottom: 84px;
+  left: 14px;
   z-index: 18;
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 5px 10px;
-  background-color: rgba(18, 22, 38, 0.94);
-  border-radius: var(--hud-radius);
+  background-color: rgba(18, 18, 21, 0.93);
+  border-radius: 8px;
   box-shadow: var(--hud-shadow);
   max-width: calc(100vw - 32px);
 }
@@ -173,7 +184,7 @@ select optgroup {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   pointer-events: none;
 }
 
@@ -184,11 +195,11 @@ select optgroup {
   align-items: flex-end;
   justify-content: center;
   gap: 8px;
-  background-color: var(--hud-bg);
+  background-color: rgba(18, 18, 21, 0.93);
   border: 1px solid var(--border-strong);
-  border-radius: 14px;
-  padding: 6px 9px;
-  box-shadow: 0 10px 26px rgba(8, 10, 18, 0.48);
+  border-radius: 10px;
+  padding: 6px 10px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   max-width: 100%;
 }
 
@@ -197,21 +208,30 @@ select optgroup {
   display: none;
 }
 
-/* Tactile Dreamy Midnight button interactions */
+/* Tactile Obsidian Studio & Champagne button interactions */
 .hw-btn {
   position: relative;
   border: 1px solid var(--border);
-  background-color: rgba(34, 40, 62, 0.82);
+  background-color: rgba(255, 255, 255, 0.035);
   color: var(--ink);
-  border-radius: 9px;
+  border-radius: 6px;
   font-weight: 500;
-  transition: background-color 140ms ease, border-color 140ms ease, transform 70ms ease, box-shadow 140ms ease, color 140ms ease;
-  box-shadow: 0 2px 6px rgba(9, 11, 20, 0.35), inset 0 1px 0 rgba(212, 206, 209, 0.06);
+  transition: background-color 130ms ease, border-color 130ms ease, transform 70ms ease, color 130ms ease;
+  box-shadow: none;
+}
+
+/* Quiet borderless ghost controls inside unified HUD toolbars (eliminates boxes-inside-boxes clutter) */
+.hud-toolbar-cluster .hw-btn:not(.is-selected):not(.is-accent):not(.is-playing),
+.hud-camera-bar .hw-btn:not(.is-selected):not(.is-accent):not(.is-playing),
+.dock-tray .hw-btn:not(.is-selected):not(.is-accent):not(.is-playing) {
+  border-color: transparent;
+  background-color: transparent;
 }
 
 .hw-btn:hover:not(:disabled) {
-  background-color: #292F47;
-  border-color: var(--border-strong);
+  background-color: #242429;
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #FFFFFF;
 }
 
 .hw-btn:active:not(:disabled) {
@@ -220,39 +240,40 @@ select optgroup {
 }
 
 .hw-btn.is-selected {
-  background-color: rgba(137, 129, 159, 0.24);
-  border: 1px solid rgba(197, 167, 124, 0.68);
-  color: #F4EFF2;
+  background-color: rgba(213, 190, 151, 0.14);
+  border: 1px solid rgba(213, 190, 151, 0.48);
+  color: #F7F3EB;
   font-weight: 600;
-  box-shadow: 0 2px 12px rgba(17, 21, 34, 0.36), inset 0 1px 0 rgba(212, 206, 209, 0.12);
+  box-shadow: none;
 }
 
 .hw-btn.is-accent {
-  background-color: #C5A77C;
-  border: 1px solid #D8BE98;
-  color: #171A28;
-  font-weight: 700;
-  box-shadow: 0 3px 12px rgba(197, 167, 124, 0.22);
+  background-color: #D5BE97;
+  border: 1px solid #E2CEAC;
+  color: #121214;
+  font-weight: 600;
+  box-shadow: none;
 }
 
 .hw-btn.is-accent:hover:not(:disabled) {
-  background-color: #D0B48B;
-  border-color: #E2CCA9;
+  background-color: #DFC9A3;
+  border-color: #EAD8BA;
+  color: #121214;
 }
 
 .hw-btn.is-playing {
-  background-color: #292F47;
-  border: 1px solid rgba(137, 129, 159, 0.52);
-  color: #EAE6EC;
+  background-color: #24221E;
+  border: 1px solid rgba(213, 190, 151, 0.42);
+  color: #F5EFE4;
   font-weight: 600;
-  box-shadow: 0 2px 8px rgba(10, 12, 22, 0.38);
+  box-shadow: none;
 }
 
 .hw-btn.is-playing:hover:not(:disabled) {
-  background-color: #343A57;
+  background-color: #2D2A24;
 }
 
-/* Floating Dreamy Midnight tooltip */
+/* Floating Obsidian Studio tooltip */
 .hw-tip-wrap {
   position: relative;
   display: inline-flex;
@@ -264,7 +285,7 @@ select optgroup {
   bottom: calc(100% + 9px);
   left: 50%;
   transform: translateX(-50%) translateY(4px);
-  background-color: #141829;
+  background-color: #141417;
   border: 1px solid var(--border-strong);
   color: var(--ink);
   font-size: 11.5px;
@@ -276,7 +297,7 @@ select optgroup {
   pointer-events: none;
   opacity: 0;
   transition: opacity 110ms ease, transform 110ms ease;
-  box-shadow: 0 8px 20px rgba(10, 12, 22, 0.5);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.55);
   z-index: 40;
 }
 
@@ -316,7 +337,7 @@ dialog.bg-gallery-dialog[open] {
 }
 
 dialog.bg-gallery-dialog::backdrop {
-  background: rgba(11, 14, 24, 0.28);
+  background: rgba(0, 0, 0, 0.42);
   backdrop-filter: blur(2px);
   overflow: hidden;
   overscroll-behavior: contain;
@@ -326,11 +347,11 @@ dialog.bg-gallery-dialog::backdrop {
   display: flex;
   flex-direction: column;
   height: 100%;
-  background: rgba(20, 24, 40, 0.94);
+  background: rgba(18, 18, 21, 0.96);
   backdrop-filter: blur(18px);
-  border: 1px solid rgba(181, 176, 189, 0.18);
-  border-radius: 16px;
-  box-shadow: 0 24px 60px rgba(8, 10, 18, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: 10px;
+  box-shadow: 0 20px 52px rgba(0, 0, 0, 0.72);
   overflow: hidden;
 }
 
@@ -363,11 +384,11 @@ dialog.bg-gallery-dialog::backdrop {
   flex-direction: column;
   gap: 10px;
   padding: 12px;
-  background: rgba(20, 24, 40, 0.96);
+  background: rgba(18, 18, 21, 0.97);
   backdrop-filter: blur(18px);
   border: 1px solid var(--border-strong);
-  border-radius: 16px;
-  box-shadow: 0 18px 42px rgba(7, 9, 18, 0.68);
+  border-radius: 10px;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.68);
   max-height: calc(100dvh - var(--topbar-height, 54px) - 82px);
   overflow-y: auto;
 }
@@ -380,12 +401,12 @@ dialog.bg-gallery-dialog::backdrop {
   gap: 6px;
   width: 100%;
   max-width: 440px;
-  padding: 6px 8px;
+  padding: 5px 8px;
   background-color: var(--hud-bg);
   backdrop-filter: blur(16px);
   border: 1px solid var(--border-strong);
-  border-radius: 16px;
-  box-shadow: 0 12px 32px rgba(10, 12, 22, 0.52);
+  border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.54), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 .mobile-dock-scroll {

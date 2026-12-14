@@ -723,10 +723,10 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
         style={{
           width: "min(960px, 100%)",
           maxHeight: "min(86dvh, 720px)",
-          backgroundColor: "#191E30",
+          backgroundColor: "#151518",
           border: "1px solid var(--border-strong)",
-          borderRadius: 18,
-          boxShadow: "0 24px 56px rgba(10, 12, 22, 0.65)",
+          borderRadius: 10,
+          boxShadow: "0 24px 56px rgba(0, 0, 0, 0.68)",
           display: "flex",
           flexDirection: "column",
           overflow: "hidden",
@@ -737,7 +737,7 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
           style={{
             padding: "12px 18px",
             borderBottom: "1px solid var(--border)",
-            backgroundColor: "#141828",
+            backgroundColor: "#101013",
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
@@ -752,8 +752,8 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
             <div
               style={{
                 display: "flex",
-                backgroundColor: "#1F2438",
-                borderRadius: 10,
+                backgroundColor: "#1B1B1F",
+                borderRadius: 6,
                 padding: 3,
                 gap: 2,
               }}
@@ -766,13 +766,13 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                 }}
                 style={{
                   border: "none",
-                  borderRadius: 8,
+                  borderRadius: 5,
                   padding: "4px 12px",
                   fontSize: 12,
                   fontWeight: 600,
                   cursor: "pointer",
-                  backgroundColor: tab === "compose" ? "#45415D" : "transparent",
-                  color: tab === "compose" ? "#EAE6EC" : "var(--slate)",
+                  backgroundColor: tab === "compose" ? "#2A2824" : "transparent",
+                  color: tab === "compose" ? "#FAF6EE" : "var(--slate)",
                 }}
               >
                 {locale === "vi" ? "Piano Roll (Soạn nhạc)" : "Compose (Piano Roll)"}
@@ -785,13 +785,13 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                 }}
                 style={{
                   border: "none",
-                  borderRadius: 8,
+                  borderRadius: 5,
                   padding: "4px 12px",
                   fontSize: 12,
                   fontWeight: 600,
                   cursor: "pointer",
-                  backgroundColor: tab === "import" ? "#45415D" : "transparent",
-                  color: tab === "import" ? "#EAE6EC" : "var(--slate)",
+                  backgroundColor: tab === "import" ? "#2A2824" : "transparent",
+                  color: tab === "import" ? "#FAF6EE" : "var(--slate)",
                 }}
               >
                 {locale === "vi" ? "Nhập nhạc MP3 / WAV" : "Import MP3 / Audio"}
@@ -847,7 +847,7 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                   fontWeight: 600,
                   borderRadius: 9,
                   border: "1px solid var(--border-strong)",
-                  backgroundColor: "#1F2438",
+                  backgroundColor: "#1B1B1F",
                   color: "var(--ink)",
                 }}
               />
@@ -870,7 +870,7 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                     padding: "4px 6px",
                     borderRadius: 8,
                     border: "1px solid var(--border-strong)",
-                    backgroundColor: "#1F2438",
+                    backgroundColor: "#1B1B1F",
                     color: "var(--ink)",
                     fontFamily: "var(--font-mono)",
                     fontSize: 12,
@@ -997,8 +997,8 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                       padding: "4px 11px",
                       fontSize: 12,
                       fontWeight: 600,
-                      backgroundColor: lane === item.id ? "#45415D" : "#1F2438",
-                      color: lane === item.id ? "#EAE6EC" : "var(--ink-soft)",
+                      backgroundColor: lane === item.id ? "#2A2824" : "#1B1B1F",
+                      color: lane === item.id ? "#FAF6EE" : "var(--ink-soft)",
                     }}
                   >
                     {item.label}
@@ -1016,8 +1016,8 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                       padding: "4px 10px",
                       fontSize: 11.5,
                       fontWeight: 600,
-                      backgroundColor: keybdActive ? "rgba(137, 129, 159, 0.24)" : "#1F2438",
-                      borderColor: keybdActive ? "#C5A77C" : "var(--border)",
+                      backgroundColor: keybdActive ? "rgba(223, 193, 141, 0.16)" : "#1B1B1F",
+                      borderColor: keybdActive ? "#DFC18D" : "var(--border)",
                       color: "var(--ink)",
                     }}
                     title="A W S E D F T G Y H U J K"
@@ -1040,9 +1040,9 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                     padding: "4px 12px",
                     fontSize: 12,
                     fontWeight: 600,
-                    backgroundColor: previewPlaying ? "#C5A77C" : "#1F2438",
-                    color: previewPlaying ? "#171A28" : "var(--ink)",
-                    borderColor: previewPlaying ? "#D8BE98" : "var(--border-strong)",
+                    backgroundColor: previewPlaying ? "#DFC18D" : "#1B1B1F",
+                    color: previewPlaying ? "#111113" : "var(--ink)",
+                    borderColor: previewPlaying ? "#EFE0C2" : "var(--border-strong)",
                   }}
                 >
                   {previewPlaying
@@ -1064,8 +1064,8 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                 maxHeight: 390,
                 overflow: "auto",
                 border: "1px solid var(--border-strong)",
-                borderRadius: 12,
-                backgroundColor: "#141828",
+                borderRadius: 8,
+                backgroundColor: "#0E0E11",
               }}
             >
               <div
@@ -1082,7 +1082,7 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                     top: 0,
                     left: 0,
                     zIndex: 4,
-                    backgroundColor: "#1F2438",
+                    backgroundColor: "#1B1B1F",
                     borderBottom: "1px solid var(--border)",
                     borderRight: "1px solid var(--border)",
                     padding: "4px 6px",
@@ -1109,15 +1109,15 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                         zIndex: 3,
                         border: "none",
                         borderBottom: "1px solid var(--border)",
-                        borderRight: "1px solid rgba(137, 129, 159, 0.14)",
+                        borderRight: "1px solid rgba(255, 255, 255, 0.06)",
                         backgroundColor: isPlay
-                          ? "#C5A77C"
+                          ? "#DFC18D"
                           : isCursor
-                            ? "#45415D"
+                            ? "#2A2824"
                             : isDownbeat
-                              ? "#21263B"
-                              : "#191E30",
-                        color: isPlay ? "#171A28" : isCursor ? "#EAE6EC" : "var(--slate)",
+                              ? "#1E1E22"
+                              : "#141417",
+                        color: isPlay ? "#111113" : isCursor ? "#FAF6EE" : "var(--slate)",
                         fontSize: 10,
                         fontFamily: "var(--font-mono)",
                         fontWeight: 700,
@@ -1142,8 +1142,8 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                               position: "sticky",
                               left: 0,
                               zIndex: 2,
-                              backgroundColor: "#1B2033",
-                              borderBottom: "1px solid rgba(137, 129, 159, 0.14)",
+                              backgroundColor: "#17171B",
+                              borderBottom: "1px solid rgba(255, 255, 255, 0.06)",
                               borderRight: "1px solid var(--border)",
                               padding: "7px 8px",
                               fontSize: 11,
@@ -1167,19 +1167,19 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                                 onClick={() => toggleDrumCell(dr.id, col)}
                                 style={{
                                   border: "none",
-                                  borderBottom: "1px solid rgba(137, 129, 159, 0.12)",
+                                  borderBottom: "1px solid rgba(255, 255, 255, 0.05)",
                                   borderRight: `1px solid ${
                                     isBarStart
-                                      ? "rgba(137, 129, 159, 0.34)"
-                                      : "rgba(137, 129, 159, 0.12)"
+                                      ? "rgba(255, 255, 255, 0.15)"
+                                      : "rgba(255, 255, 255, 0.05)"
                                   }`,
                                   backgroundColor: active
                                     ? "#E07A7A"
                                     : col === playStep
-                                      ? "rgba(197, 167, 124, 0.16)"
+                                      ? "rgba(223, 193, 141, 0.16)"
                                       : col % stepsPerBeat === 0
-                                        ? "#1C2134"
-                                        : "#171C2D",
+                                        ? "#1A1A1E"
+                                        : "#141417",
                                   cursor: "pointer",
                                   height: 30,
                                 }}
@@ -1214,9 +1214,9 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                               position: "sticky",
                               left: 0,
                               zIndex: 2,
-                              backgroundColor: isBlack ? "#141828" : "#22283F",
-                              color: isBlack ? "#968FAD" : "#EAE6EC",
-                              borderBottom: "1px solid rgba(137, 129, 159, 0.14)",
+                              backgroundColor: isBlack ? "#111114" : "#1E1E22",
+                              color: isBlack ? "#8B8B94" : "#F5F5F7",
+                              borderBottom: "1px solid rgba(255, 255, 255, 0.06)",
                               borderRight: "1px solid var(--border)",
                               padding: "2px 8px",
                               fontSize: 10.5,
@@ -1242,21 +1242,21 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                                 onClick={() => toggleMelodicCell(midi, col, lane)}
                                 style={{
                                   border: "none",
-                                  borderBottom: "1px solid rgba(137, 129, 159, 0.12)",
+                                  borderBottom: "1px solid rgba(255, 255, 255, 0.05)",
                                   borderRight: `1px solid ${
                                     isBarStart
-                                      ? "rgba(137, 129, 159, 0.34)"
-                                      : "rgba(137, 129, 159, 0.12)"
+                                      ? "rgba(255, 255, 255, 0.15)"
+                                      : "rgba(255, 255, 255, 0.05)"
                                   }`,
                                   backgroundColor: active
                                     ? activeColor
                                     : col === playStep
-                                      ? "rgba(197, 167, 124, 0.14)"
+                                      ? "rgba(223, 193, 141, 0.14)"
                                       : isBlack
-                                        ? "#15192A"
+                                        ? "#121215"
                                         : col % stepsPerBeat === 0
-                                          ? "#1D2236"
-                                          : "#191E30",
+                                          ? "#1A1A1E"
+                                          : "#141417",
                                   cursor: "pointer",
                                   height: 22,
                                 }}
@@ -1304,7 +1304,7 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                 border: "2px dashed var(--border-strong)",
                 borderRadius: 14,
                 padding: decodedAudio || parsedMidi ? "12px 16px" : "24px 16px",
-                backgroundColor: "#1F2438",
+                backgroundColor: "#1B1B1F",
                 textAlign: "center",
                 cursor: "pointer",
               }}
@@ -1387,7 +1387,7 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                     style={{
                       padding: "10px 12px",
                       borderRadius: 12,
-                      backgroundColor: "#1F2438",
+                      backgroundColor: "#1B1B1F",
                       border: "1px solid var(--border-strong)",
                       display: "flex",
                       flexDirection: "column",
@@ -1427,9 +1427,9 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                               padding: "3px 9px",
                               fontSize: 11.5,
                               fontWeight: 600,
-                              backgroundColor: "#292F47",
+                              backgroundColor: "#222227",
                               color: "#E8CDA1",
-                              borderColor: "rgba(197, 167, 124, 0.45)",
+                              borderColor: "rgba(223, 193, 141, 0.45)",
                             }}
                           >
                             {locale === "vi"
@@ -1445,9 +1445,9 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                             padding: "3px 10px",
                             fontSize: 11.5,
                             fontWeight: 600,
-                            backgroundColor: clipPlaying ? "#C5A77C" : "#292F47",
-                            color: clipPlaying ? "#171A28" : "var(--ink)",
-                            borderColor: clipPlaying ? "#D8BE98" : "var(--border)",
+                            backgroundColor: clipPlaying ? "#DFC18D" : "#222227",
+                            color: clipPlaying ? "#111113" : "var(--ink)",
+                            borderColor: clipPlaying ? "#EFE0C2" : "var(--border)",
                           }}
                         >
                           {clipPlaying
@@ -1466,8 +1466,8 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                             padding: "3px 10px",
                             fontSize: 11.5,
                             fontWeight: 600,
-                            backgroundColor: extractedPlaying ? "#A68FE8" : "#292F47",
-                            color: extractedPlaying ? "#141828" : "var(--ink)",
+                            backgroundColor: extractedPlaying ? "#A68FE8" : "#222227",
+                            color: extractedPlaying ? "#111113" : "var(--ink)",
                             borderColor: extractedPlaying ? "#C0AEF2" : "var(--border)",
                           }}
                         >
@@ -1519,8 +1519,8 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                               height: `${Math.max(10, Math.round(pk * 100))}%`,
                               borderRadius: 2,
                               backgroundColor: inWindow
-                                ? "#C5A77C"
-                                : "rgba(137, 129, 159, 0.32)",
+                                ? "#DFC18D"
+                                : "rgba(255, 255, 255, 0.14)",
                             }}
                           />
                         );
@@ -1582,7 +1582,7 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                     <div
                       style={{
                         borderRadius: 8,
-                        backgroundColor: "#141828",
+                        backgroundColor: "#0E0E11",
                         border: "1px solid var(--border)",
                         padding: "6px 8px",
                         display: "flex",
@@ -1641,7 +1641,7 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                               y1={0}
                               x2={x}
                               y2={84}
-                              stroke="rgba(137, 129, 159, 0.18)"
+                              stroke="rgba(255, 255, 255, 0.09)"
                               strokeWidth={1}
                             />
                           );
@@ -1737,7 +1737,7 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                       gap: 10,
                       padding: 12,
                       borderRadius: 12,
-                      backgroundColor: "#1F2438",
+                      backgroundColor: "#1B1B1F",
                       border: "1px solid var(--border)",
                     }}
                   >
@@ -1755,7 +1755,7 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                           padding: "5px 8px",
                           borderRadius: 8,
                           border: "1px solid var(--border-strong)",
-                          backgroundColor: "#141828",
+                          backgroundColor: "#101013",
                           color: "var(--ink)",
                           fontSize: 12.5,
                         }}
@@ -1781,7 +1781,7 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                             padding: "4px 6px",
                             borderRadius: 8,
                             border: "1px solid var(--border-strong)",
-                            backgroundColor: "#141828",
+                            backgroundColor: "#101013",
                             color: "var(--ink)",
                             fontFamily: "var(--font-mono)",
                           }}
@@ -1949,7 +1949,7 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                       gap: 10,
                       padding: "8px 12px",
                       borderRadius: 10,
-                      backgroundColor: "#1F2438",
+                      backgroundColor: "#1B1B1F",
                       border: "1px solid var(--border)",
                       fontSize: 12,
                     }}
@@ -2038,7 +2038,7 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                   gap: 10,
                   padding: 12,
                   borderRadius: 12,
-                  backgroundColor: "#1F2438",
+                  backgroundColor: "#1B1B1F",
                   border: "1px solid var(--border)",
                 }}
               >
@@ -2054,7 +2054,7 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                       padding: "5px 8px",
                       borderRadius: 8,
                       border: "1px solid var(--border-strong)",
-                      backgroundColor: "#141828",
+                      backgroundColor: "#101013",
                       color: "var(--ink)",
                       fontSize: 12.5,
                     }}
@@ -2136,7 +2136,7 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                       padding: "5px 8px",
                       borderRadius: 8,
                       border: "1px solid var(--border-strong)",
-                      backgroundColor: "#141828",
+                      backgroundColor: "#101013",
                       color: "var(--ink)",
                       fontFamily: "var(--font-mono)",
                     }}
@@ -2203,7 +2203,7 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
           style={{
             padding: "11px 18px",
             borderTop: "1px solid var(--border)",
-            backgroundColor: "#141828",
+            backgroundColor: "#101013",
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",

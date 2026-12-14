@@ -163,7 +163,7 @@ export const RhythmSequencerDrawer: React.FC<RhythmSequencerDrawerProps> = ({
             }
             style={{
               border: "1px solid var(--border)",
-              backgroundColor: "#21263B",
+              backgroundColor: "#1B1B1F",
               borderRadius: 8,
               padding: "4px 8px",
               fontSize: 12,
@@ -187,7 +187,7 @@ export const RhythmSequencerDrawer: React.FC<RhythmSequencerDrawerProps> = ({
             className="mono"
             style={{
               border: "1px solid var(--border)",
-              backgroundColor: "#21263B",
+              backgroundColor: "#1B1B1F",
               borderRadius: 8,
               padding: "4px 7px",
               fontSize: 11.5,
@@ -210,7 +210,7 @@ export const RhythmSequencerDrawer: React.FC<RhythmSequencerDrawerProps> = ({
             className="mono"
             style={{
               border: "1px solid var(--border)",
-              backgroundColor: "#21263B",
+              backgroundColor: "#1B1B1F",
               borderRadius: 8,
               padding: "4px 7px",
               fontSize: 11.5,
@@ -263,7 +263,7 @@ export const RhythmSequencerDrawer: React.FC<RhythmSequencerDrawerProps> = ({
             max={75}
             value={Math.round(tSnap.swing * 100)}
             onChange={(e) => rhythmEngine.setSwing(Number(e.target.value) / 100)}
-            style={{ flex: 1, accentColor: "#C5A77C" }}
+            style={{ flex: 1, accentColor: "#DFC18D" }}
           />
           <span className="mono" style={{ width: 32, textAlign: "right", fontWeight: 600 }}>
             {Math.round(tSnap.swing * 100)}%
@@ -282,7 +282,7 @@ export const RhythmSequencerDrawer: React.FC<RhythmSequencerDrawerProps> = ({
             onChange={(e) =>
               rhythmEngine.setHumanize(Number(e.target.value) / 100)
             }
-            style={{ flex: 1, accentColor: "#89819F" }}
+            style={{ flex: 1, accentColor: "#A1A1AA" }}
           />
           <span className="mono" style={{ width: 32, textAlign: "right", fontWeight: 600 }}>
             {Math.round(snap.humanize * 100)}%
@@ -322,7 +322,7 @@ export const RhythmSequencerDrawer: React.FC<RhythmSequencerDrawerProps> = ({
                   padding: "2px 5px",
                   fontSize: 10,
                   fontWeight: 700,
-                  backgroundColor: tr.muted ? "var(--accent-tint)" : "#21263B",
+                  backgroundColor: tr.muted ? "var(--accent-tint)" : "#1B1B1F",
                   color: tr.muted ? "var(--accent)" : "var(--slate)",
                   borderColor: tr.muted ? "var(--accent)" : "var(--border)",
                 }}
@@ -337,9 +337,9 @@ export const RhythmSequencerDrawer: React.FC<RhythmSequencerDrawerProps> = ({
                   padding: "2px 5px",
                   fontSize: 10,
                   fontWeight: 700,
-                  backgroundColor: tr.solo ? "#45415D" : "#21263B",
-                  color: tr.solo ? "#EAE6EC" : "var(--slate)",
-                  borderColor: tr.solo ? "#89819F" : "var(--border)",
+                  backgroundColor: tr.solo ? "#2A2824" : "#1B1B1F",
+                  color: tr.solo ? "#FAF6EE" : "var(--slate)",
+                  borderColor: tr.solo ? "#DFC18D" : "var(--border)",
                 }}
               >
                 S
@@ -351,12 +351,12 @@ export const RhythmSequencerDrawer: React.FC<RhythmSequencerDrawerProps> = ({
               const isBeatStart = idx % 4 === 0;
               const fillColor = !cell.active
                 ? isBeatStart
-                  ? "#262B42"
-                  : "#1D2134"
+                  ? "#242429"
+                  : "#19191D"
                 : cell.accent
-                  ? "#C5A77C"
+                  ? "#DFC18D"
                   : cell.ghost
-                    ? "#504D6B"
+                    ? "#5A5A62"
                     : "#71849A";
 
               return (

@@ -28,17 +28,17 @@ export const RailInspectorPill: React.FC<RailInspectorPillProps> = ({
         flexWrap: "wrap",
         gap: 9,
         maxWidth: "min(780px, 92vw)",
-        padding: "7px 14px",
-        backgroundColor: "rgba(25, 30, 48, 0.90)",
+        padding: "6px 12px",
+        backgroundColor: "rgba(18, 18, 21, 0.94)",
         backdropFilter: "blur(14px)",
         color: "var(--ink)",
         border: "1px solid var(--border-strong)",
-        borderRadius: 18,
-        boxShadow: "0 10px 26px rgba(10, 12, 22, 0.42)",
+        borderRadius: 8,
+        boxShadow: "0 10px 26px rgba(0, 0, 0, 0.48)",
         fontSize: 11.5,
       }}
     >
-      <span style={{ fontWeight: 700, color: "#C5A77C", letterSpacing: "0.02em" }}>
+      <span style={{ fontWeight: 700, color: "#DFC18D", letterSpacing: "0.02em" }}>
         {locale === "vi" ? "Ray đỡ kép" : "Dual Rail"}
       </span>
 
@@ -80,10 +80,10 @@ export const RailInspectorPill: React.FC<RailInspectorPillProps> = ({
               onClick={() => onUpdateRail({ variant: v })}
               style={{
                 padding: "2px 7px",
-                borderRadius: 999,
-                border: "1px solid rgba(197, 167, 124, 0.48)",
-                background: active ? "#C5A77C" : "transparent",
-                color: active ? "#171A28" : "#D4CED1",
+                borderRadius: 5,
+                border: "1px solid rgba(213, 190, 151, 0.42)",
+                background: active ? "#D5BE97" : "transparent",
+                color: active ? "#111113" : "#D4D4D8",
                 fontWeight: 700,
                 fontSize: 10.5,
                 cursor: "pointer",
@@ -213,10 +213,10 @@ export const RailInspectorPill: React.FC<RailInspectorPillProps> = ({
         onClick={() => onUpdateRail({ flipped: !rail.flipped })}
         style={{
           padding: "2px 8px",
-          borderRadius: 999,
-          border: "1px solid rgba(197, 167, 124, 0.55)",
-          background: rail.flipped ? "#C5A77C" : "transparent",
-          color: rail.flipped ? "#171A28" : "#C5A77C",
+          borderRadius: 5,
+          border: "1px solid rgba(213, 190, 151, 0.45)",
+          background: rail.flipped ? "#D5BE97" : "transparent",
+          color: rail.flipped ? "#111113" : "#D5BE97",
           fontWeight: 700,
           fontSize: 10.5,
           cursor: "pointer",

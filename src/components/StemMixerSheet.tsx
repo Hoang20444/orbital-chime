@@ -98,11 +98,11 @@ export const StemMixerSheet: React.FC<StemMixerSheetProps> = ({
         width: isMobile ? "min(368px, calc(100vw - 16px))" : 408,
         maxHeight: "calc(100dvh - 130px)",
         overflowY: "auto",
-        backgroundColor: "#161B2C",
+        backgroundColor: "#151518",
         border: "1px solid var(--border-strong)",
-        borderRadius: 16,
+        borderRadius: 10,
         padding: 16,
-        boxShadow: "0 18px 44px rgba(8, 10, 20, 0.65)",
+        boxShadow: "0 18px 44px rgba(0, 0, 0, 0.65)",
         zIndex: 52,
         display: "flex",
         flexDirection: "column",
@@ -164,7 +164,7 @@ export const StemMixerSheet: React.FC<StemMixerSheetProps> = ({
               padding: "10px 12px",
               borderRadius: 10,
               border: "1px solid var(--border)",
-              backgroundColor: "#1F2438",
+              backgroundColor: "#19191D",
               fontSize: 11.5,
               color: "var(--slate)",
             }}
@@ -194,7 +194,7 @@ export const StemMixerSheet: React.FC<StemMixerSheetProps> = ({
                           ? "rgba(255, 255, 255, 0.06)"
                           : "var(--border)"
                     }`,
-                    backgroundColor: effectivelyMuted ? "#1A1E2F" : "#21273C",
+                    backgroundColor: effectivelyMuted ? "#141417" : "#1B1B1F",
                     opacity: effectivelyMuted ? 0.68 : 1,
                   }}
                 >
@@ -271,7 +271,7 @@ export const StemMixerSheet: React.FC<StemMixerSheetProps> = ({
                       value={st.volume}
                       onChange={(e) => onChangeVolume(ch.id, Number(e.target.value))}
                       aria-label={`${formatStemLabel(ch.id, locale)} volume`}
-                      style={{ flex: 1, accentColor: "#C5A77C", cursor: "pointer" }}
+                      style={{ flex: 1, accentColor: "#DFC18D", cursor: "pointer" }}
                     />
                     <span
                       className="mono"
@@ -343,7 +343,7 @@ export const StemMixerSheet: React.FC<StemMixerSheetProps> = ({
             </span>
             <span
               className="mono"
-              style={{ color: "#C5A77C", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}
+              style={{ color: "#DFC18D", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}
             >
               {Math.round(reverbAmount * 100)}%
             </span>
@@ -355,7 +355,7 @@ export const StemMixerSheet: React.FC<StemMixerSheetProps> = ({
             step={0.05}
             value={reverbAmount}
             onChange={(e) => onChangeReverbAmount(Number(e.target.value))}
-            style={{ width: "100%", accentColor: "#C5A77C", cursor: "pointer" }}
+            style={{ width: "100%", accentColor: "#DFC18D", cursor: "pointer" }}
           />
         </label>
 
@@ -366,7 +366,7 @@ export const StemMixerSheet: React.FC<StemMixerSheetProps> = ({
             </span>
             <span
               className="mono"
-              style={{ color: "#C5A77C", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}
+              style={{ color: "#DFC18D", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}
             >
               {Math.round(delayAmount * 100)}%
             </span>
@@ -378,7 +378,7 @@ export const StemMixerSheet: React.FC<StemMixerSheetProps> = ({
             step={0.05}
             value={delayAmount}
             onChange={(e) => onChangeDelayAmount(Number(e.target.value))}
-            style={{ width: "100%", accentColor: "#C5A77C", cursor: "pointer" }}
+            style={{ width: "100%", accentColor: "#DFC18D", cursor: "pointer" }}
           />
         </label>
       </div>

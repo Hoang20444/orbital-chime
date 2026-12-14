@@ -230,140 +230,88 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
         ...(align === "center"
           ? { left: "50%", transform: "translateX(-50%)" }
           : { right: 12 }),
-        width: "min(392px, calc(100vw - 16px))",
-        maxHeight: "calc(100dvh - var(--topbar-height, 56px) - 24px)",
+        width: "min(380px, calc(100vw - 16px))",
+        maxHeight: "min(72dvh, calc(100dvh - var(--topbar-height, 56px) - 96px))",
         overflowY: "auto",
-        backgroundColor: "#191E30",
+        backgroundColor: "#151518",
         border: "1px solid var(--border-strong)",
-        borderRadius: 16,
-        boxShadow: "0 16px 40px rgba(10, 12, 22, 0.58)",
-        padding: 14,
+        borderRadius: 10,
+        boxShadow: "0 16px 40px rgba(0, 0, 0, 0.62)",
+        padding: 12,
         zIndex: 45,
         display: "flex",
         flexDirection: "column",
-        gap: 11,
+        gap: 10,
         pointerEvents: "auto",
       }}
     >
-      {/* Header */}
+      {/* Header + Compact Studio Trigger */}
       <div
         style={{
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
+          gap: 8,
         }}
       >
-        <div style={{ display: "flex", flexDirection: "column", gap: 1 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 1, minWidth: 0 }}>
           <span style={{ fontSize: 13.5, fontWeight: 700, color: "var(--ink)" }}>
             {locale === "vi" ? "Máy Nhạc Bi Lăn" : "Marble Song Machines"}
           </span>
-          <span style={{ fontSize: 11, color: "var(--slate)" }}>
+          <span style={{ fontSize: 10.5, color: "var(--slate)" }}>
             {locale === "vi"
               ? "100% giai điệu phát từ va chạm vật lý thật"
-              : "Every note triggers directly on real physics impact"}
+              : "Every note triggers on real physics impact"}
           </span>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          style={{
-            border: "none",
-            background: "transparent",
-            color: "var(--slate)",
-            cursor: "pointer",
-            fontSize: 15,
-            lineHeight: 1,
-            padding: "2px 4px",
-          }}
-          aria-label="Close"
-        >
-          ✕
-        </button>
-      </div>
-
-      {/* Primary Studio / MP3 CTA */}
-      <button
-        type="button"
-        onClick={() => {
-          onClose();
-          onOpenStudio(null);
-        }}
-        className="hw-btn is-accent"
-        style={{
-          width: "100%",
-          padding: "8px 12px",
-          fontSize: 12.5,
-          fontWeight: 700,
-          textAlign: "center",
-        }}
-      >
-        {locale === "vi"
-          ? "+ Tự soạn bài / Nhập nhạc MP3"
-          : "+ Create Song / Import MP3"}
-      </button>
-
-      {/* Melody Voice Selector */}
-      <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-        <span
-          style={{
-            fontSize: 10.5,
-            fontWeight: 600,
-            color: "var(--slate)",
-            textTransform: "uppercase",
-            letterSpacing: "0.04em",
-          }}
-        >
-          {locale === "vi" ? "Âm sắc giai điệu chính" : "Lead Voice"}
-        </span>
-        <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
-          {TIMBRE_OPTIONS.map((opt) => {
-            const active = timbre === opt.id;
-            const isLoading =
-              opt.id !== "auto" && synthEngine.getVoiceStatus(opt.id) === "loading";
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => handleSelectTimbre(opt.id)}
-                className={`hw-btn ${active ? "is-selected" : ""}`}
-                style={{
-                  padding: "4px 9px",
-                  fontSize: 11.5,
-                  fontWeight: 600,
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 5,
-                }}
-              >
-                {isLoading && (
-                  <span
-                    aria-hidden="true"
-                    style={{
-                      width: 6,
-                      height: 6,
-                      borderRadius: "50%",
-                      backgroundColor: "#E5B96F",
-                      boxShadow: "0 0 6px rgba(229,185,111,0.85)",
-                    }}
-                  />
-                )}
-                {locale === "vi" ? opt.labelVi : opt.labelEn}
-              </button>
-            );
-          })}
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onOpenStudio(null);
+            }}
+            className="hw-btn"
+            style={{
+              padding: "4px 9px",
+              fontSize: 11.5,
+              fontWeight: 600,
+              borderColor: "rgba(213, 190, 151, 0.36)",
+              color: "#E5D2B0",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {locale === "vi" ? "+ Soạn / MP3" : "+ Studio / MP3"}
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            style={{
+              border: "none",
+              background: "transparent",
+              color: "var(--slate)",
+              cursor: "pointer",
+              fontSize: 15,
+              lineHeight: 1,
+              padding: "2px 4px",
+            }}
+            aria-label="Close"
+          >
+            ✕
+          </button>
         </div>
       </div>
 
-      {/* Marble Fall Speed & Bar Spacing Tuning */}
+      {/* Compact Studio Strip: 1-row Lead Voice Select + 1-row 2-column Fall/Spacing */}
       <div
         style={{
           display: "flex",
           flexDirection: "column",
           gap: 7,
-          padding: "9px 10px",
-          borderRadius: 11,
+          padding: "8px 9px",
+          borderRadius: 8,
           border: "1px solid var(--border)",
-          backgroundColor: "#21263B",
+          backgroundColor: "#19191D",
         }}
       >
         <div
@@ -371,19 +319,112 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
+            gap: 8,
           }}
         >
           <span
             style={{
-              fontSize: 10.5,
+              fontSize: 11,
               fontWeight: 600,
               color: "var(--slate)",
-              textTransform: "uppercase",
-              letterSpacing: "0.04em",
+              whiteSpace: "nowrap",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 5,
             }}
           >
-            {locale === "vi" ? "Quỹ đạo & Khoảng cách" : "Fall & Bar Spacing"}
+            {locale === "vi" ? "Âm sắc chính" : "Lead Voice"}
+            {timbre !== "auto" && synthEngine.getVoiceStatus(timbre) === "loading" && (
+              <span
+                aria-hidden="true"
+                style={{
+                  width: 6,
+                  height: 6,
+                  borderRadius: "50%",
+                  backgroundColor: "#E5B96F",
+                }}
+              />
+            )}
           </span>
+          <select
+            aria-label={locale === "vi" ? "Âm sắc giai điệu chính" : "Lead Voice"}
+            value={timbre}
+            onChange={(e) => handleSelectTimbre(e.target.value as LeadVoiceChoice)}
+            style={{
+              flex: 1,
+              minWidth: 0,
+              padding: "4px 8px",
+              borderRadius: 6,
+              backgroundColor: "#121215",
+              border: "1px solid var(--border-strong)",
+              color: "var(--ink)",
+              fontSize: 12,
+              fontWeight: 600,
+              fontFamily: "inherit",
+            }}
+          >
+            {TIMBRE_OPTIONS.map((opt) => (
+              <option key={opt.id} value={opt.id}>
+                {locale === "vi" ? opt.labelVi : opt.labelEn}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "1fr 1fr auto",
+            gap: 8,
+            alignItems: "end",
+            borderTop: "1px solid rgba(255, 255, 255, 0.05)",
+            paddingTop: 6,
+          }}
+        >
+          <label style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5 }}>
+              <span style={{ color: "var(--slate)", fontWeight: 500 }}>
+                {locale === "vi" ? "Tốc độ rơi" : "Fall Speed"}
+              </span>
+              <span style={{ fontFamily: "var(--font-mono)", color: "#D5BE97", fontWeight: 600 }}>
+                {Math.round(motion.fallSpeedScale * 100)}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min={MIN_FALL_SPEED_SCALE}
+              max={MAX_FALL_SPEED_SCALE}
+              step={0.05}
+              value={motion.fallSpeedScale}
+              onChange={(e) =>
+                setSongMotionSettings({ fallSpeedScale: Number(e.target.value) })
+              }
+              style={{ width: "100%", accentColor: "#D5BE97", cursor: "pointer", margin: 0 }}
+            />
+          </label>
+
+          <label style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5 }}>
+              <span style={{ color: "var(--slate)", fontWeight: 500 }}>
+                {locale === "vi" ? "Khoảng cách" : "Spacing"}
+              </span>
+              <span style={{ fontFamily: "var(--font-mono)", color: "#D5BE97", fontWeight: 600 }}>
+                {Math.round(motion.barSpacingScale * 100)}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min={MIN_BAR_SPACING_SCALE}
+              max={MAX_BAR_SPACING_SCALE}
+              step={0.05}
+              value={motion.barSpacingScale}
+              onChange={(e) =>
+                setSongMotionSettings({ barSpacingScale: Number(e.target.value) })
+              }
+              style={{ width: "100%", accentColor: "#D5BE97", cursor: "pointer", margin: 0 }}
+            />
+          </label>
+
           {(Math.abs(motion.fallSpeedScale - DEFAULT_FALL_SPEED_SCALE) > 0.01 ||
             Math.abs(motion.barSpacingScale - DEFAULT_BAR_SPACING_SCALE) > 0.01) && (
             <button
@@ -394,61 +435,13 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
                 resetSongMotionSettings();
               }}
               className="hw-btn"
-              style={{ padding: "2px 6px", fontSize: 10, fontWeight: 600 }}
+              title={locale === "vi" ? "Đặt lại mặc định" : "Reset motion"}
+              style={{ padding: "2px 6px", fontSize: 10.5, fontWeight: 600 }}
             >
-              {locale === "vi" ? "Mặc định" : "Reset"}
+              ↺
             </button>
           )}
         </div>
-
-        <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11 }}>
-            <span style={{ color: "var(--ink)", fontWeight: 600 }}>
-              {locale === "vi" ? "Tốc độ rơi bóng" : "Ball Fall Speed"}
-            </span>
-            <span style={{ fontFamily: "var(--font-mono)", color: "#C5A77C", fontWeight: 600 }}>
-              {Math.round(motion.fallSpeedScale * 100)}%
-            </span>
-          </div>
-          <input
-            type="range"
-            min={MIN_FALL_SPEED_SCALE}
-            max={MAX_FALL_SPEED_SCALE}
-            step={0.05}
-            value={motion.fallSpeedScale}
-            onChange={(e) =>
-              setSongMotionSettings({ fallSpeedScale: Number(e.target.value) })
-            }
-            style={{ width: "100%", accentColor: "#C5A77C", cursor: "pointer" }}
-          />
-          <span style={{ fontSize: 10, color: "var(--slate)" }}>
-            {locale === "vi"
-              ? "Tốc độ nhạc (BPM) luôn giữ nguyên"
-              : "Music tempo (BPM) stays unchanged"}
-          </span>
-        </label>
-
-        <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11 }}>
-            <span style={{ color: "var(--ink)", fontWeight: 600 }}>
-              {locale === "vi" ? "Khoảng cách thanh nhạc" : "Bar Spacing"}
-            </span>
-            <span style={{ fontFamily: "var(--font-mono)", color: "#C5A77C", fontWeight: 600 }}>
-              {Math.round(motion.barSpacingScale * 100)}%
-            </span>
-          </div>
-          <input
-            type="range"
-            min={MIN_BAR_SPACING_SCALE}
-            max={MAX_BAR_SPACING_SCALE}
-            step={0.05}
-            value={motion.barSpacingScale}
-            onChange={(e) =>
-              setSongMotionSettings({ barSpacingScale: Number(e.target.value) })
-            }
-            style={{ width: "100%", accentColor: "#C5A77C", cursor: "pointer" }}
-          />
-        </label>
       </div>
 
       {/* My Songs section */}
@@ -467,10 +460,10 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
         {customSongs.length === 0 ? (
           <div
             style={{
-              padding: "9px 11px",
-              borderRadius: 10,
+              padding: "8px 10px",
+              borderRadius: 7,
               border: "1px dashed var(--border-strong)",
-              backgroundColor: "rgba(33, 38, 59, 0.55)",
+              backgroundColor: "#18181C",
               fontSize: 11.5,
               color: "var(--slate)",
               lineHeight: 1.45,
@@ -489,12 +482,12 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
               <div
                 key={cs.id}
                 style={{
-                  padding: "8px 10px",
-                  borderRadius: 11,
+                  padding: "7px 9px",
+                  borderRadius: 7,
                   border: `1px solid ${
-                    isSelected ? "rgba(197, 167, 124, 0.72)" : "var(--border)"
+                    isSelected ? "rgba(213, 190, 151, 0.55)" : "var(--border)"
                   }`,
-                  backgroundColor: isSelected ? "rgba(197, 167, 124, 0.12)" : "#21263B",
+                  backgroundColor: isSelected ? "rgba(213, 193, 141, 0.11)" : "#19191D",
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "space-between",
@@ -612,7 +605,18 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
           </button>
         </div>
 
-        <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+        <div
+          className="no-scrollbar"
+          style={{
+            display: "flex",
+            gap: 2,
+            padding: 2,
+            borderRadius: 7,
+            backgroundColor: "#101013",
+            border: "1px solid var(--border)",
+            overflowX: "auto",
+          }}
+        >
           {CATEGORY_TABS.map((cat) => {
             const active = categoryFilter === cat.id;
             const count =
@@ -631,11 +635,16 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
                   synthEngine.playUiTick();
                   setCategoryFilter(cat.id);
                 }}
-                className={`hw-btn ${active ? "is-selected" : ""}`}
                 style={{
-                  padding: "3px 8px",
+                  border: active ? "1px solid rgba(213, 190, 151, 0.42)" : "1px solid transparent",
+                  backgroundColor: active ? "#242320" : "transparent",
+                  color: active ? "#F7F3EB" : "var(--slate)",
+                  borderRadius: 5,
+                  padding: "4px 7px",
                   fontSize: 11,
                   fontWeight: 600,
+                  whiteSpace: "nowrap",
+                  cursor: "pointer",
                 }}
               >
                 {locale === "vi" ? cat.labelVi : cat.labelEn} ({count})
@@ -647,10 +656,10 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
         {filteredSongs.length === 0 && categoryFilter === "favorites" ? (
           <div
             style={{
-              padding: "12px 10px",
-              borderRadius: 10,
+              padding: "10px",
+              borderRadius: 7,
               border: "1px dashed var(--border-strong)",
-              backgroundColor: "rgba(33, 38, 59, 0.55)",
+              backgroundColor: "#18181C",
               fontSize: 11.5,
               color: "var(--slate)",
               textAlign: "center",
@@ -670,12 +679,12 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
               <div
                 key={song.id}
                 style={{
-                  padding: "9px 11px",
-                  borderRadius: 11,
+                  padding: "8px 10px",
+                  borderRadius: 7,
                   border: `1px solid ${
-                    isSelected ? "rgba(197, 167, 124, 0.72)" : "var(--border)"
+                    isSelected ? "rgba(213, 190, 151, 0.55)" : "var(--border)"
                   }`,
-                  backgroundColor: isSelected ? "rgba(197, 167, 124, 0.12)" : "#21263B",
+                  backgroundColor: isSelected ? "rgba(213, 190, 151, 0.11)" : "#19191D",
                   display: "flex",
                   alignItems: "flex-start",
                   gap: 8,
@@ -741,6 +750,9 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
                       fontSize: 11,
                       color: "var(--slate)",
                       lineHeight: 1.35,
+                      whiteSpace: "nowrap",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
                     }}
                   >
                     {locale === "vi" ? song.subtitleVi : song.subtitleEn}
