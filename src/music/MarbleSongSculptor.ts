@@ -39,10 +39,8 @@ export const SONG_GRAVITY = 690; // Calmer ~27% reduced reference gravity for gr
 
 const CURVED_RAIL_VARIANTS: RailVariant[] = [
   "chute",
-  "double_s",
   "cradle",
   "u",
-  "s",
   "v",
 ];
 
@@ -2441,6 +2439,62 @@ function findPrunableRailWaypoint(
   return lastWp;
 }
 
+const SCULPT_CACHE_LIMIT = 32;
+const sculptCache = new Map<string, WorldState>();
+
+function buildSculptCacheKey(
+  song: MarbleSongDef,
+  timbreOverride: MelodicInstrumentId | undefined,
+  fallSpeedScale: number,
+  barSpacingScale: number
+): string {
+  let sig = `${song.id}|${song.bpm}|${song.scaleId}|${song.loopBeats}|${timbreOverride ?? ""}|${fallSpeedScale.toFixed(3)}|${barSpacingScale.toFixed(3)}`;
+  for (const ch of song.chains) {
+    sig += `|${ch.id}:${ch.defaultInstrument}:${ch.notes.length}`;
+    let h = 2166136261;
+    for (let i = 0; i < ch.notes.length; i++) {
+      const n = ch.notes[i];
+      const v =
+        Math.round(n.beat * 100) * 131 +
+        (n.midi ?? 0) * 17 +
+        (n.drum ? n.drum.charCodeAt(0) : 0);
+      h = Math.imul(h ^ v, 16777619) >>> 0;
+    }
+    sig += `:${h.toString(36)}`;
+  }
+  return sig;
+}
+
+function cloneSculptedWorld(w: WorldState): WorldState {
+  return {
+    bpm: w.bpm,
+    gravity: w.gravity,
+    scaleId: w.scaleId,
+    bars: w.bars.map((b) => ({ ...b, glow: 0, flexOffset: 0, flexVel: 0 })),
+    bumpers: w.bumpers.map((b) => ({ ...b, pulse: 0 })),
+    splitters: [],
+    rails: w.rails.map((r) => ({
+      ...r,
+      activeGlow: 0,
+      exitPulse: 0,
+      hitFlash: 0,
+    })),
+    emitters: w.emitters.map((e) => ({
+      ...e,
+      nextEmitBeat: e.phaseOffset,
+      pulse: 0,
+    })),
+    rings: [],
+    marbles: [],
+    ripples: [],
+    popups: [],
+    beatClock: 0,
+    nextMarbleId: 1,
+    allChargedTimer: 0,
+    levelSolved: false,
+  };
+}
+
 export function sculptMarbleSong(
   song: MarbleSongDef,
   timbreOrOptions?: MelodicInstrumentId | SongSculptOptions
@@ -2458,6 +2512,20 @@ export function sculptMarbleSong(
   );
   const effectiveGravity = round2(SONG_GRAVITY * fallSpeedScale);
   const timbreOverride = opts.timbreOverride;
+
+  const cacheKey = buildSculptCacheKey(
+    song,
+    timbreOverride,
+    fallSpeedScale,
+    barSpacingScale
+  );
+  const cached = sculptCache.get(cacheKey);
+  if (cached) {
+    // Refresh LRU order and return a clean fresh clone
+    sculptCache.delete(cacheKey);
+    sculptCache.set(cacheKey, cached);
+    return cloneSculptedWorld(cached);
+  }
 
   const emitters: Emitter[] = [];
   const bars: BarPiece[] = [];
@@ -2559,7 +2627,7 @@ export function sculptMarbleSong(
     rails.push(...chosen.rails);
   }
 
-  return {
+  const result: WorldState = {
     bpm: song.bpm,
     gravity: effectiveGravity,
     scaleId: song.scaleId,
@@ -2577,4 +2645,11 @@ export function sculptMarbleSong(
     allChargedTimer: 0,
     levelSolved: false,
   };
+
+  if (sculptCache.size >= SCULPT_CACHE_LIMIT) {
+    const oldestKey = sculptCache.keys().next().value;
+    if (oldestKey !== undefined) sculptCache.delete(oldestKey);
+  }
+  sculptCache.set(cacheKey, result);
+  return cloneSculptedWorld(result);
 }
