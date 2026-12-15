@@ -504,26 +504,22 @@ function createKaleidoscope(quality: GraphicsQuality): WorldDiorama3D {
   const backdropMaterial = createBackdropMaterial("kaleidoscope");
   const shaderMats: THREE.ShaderMaterial[] = [backdropMaterial];
 
-  const smokedTealMetal = makeBrushedMetalMaterial(0x4f7f8a, { roughness: 0.44, metalness: 0.68, opacity: 0.72 });
-  const smokedPlumMetal = makeBrushedMetalMaterial(0x7c547e, { roughness: 0.46, metalness: 0.65, opacity: 0.68 });
-  const obsidianMat = makeMatteArchitecturalMaterial(0x161228, { roughness: 0.80 });
-
-  // Architectural outer octagonal framing portal
-  const portal = createBeveledArchPortal({
-    outerWidth: 1680,
-    outerHeight: 1120,
-    openingWidth: 1180,
-    openingHeight: 920,
-    depth: 22,
-    bevelSize: 4,
-    style: "minimal_portal",
-    material: obsidianMat,
+  const smokedTealMetal = makeBrushedMetalMaterial(0x1fa9b8, {
+    roughness: 0.4,
+    metalness: 0.7,
+    emissiveHex: 0x0e6a74,
+    emissiveIntensity: 0.35,
+    opacity: 0.88,
   });
-  portal.position.set(0, -10, -340);
-  markRole(portal, "landmark");
-  group.add(portal);
+  const smokedPlumMetal = makeBrushedMetalMaterial(0xb2449f, {
+    roughness: 0.42,
+    metalness: 0.66,
+    emissiveHex: 0x5e1d56,
+    emissiveIntensity: 0.3,
+    opacity: 0.86,
+  });
 
-  // Concentric architectural smoked-prism rings in deep recessed apse
+  // Concentric architectural prism rings in deep recessed apse
   const chamber = new THREE.Group();
   chamber.position.set(0, 10, -450);
 
@@ -548,7 +544,12 @@ function createKaleidoscope(quality: GraphicsQuality): WorldDiorama3D {
 
   // Clean wireframe-like thin polygonal crystal frames (zero overlapping chunky solids)
   const hexGeo = new THREE.RingGeometry(246, 250, 8);
-  const hexMat = makeBrushedMetalMaterial(0x6c8ca0, { roughness: 0.42, opacity: 0.48 });
+  const hexMat = makeBrushedMetalMaterial(0x5bb6e2, {
+    roughness: 0.4,
+    emissiveHex: 0x1f5c7a,
+    emissiveIntensity: 0.3,
+    opacity: 0.7,
+  });
   hexMat.side = THREE.DoubleSide;
   const hexRing = new THREE.Mesh(hexGeo, hexMat);
 
@@ -558,12 +559,12 @@ function createKaleidoscope(quality: GraphicsQuality): WorldDiorama3D {
 
   // Subtle spectral refraction veil
   const prismCurtain = createVolumetricLightCurtainShader({
-    topHex: "#5ea6ae",
-    bottomHex: "#7e4f7c",
+    topHex: "#3fc4d0",
+    bottomHex: "#b04a9c",
     slant: -0.14,
     density: 9.0,
     speed: 0.18,
-    opacity: 0.14,
+    opacity: 0.18,
   });
   shaderMats.push(prismCurtain);
   const curtain = new THREE.Mesh(new THREE.PlaneGeometry(1700, 960), prismCurtain);
@@ -575,9 +576,9 @@ function createKaleidoscope(quality: GraphicsQuality): WorldDiorama3D {
   const motes = createAmbientMoteField({
     count: quality === "high" ? 24 : 12,
     seed: 2004,
-    colorHex: 0x8ac8cc,
-    emissiveHex: 0x5c4270,
-    opacity: 0.44,
+    colorHex: 0x7fe0e6,
+    emissiveHex: 0x7a3c9a,
+    opacity: 0.6,
     shape: "diamond",
     driftMode: "orbit",
     speed: 7,

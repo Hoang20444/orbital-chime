@@ -14,6 +14,21 @@ import { makeSeededRandom } from "./worldShared3d.ts";
  * - Zero per-frame heap allocations inside update loops.
  */
 
+const _vivifyColor = new THREE.Color();
+const _vivifyHsl = { h: 0, s: 0, l: 0 };
+/** Lift chroma of authored hues so worlds read rich & natural (neutrals/blacks untouched). */
+export function vivifyHex(hex: number, satMul = 1.32): number {
+  _vivifyColor.setHex(hex);
+  _vivifyColor.getHSL(_vivifyHsl);
+  if (_vivifyHsl.s < 0.08 || _vivifyHsl.l < 0.06) return hex;
+  _vivifyColor.setHSL(
+    _vivifyHsl.h,
+    Math.min(0.92, _vivifyHsl.s * satMul),
+    _vivifyHsl.l
+  );
+  return _vivifyColor.getHex();
+}
+
 export function makeMatteArchitecturalMaterial(
   hex: number,
   options: {
@@ -27,10 +42,10 @@ export function makeMatteArchitecturalMaterial(
 ): THREE.MeshStandardMaterial {
   const opacity = options.opacity ?? 1;
   const mat = new THREE.MeshStandardMaterial({
-    color: hex,
+    color: vivifyHex(hex, 1.28),
     roughness: Math.max(0.72, options.roughness ?? 0.84),
     metalness: Math.min(0.18, options.metalness ?? 0.05),
-    emissive: options.emissiveHex ?? 0x000000,
+    emissive: options.emissiveHex !== undefined ? vivifyHex(options.emissiveHex, 1.3) : 0x000000,
     emissiveIntensity: options.emissiveIntensity ?? 0,
     transparent: opacity < 0.999,
     opacity,
@@ -54,10 +69,10 @@ export function makeBrushedMetalMaterial(
 ): THREE.MeshStandardMaterial {
   const opacity = options.opacity ?? 1;
   const mat = new THREE.MeshStandardMaterial({
-    color: hex,
+    color: vivifyHex(hex, 1.32),
     roughness: Math.max(0.36, options.roughness ?? 0.44),
     metalness: Math.min(0.82, options.metalness ?? 0.72),
-    emissive: options.emissiveHex ?? 0x000000,
+    emissive: options.emissiveHex !== undefined ? vivifyHex(options.emissiveHex, 1.3) : 0x000000,
     emissiveIntensity: options.emissiveIntensity ?? 0,
     transparent: opacity < 0.999,
     opacity,

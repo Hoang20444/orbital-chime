@@ -343,8 +343,19 @@ function makeDropShadowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function buildDualRodTube(pts: Vec2[], z: number, radius: number): THREE.TubeGeometry {
-  const vecs = pts.map((p) => new THREE.Vector3(p.x, -p.y, z));
+function buildDualRodTube(
+  pts: Vec2[],
+  z: number,
+  radius: number,
+  upNormals?: Vec2[],
+  upOffset = 0
+): THREE.TubeGeometry {
+  const vecs = pts.map((p, i) => {
+    const n = upNormals ? upNormals[i] : undefined;
+    const ox = n ? n.x * upOffset : 0;
+    const oy = n ? n.y * upOffset : 0;
+    return new THREE.Vector3(p.x + ox, -(p.y + oy), z);
+  });
   const curve = new THREE.CatmullRomCurve3(vecs);
   return new THREE.TubeGeometry(curve, 64, radius, 16, false);
 }
@@ -588,8 +599,8 @@ export class OrbitalRenderer3D {
     this.renderer.setPixelRatio(this.getTargetDpr(this.activeQuality));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.activeQuality === "high";
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.toneMapping = THREE.AgXToneMapping;
-    this.renderer.toneMappingExposure = 1.02;
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 0.92;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.autoClear = false;
 
@@ -4432,7 +4443,8 @@ export class OrbitalRenderer3D {
       .lerp(this.tmpColorA.setHex(0xffffff), this.isBrightWorld ? 0.28 : 0.56);
 
     const agxScale = lerpNum(fromAtmo.agxExposureScale, toAtmo.agxExposureScale);
-    this.renderer.toneMappingExposure = lerpNum(fl.exposure, tl.exposure) * agxScale;
+    // NeutralToneMapping runs brighter than AgX at the same exposure, so scale by 0.9 to prevent clipping on pastel worlds
+    this.renderer.toneMappingExposure = lerpNum(fl.exposure, tl.exposure) * agxScale * 0.9;
   }
 
   private updateDiorama(
@@ -4526,34 +4538,47 @@ export class OrbitalRenderer3D {
         const worldGeom = buildRailGeometry(rail);
         const rodR = localGeom.rodRadius;
         const halfS = localGeom.railSpacing * 0.5;
+        // Visual-only slim rods: physics keeps rodR; shift the thinner tube along the rod->marble contact
+        // direction so its surface still meets the marble exactly where the physics contact is.
+        const visR = rodR * 0.68;
+        const shrink = rodR - visR;
+        const sumR = localGeom.supportHeight > 0 ? Math.hypot(localGeom.supportHeight, halfS) : rodR + 8;
+        const visUp = (shrink * localGeom.supportHeight) / sumR;
+        const visHalfS = halfS - (shrink * halfS) / sumR;
 
         const group = new THREE.Group();
         const wallMat = this.railGraphiteMat.clone();
         const frontMesh = new THREE.Mesh(
-          buildDualRodTube(localGeom.centerPoints, halfS, rodR),
+          buildDualRodTube(localGeom.centerPoints, visHalfS, visR, localGeom.upNormals, visUp),
           wallMat
         );
         frontMesh.castShadow = true;
         frontMesh.receiveShadow = true;
 
         const backMesh = new THREE.Mesh(
-          buildDualRodTube(localGeom.centerPoints, -halfS, rodR),
+          buildDualRodTube(localGeom.centerPoints, -visHalfS, visR, localGeom.upNormals, visUp),
           wallMat
         );
         backMesh.castShadow = true;
         backMesh.receiveShadow = true;
 
-        const capPoints = [
-          localGeom.centerPoints[0],
-          localGeom.centerPoints[localGeom.centerPoints.length - 1],
+        const capEndpoints = [
+          {
+            pt: localGeom.centerPoints[0],
+            n: localGeom.upNormals[0] ?? { x: 0, y: -1 },
+          },
+          {
+            pt: localGeom.centerPoints[localGeom.centerPoints.length - 1],
+            n: localGeom.upNormals[localGeom.upNormals.length - 1] ?? { x: 0, y: -1 },
+          },
         ];
         const caps: THREE.Mesh[] = [];
-        for (const zOff of [halfS, -halfS]) {
-          for (const pt of capPoints) {
+        for (const zOff of [visHalfS, -visHalfS]) {
+          for (const { pt, n } of capEndpoints) {
             // Turned brass end-cap finial + stepped collar sleeve on each rail tip
             const cap = new THREE.Mesh(this.sharedRailCapGeo, this.railChampagneMat);
-            cap.position.set(pt.x, -pt.y, zOff);
-            cap.scale.setScalar(rodR * 1.12);
+            cap.position.set(pt.x + n.x * visUp, -(pt.y + n.y * visUp), zOff);
+            cap.scale.setScalar(visR * 1.12);
             cap.castShadow = true;
             cap.receiveShadow = true;
             caps.push(cap);
@@ -4566,18 +4591,22 @@ export class OrbitalRenderer3D {
           const by = -(br.point.y - br.upNormal.y * 1.65);
           const bridge = new THREE.Mesh(this.sharedBridgeGeo, this.railChampagneMat);
           bridge.rotation.x = Math.PI * 0.5;
-          bridge.scale.set(1.68, localGeom.railSpacing + rodR * 1.5, 1.68);
+          bridge.scale.set(1.22, localGeom.railSpacing + rodR * 1.5, 1.22);
           bridge.position.set(bx, by, 0);
           bridge.castShadow = true;
           bridge.receiveShadow = true;
           bridges.push(bridge);
 
           // Machined brass clamping collars seated cleanly where each cross-tie grips front & back rails
-          for (const zClamp of [halfS, -halfS]) {
+          for (const zClamp of [visHalfS, -visHalfS]) {
             const clamp = new THREE.Mesh(this.sharedCollarGeo, this.railChampagneMat);
             clamp.rotation.x = Math.PI * 0.5;
-            clamp.scale.set(rodR * 1.24, 2.2, rodR * 1.24);
-            clamp.position.set(br.point.x, -br.point.y, zClamp);
+            clamp.scale.set(visR * 1.24, 2.2, visR * 1.24);
+            clamp.position.set(
+              br.point.x + br.upNormal.x * visUp,
+              -(br.point.y + br.upNormal.y * visUp),
+              zClamp
+            );
             clamp.castShadow = true;
             bridges.push(clamp);
           }
@@ -4591,7 +4620,7 @@ export class OrbitalRenderer3D {
           const sy = -(st.point.y - st.upNormal.y * 1.0);
           const post = new THREE.Mesh(this.sharedBridgeGeo, this.boomDarkMat);
           post.rotation.x = Math.PI * 0.5;
-          post.scale.set(1.95, postLen, 1.95);
+          post.scale.set(1.45, postLen, 1.45);
           post.position.set(sx, sy, zWallLocal + postLen * 0.5);
           post.castShadow = true;
           post.receiveShadow = true;
@@ -4599,13 +4628,13 @@ export class OrbitalRenderer3D {
 
           const collar = new THREE.Mesh(this.sharedCollarGeo, this.railChampagneMat);
           collar.rotation.x = Math.PI * 0.5;
-          collar.scale.set(2.55, 2.6, 2.55);
+          collar.scale.set(1.95, 2.2, 1.95);
           collar.position.set(sx, sy, zWallLocal + 2.8);
           standoffs.push(collar);
 
           const flange = new THREE.Mesh(this.sharedWallFlangeGeo, this.boomDarkMat);
           flange.rotation.x = Math.PI * 0.5;
-          flange.scale.set(4.8, 3.0, 4.8);
+          flange.scale.set(3.7, 2.6, 3.7);
           flange.position.set(sx, sy, zWallLocal + 0.1);
           flange.castShadow = true;
           standoffs.push(flange);
@@ -4623,8 +4652,8 @@ export class OrbitalRenderer3D {
           buildDualStripTube(
             localGeom.centerPoints,
             localGeom.upNormals,
-            rodR * 0.72,
-            halfS + rodR * 0.55
+            visUp + visR * 0.72,
+            visHalfS + visR * 0.55
           ),
           stripMatFront
         );
@@ -4632,8 +4661,8 @@ export class OrbitalRenderer3D {
           buildDualStripTube(
             localGeom.centerPoints,
             localGeom.upNormals,
-            rodR * 0.72,
-            -(halfS + rodR * 0.55)
+            visUp + visR * 0.72,
+            -(visHalfS + visR * 0.55)
           ),
           stripMatBack
         );
