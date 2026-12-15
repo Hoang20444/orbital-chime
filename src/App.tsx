@@ -1,12 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MelodicInstrumentId } from "./audio/instruments/types.ts";
-import { lengthToNote, midiToFreq } from "./audio/scales.ts";
+import { lengthToNote } from "./audio/scales.ts";
 import { synthEngine } from "./audio/synthEngine.ts";
 import { rhythmEngine } from "./music/rhythm/rhythmSingleton.ts";
-import {
-  AudioSpectrumOverlay,
-  type AudioSpectrumHandle,
-} from "./components/AudioSpectrumOverlay.tsx";
 import { BarInspectorPill } from "./components/BarInspectorPill.tsx";
 import { DockBar } from "./components/DockBar.tsx";
 import { RailInspectorPill } from "./components/RailInspectorPill.tsx";
@@ -274,15 +270,6 @@ export const App: React.FC = () => {
   const [activeBgAccentHex, setActiveBgAccentHex] = useState(
     () => backgroundThemeManager.getEffectiveTheme().accentHex
   );
-  const activeBgAccentHexRef = useRef<string>(activeBgAccentHex);
-  activeBgAccentHexRef.current = activeBgAccentHex;
-  const [spectrumEnabled, setSpectrumEnabled] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem("orbital_chime_spectrum_v1") !== "0";
-    } catch {
-      return true;
-    }
-  });
   const [activeWorldId, setActiveWorldId] = useState<BackgroundThemeId>(
     () => backgroundThemeManager.getEffectiveTheme().id
   );
@@ -381,7 +368,6 @@ export const App: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const canvas3dRef = useRef<HTMLCanvasElement | null>(null);
   const renderer3dRef = useRef<OrbitalRenderer3D | null>(null);
-  const spectrumRef = useRef<AudioSpectrumHandle | null>(null);
   const progressFillRef = useRef<HTMLDivElement | null>(null);
   const songTimeTextRef = useRef<HTMLSpanElement | null>(null);
   const lastTimeReadoutKeyRef = useRef<string>("");
@@ -1647,22 +1633,6 @@ export const App: React.FC = () => {
                   }
                 );
                 const pitch01 = Math.max(0, Math.min(1, 1 - (ev.length - 48) / 260));
-                const hitFreqHz = ev.drumOverride
-                  ? ev.drumOverride === "kick"
-                    ? 74
-                    : ev.drumOverride === "snare" || ev.drumOverride === "clap"
-                      ? 410
-                      : ev.drumOverride === "hihat_open"
-                        ? 3800
-                        : 5200
-                  : midiToFreq(
-                      ev.fixedMidi ?? lengthToNote(ev.length, world.scaleId).midi
-                    );
-                spectrumRef.current?.pulseNote(
-                  hitFreqHz,
-                  Math.min(1, (ev.speed / 400) * stemVol),
-                  ev.material
-                );
                 recordWorldReactiveHit(
                   reactive,
                   ev.x,
@@ -1692,11 +1662,6 @@ export const App: React.FC = () => {
           } else if (ev.type === "bumper_hit") {
             if (!ev.silentCue) {
               synthEngine.playBumperHit(ev.x, ev.speed, eventWhen);
-              spectrumRef.current?.pulseNote(
-                1480,
-                Math.min(0.85, ev.speed / 420),
-                "brass"
-              );
               recordWorldReactiveHit(
                 reactive,
                 ev.x,
@@ -1716,7 +1681,6 @@ export const App: React.FC = () => {
             });
           } else if (ev.type === "splitter_hit") {
             synthEngine.playSplitterChime(ev.x, eventWhen);
-            spectrumRef.current?.pulseNote(2400, 0.7, "ceramic");
             recordWorldReactiveHit(reactive, ev.x, ev.y, 0.85, 0.68);
             world.ripples.push({
               x: ev.x,
@@ -2042,14 +2006,6 @@ export const App: React.FC = () => {
             renderWorld(ctx, vp, world, renderOpts);
           }
         }
-
-        // Advance reactive bottom frequency spectrum overlay (zero extra rAF)
-        spectrumRef.current?.tick(
-          rawDt,
-          activeBgAccentHexRef.current,
-          graphicsQualityRef.current === "low",
-          reducedMotionRef.current
-        );
 
         // Update hairline song progress bar & clock text directly on DOM (zero React re-renders!)
         if (activeSongIdRef.current !== null && modeRef.current === "songs") {
@@ -3315,38 +3271,6 @@ export const App: React.FC = () => {
           onClick={() => {
             synthEngine.unlock();
             synthEngine.playUiTick();
-            setSpectrumEnabled((prev) => {
-              const next = !prev;
-              try {
-                window.localStorage.setItem("orbital_chime_spectrum_v1", next ? "1" : "0");
-              } catch {
-                // Ignore storage errors
-              }
-              return next;
-            });
-          }}
-          className={`hw-btn ${spectrumEnabled ? "is-selected" : ""}`}
-          style={{
-            padding: "4px 7px",
-            fontSize: 11,
-            fontFamily: "var(--font-mono), monospace",
-            fontWeight: 600,
-            color: spectrumEnabled ? "#E8CFA4" : "var(--slate)",
-          }}
-          title={
-            locale === "vi"
-              ? "Bật / tắt dải phổ tần số âm thanh ở đáy màn hình"
-              : "Toggle real-time bottom audio spectrum analyzer"
-          }
-        >
-          {locale === "vi" ? "Phổ" : "EQ"}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            synthEngine.unlock();
-            synthEngine.playUiTick();
             setSimSpeed((s) =>
               s === 0.7 ? 0.55 : s === 0.55 ? 1 : s === 1 ? 0.85 : 0.7
             );
@@ -3651,13 +3575,6 @@ export const App: React.FC = () => {
         hudHidden={isHudHidden}
         cinematicCam={cinematicCam}
         onToggleCinematicCam={handleToggleCinematicCam}
-      />
-
-      {/* Reactive Real-Time Audio Frequency Spectrum Analyzer Overlay */}
-      <AudioSpectrumOverlay
-        ref={spectrumRef}
-        enabled={spectrumEnabled}
-        isMobile={isMobile}
       />
 
       {/* Persistent 3px Hairline Bottom Song Progress Bar */}
