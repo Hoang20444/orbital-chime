@@ -249,6 +249,42 @@ export async function ensureUserWorkspaceAndCreatorPack(user: User): Promise<voi
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, userPath);
     }
+    return;
+  }
+
+  // Seamless one-time upgrade for the creator's already-migrated "Cause I Love You" arrangement
+  // when replacing the legacy 96 BPM draft with the exact 90 BPM 16th-note sheet music transcription.
+  if (isCreator && data?.creatorPackImported === true) {
+    const targetId = "creator_cause_i_love_you";
+    const songRef = doc(db, "users", uid, "songs", targetId);
+    try {
+      const existingSong = await getDoc(songRef);
+      if (existingSong.exists()) {
+        const sData = existingSong.data();
+        if (sData?.source === "creator_vault" && (sData?.bpm !== 90 || sData?.gridStep !== 0.25)) {
+          const updatedDraft = buildCreatorPersonalSongDrafts().find((d) => d.id === targetId);
+          if (updatedDraft) {
+            const fields = buildValidatedSongFields(updatedDraft, uid, "creator_vault");
+            await updateDoc(songRef, {
+              title: fields.title,
+              bpm: fields.bpm,
+              loopBeats: fields.loopBeats,
+              gridStep: fields.gridStep,
+              leadVoice: fields.leadVoice,
+              bassVoice: fields.bassVoice,
+              melodyNotes: fields.melodyNotes,
+              harmonyNotes: fields.harmonyNotes,
+              bassNotes: fields.bassNotes,
+              drumNotes: fields.drumNotes,
+              source: fields.source,
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+      }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `users/${uid}/songs/${targetId}`);
+    }
   }
 }
 
