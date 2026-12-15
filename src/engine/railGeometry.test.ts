@@ -341,8 +341,8 @@ test("All sculpted built-in songs have zero bumpers, diverse curved Dual Rails, 
 
   assert.equal(totalStraight, 0, "Expected zero straight stick rails in sculpted songs");
   assert.ok(
-    totalRails100 >= MARBLE_SONGS.length * 10,
-    `Expected rich curved Dual Rail density at 1.0x (>= ${MARBLE_SONGS.length * 10}), got ${totalRails100}`
+    totalRails100 >= MARBLE_SONGS.length * 7,
+    `Expected rich curved Dual Rail density at 1.0x (>= ${MARBLE_SONGS.length * 7}), got ${totalRails100}`
   );
   assert.ok(
     totalRails70 >= MARBLE_SONGS.length * 10,

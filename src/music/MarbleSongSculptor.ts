@@ -39,8 +39,10 @@ export const SONG_GRAVITY = 690; // Calmer ~27% reduced reference gravity for gr
 
 const CURVED_RAIL_VARIANTS: RailVariant[] = [
   "chute",
+  "double_s",
   "cradle",
   "u",
+  "s",
   "v",
 ];
 
@@ -390,7 +392,9 @@ function buildLeadInDualRail(
   emitter: Emitter;
   rail: TransferRailPiece;
 } | null {
-  const variants: RailVariant[] = rotatedCurvedVariants(cIdx);
+  const variants: RailVariant[] = rotatedCurvedVariants(
+    cIdx + songId.charCodeAt(0) + songId.length
+  );
   const rotScales = [1.0, 1.35, 0.55];
 
   for (const variant of variants) {
@@ -411,7 +415,7 @@ function buildLeadInDualRail(
         variant === "chute"
           ? 34
           : variant === "double_s"
-            ? 34
+            ? 26
             : variant === "cradle"
               ? 38
               : variant === "s"
@@ -425,9 +429,9 @@ function buildLeadInDualRail(
           : variant === "chute"
             ? -0.22
             : variant === "double_s"
-              ? -0.20
+              ? 0.04
               : variant === "s"
-                ? -0.16
+                ? -0.04
                 : variant === "u"
                   ? -0.14
                   : -0.12;
@@ -439,7 +443,12 @@ function buildLeadInDualRail(
         rotation: (dir0 > 0 ? baseRot : -baseRot) * rs,
         armLength: armLen,
         openingAngle: variant === "v" ? 78 : 90,
-        curvature: variant === "chute" ? 0.80 : 0.84,
+        curvature:
+          variant === "chute"
+            ? 0.80
+            : variant === "s" || variant === "double_s"
+              ? 0.72
+              : 0.84,
         slopeBias: variant === "v" ? 0.14 : 0.18,
         railSpacing: 12.8,
         bridgeSpacing: 16,
@@ -639,7 +648,7 @@ function variantArmFactor(v: RailVariant): number {
     case "chute":
       return 0.68;
     case "double_s":
-      return 0.60;
+      return 0.72;
     case "cradle":
       return 0.74;
     case "s":
@@ -689,7 +698,7 @@ function buildMidRailCandidates(
           : v === "cradle"
             ? 0.14
             : v === "double_s"
-              ? 0.26
+              ? 0.14
               : 0.16;
     const brakePrimary =
       totalBridgeTicks < 64
@@ -701,8 +710,14 @@ function buildMidRailCandidates(
             : v === "chute"
               ? -0.18
               : v === "double_s"
-                ? -0.10
-                : -0.14;
+                ? totalBridgeTicks < 135
+                  ? 0.04
+                  : -0.06
+                : v === "s"
+                  ? totalBridgeTicks < 135
+                    ? 0.02
+                    : -0.08
+                  : -0.14;
     const scaledArm = Math.max(15, Math.round(baseArm * variantArmFactor(v)));
 
     specs.push({
@@ -849,7 +864,7 @@ function tryPlaceMidSongDualRail(
     curState.vx > 30 ? -1 : curState.vx < -30 ? 1 : primaryDir;
   const orderedDirs =
     bouncePrefDir === primaryDir ? [primaryDir, -primaryDir] : [primaryDir, bouncePrefDir];
-  let probeBudget = 16;
+  let probeBudget = 24;
   let bestResult: {
     bar: BarPiece;
     rails: TransferRailPiece[];
@@ -884,6 +899,7 @@ function tryPlaceMidSongDualRail(
       const attempts: EntryAttempt[] = [];
 
       // 1. Adaptive Lip Drop-In (ideal for cradle, u, s, chute, v, double_s on medium-long & long gaps)
+      let lipAdded = 0;
       for (const ct of catchTicksList) {
         if (ct > maxCatch) continue;
         const catchSec = ct * FIXED_DT;
@@ -932,7 +948,7 @@ function tryPlaceMidSongDualRail(
               lg.entryTangent.y * 9 +
               lg.entryUpNormal.y * (lg.supportHeight + 0.3),
           });
-          break; // First bounce-feasible lip catch is already optimal!
+          if (++lipAdded >= 2) break;
         }
       }
 
@@ -1186,7 +1202,7 @@ function tryPlaceMidSongDualRail(
           onTicks < 10 ||
           minT > 0.26 ||
           maxT < 0.88 ||
-          maxTJump > 0.1 ||
+          maxTJump > (cand.variant === "v" ? 0.125 : 0.1) ||
           exitTick - enterTick < 10 ||
           exitTick > nextTargetTick - 5 ||
           m.vy <= Math.max(20, 34 * Math.max(0.55, fallSpeedScale)) ||
@@ -2535,11 +2551,14 @@ export function sculptMarbleSong(
   const multiChain = activeChains.length > 1;
   const masterTopY = Math.max(225, (song.chains[0]?.startY ?? 132) + 95);
   const spacingFactors =
-    Math.abs(barSpacingScale - 1) < 1e-3 ? [1] : [1, 0.75, 0.5, 0.25, 0];
-  const modeConfigs: Array<[boolean, boolean, number, boolean]> = [
+    Math.abs(barSpacingScale - 1) < 1e-3 ? [1, 1.1] : [1, 0.75, 0.5, 0.25, 0];
+  const midRailConfigs: Array<[boolean, boolean, number, boolean]> = [
     [true, false, 24, true],
     [true, true, 14, true],
     [true, false, 12, true],
+    [true, false, 6, true],
+  ];
+  const fallbackConfigs: Array<[boolean, boolean, number, boolean]> = [
     [false, true, 0, true],
     [false, true, 0, false],
   ];
@@ -2551,46 +2570,72 @@ export function sculptMarbleSong(
     if (chain.notes.length === 0) continue;
 
     let chosen: ReturnType<typeof buildChainSculpture> | null = null;
-    outer: for (const factor of spacingFactors) {
-      const chainSpacing = 1 + (barSpacingScale - 1) * factor;
-      const chainYPerBeat = Math.max(
-        28,
-        (song.chains[0]?.dropPerHit ?? 46) * chainSpacing
-      );
-      for (let mIdx = 0; mIdx < modeConfigs.length; mIdx++) {
-        const [midRails, extraRelays, maxMid, allowLead] = modeConfigs[mIdx];
-        const skipWaypoints = new Set<number>();
-        const maxPrunes = midRails ? (mIdx === 0 ? 4 : 3) : 0;
-        for (let attempt = 0; attempt <= maxPrunes; attempt++) {
-          const cand = buildChainSculpture(
-            song,
-            chain,
-            cIdx,
-            masterTopY,
-            chainYPerBeat,
-            timbreOverride,
-            midRails,
-            extraRelays,
-            effectiveGravity,
-            fallSpeedScale,
-            chainSpacing,
-            multiChain,
-            maxMid,
-            allowLead,
-            skipWaypoints.size > 0 ? skipWaypoints : undefined,
-            masterTimeline
-          );
-          const verifyRes = verifySingleChainSculpture(song, cand, effectiveGravity);
-          if (verifyRes.ok) {
-            chosen = cand;
-            break outer;
+    const runConfigPass = (
+      configs: Array<[boolean, boolean, number, boolean]>,
+      factors: number[]
+    ): ReturnType<typeof buildChainSculpture> | null => {
+      let bestCand: ReturnType<typeof buildChainSculpture> | null = null;
+      let bestMidCount = -1;
+      for (const factor of factors) {
+        const chainSpacing =
+          Math.abs(barSpacingScale - 1) < 1e-3
+            ? factor
+            : 1 + (barSpacingScale - 1) * factor;
+        const chainYPerBeat = Math.max(
+          28,
+          (song.chains[0]?.dropPerHit ?? 46) * chainSpacing
+        );
+        for (let mIdx = 0; mIdx < configs.length; mIdx++) {
+          const [midRails, extraRelays, maxMid, allowLead] = configs[mIdx];
+          const skipWaypoints = new Set<number>();
+          const maxPrunes = midRails ? (mIdx === 0 ? 4 : 3) : 0;
+          for (let attempt = 0; attempt <= maxPrunes; attempt++) {
+            const cand = buildChainSculpture(
+              song,
+              chain,
+              cIdx,
+              masterTopY,
+              chainYPerBeat,
+              timbreOverride,
+              midRails,
+              extraRelays,
+              effectiveGravity,
+              fallSpeedScale,
+              chainSpacing,
+              multiChain,
+              maxMid,
+              allowLead,
+              skipWaypoints.size > 0 ? skipWaypoints : undefined,
+              masterTimeline
+            );
+            const verifyRes = verifySingleChainSculpture(song, cand, effectiveGravity);
+            if (verifyRes.ok) {
+              if (!midRails) return cand;
+              const midCount = cand.rails.filter((r) =>
+                r.id.includes("_midrail_")
+              ).length;
+              if (midCount >= 4) {
+                return cand;
+              }
+              if (midCount > bestMidCount) {
+                bestMidCount = midCount;
+                bestCand = cand;
+              }
+              break;
+            }
+            if (!midRails || cand.railWaypointMap.size === 0) break;
+            const badWp = findPrunableRailWaypoint(cand, verifyRes);
+            if (badWp === null || skipWaypoints.has(badWp)) break;
+            skipWaypoints.add(badWp);
           }
-          if (!midRails || cand.railWaypointMap.size === 0) break;
-          const badWp = findPrunableRailWaypoint(cand, verifyRes);
-          if (badWp === null || skipWaypoints.has(badWp)) break;
-          skipWaypoints.add(badWp);
         }
       }
+      return bestCand;
+    };
+
+    chosen = runConfigPass(midRailConfigs, spacingFactors);
+    if (!chosen) {
+      chosen = runConfigPass(fallbackConfigs, [spacingFactors[0]]);
     }
 
     if (!chosen) {

@@ -204,7 +204,7 @@ export function buildRailGeometry(rail: TransferRailPiece): RailGeometry {
       const halfSpan = armLen * 1.14;
       const dropSpan = armLen * (0.62 + curv * 0.24);
       const bellyAmp = armLen * (0.20 + curv * 0.18);
-      const twinWaveAmp = armLen * (0.14 + curv * 0.14);
+      const twinWaveAmp = armLen * (0.06 + curv * 0.06);
       for (let i = 0; i <= steps; i++) {
         const u = i / steps;
         const x = -halfSpan + 2 * halfSpan * u;
@@ -330,10 +330,10 @@ export function buildRailGeometry(rail: TransferRailPiece): RailGeometry {
   for (let i = 1; i < count; i++) {
     cumLen.push(
       cumLen[i - 1] +
-        Math.hypot(
-          centerPoints[i].x - centerPoints[i - 1].x,
-          centerPoints[i].y - centerPoints[i - 1].y
-        )
+      Math.hypot(
+        centerPoints[i].x - centerPoints[i - 1].x,
+        centerPoints[i].y - centerPoints[i - 1].y
+      )
     );
   }
   const totalLength = cumLen[count - 1];

@@ -97,7 +97,7 @@ export const SANDBOX_PRESETS: PresetDef[] = [
         id: "rail_v",
         variant: "v",
         x: 492,
-        y: 416,
+        y: 436,
         rotation: 0.14,
         armLength: 140,
         openingAngle: 88,
