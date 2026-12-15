@@ -4,7 +4,6 @@ import { midiToFreq } from "../audio/scales.ts";
 import { synthEngine } from "../audio/synthEngine.ts";
 import {
   MARBLE_SONGS,
-  type MarbleSongCategory,
   type MarbleSongDef,
 } from "../data/marbleSongs.ts";
 import {
@@ -25,14 +24,28 @@ import type { Locale } from "../i18n.ts";
 import { sculptMarbleSong } from "../music/MarbleSongSculptor.ts";
 import {
   draftToMarbleSongDef,
+  exportCustomSongsJson,
+  parseImportedSongsJson,
   type CustomSongDraft,
 } from "../music/customSongsStore.ts";
+
+export interface PersonalAuthSummary {
+  uid: string;
+  displayName: string;
+  isCreator: boolean;
+}
 
 interface SongShowcasePopoverProps {
   locale: Locale;
   activeSongId: string | null;
   activeTimbre?: MelodicInstrumentId;
   customSongs: CustomSongDraft[];
+  authUser: PersonalAuthSummary | null;
+  cloudSyncBusy: boolean;
+  authError: string | null;
+  onSignInGoogle: () => void;
+  onSignOutGoogle: () => void;
+  onImportCustomSongs: (drafts: CustomSongDraft[]) => void;
   favoriteIds: string[];
   onToggleFavorite: (songId: string) => void;
   autoNext: boolean;
@@ -49,7 +62,7 @@ interface SongShowcasePopoverProps {
 }
 
 type LeadVoiceChoice = "auto" | MelodicInstrumentId;
-type SongCategoryFilter = "all" | "favorites" | MarbleSongCategory;
+type SongCategoryFilter = "all" | "mine" | "favorites" | "classical";
 
 const TIMBRE_OPTIONS: {
   id: LeadVoiceChoice;
@@ -80,10 +93,9 @@ const CATEGORY_TABS: {
   labelVi: string;
 }[] = [
   { id: "all", labelEn: "All", labelVi: "Tất cả" },
+  { id: "mine", labelEn: "My Created", labelVi: "Bản thân tạo" },
+  { id: "classical", labelEn: "Copyright-Free", labelVi: "Không bản quyền" },
   { id: "favorites", labelEn: "Favorites", labelVi: "Yêu thích" },
-  { id: "piano", labelEn: "Piano Hits", labelVi: "Piano Nổi Tiếng" },
-  { id: "western", labelEn: "Western", labelVi: "Âu Mỹ" },
-  { id: "classical", labelEn: "Classical", labelVi: "Cổ Điển" },
 ];
 
 export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
@@ -91,6 +103,12 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
   activeSongId,
   activeTimbre,
   customSongs,
+  authUser,
+  cloudSyncBusy,
+  authError,
+  onSignInGoogle,
+  onSignOutGoogle,
+  onImportCustomSongs,
   favoriteIds,
   onToggleFavorite,
   autoNext,
@@ -108,8 +126,10 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
   const [motion, setMotion] = useState<SongMotionSettings>(() =>
     getSongMotionSettings()
   );
+  const [backupNotice, setBackupNotice] = useState<string | null>(null);
   const [, setVoiceStatusTick] = useState(0);
   const auditionSerialRef = useRef(0);
+  const importFileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setTimbre(activeTimbre ?? "auto");
@@ -210,17 +230,63 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
     }
   };
 
+  const handleExportPersonalSongs = () => {
+    if (customSongs.length === 0) return;
+    const blob = new Blob([exportCustomSongsJson(customSongs)], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "orbital-chime-my-songs.json";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    setBackupNotice(
+      locale === "vi"
+        ? `Đã xuất ${customSongs.length} bài cá nhân (.json)`
+        : `Exported ${customSongs.length} personal songs (.json)`
+    );
+  };
+
+  const handleImportPersonalFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const imported = parseImportedSongsJson(text);
+      if (imported.length === 0) {
+        setBackupNotice(
+          locale === "vi" ? "Tệp JSON không có bài nhạc hợp lệ." : "No valid songs found in JSON."
+        );
+        return;
+      }
+      onImportCustomSongs(imported);
+      setBackupNotice(
+        locale === "vi"
+          ? `Đã nhập ${imported.length} bài vào mục cá nhân.`
+          : `Imported ${imported.length} songs into My Created Songs.`
+      );
+    } catch {
+      setBackupNotice(
+        locale === "vi" ? "Không đọc được tệp JSON." : "Could not read JSON file."
+      );
+    }
+  };
+
   const favoriteSet = new Set(favoriteIds);
+  const showPersonalSection = categoryFilter !== "classical";
+  const showPublicSection = categoryFilter !== "mine";
   const filteredCustomSongs =
     categoryFilter === "favorites"
       ? customSongs.filter((cs) => favoriteSet.has(cs.id))
       : customSongs;
   const filteredSongs =
-    categoryFilter === "all"
-      ? MARBLE_SONGS
-      : categoryFilter === "favorites"
-        ? MARBLE_SONGS.filter((s) => favoriteSet.has(s.id))
-        : MARBLE_SONGS.filter((s) => s.category === categoryFilter);
+    categoryFilter === "favorites"
+      ? MARBLE_SONGS.filter((s) => favoriteSet.has(s.id))
+      : MARBLE_SONGS;
 
   return (
     <div
@@ -444,214 +510,386 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
         </div>
       </div>
 
-      {/* My Songs section */}
-      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-        <span
-          style={{
-            fontSize: 10.5,
-            fontWeight: 600,
-            color: "var(--slate)",
-            letterSpacing: "0.02em",
-          }}
-        >
-          {locale === "vi" ? "Bài của tôi" : "My Songs"}
-          {customSongs.length > 0 ? ` (${customSongs.length})` : ""}
-        </span>
-        {customSongs.length === 0 ? (
-          <div
-            style={{
-              padding: "8px 10px",
-              borderRadius: 7,
-              border: "1px dashed var(--border-strong)",
-              backgroundColor: "#18181C",
-              fontSize: 11.5,
-              color: "var(--slate)",
-              lineHeight: 1.45,
-            }}
-          >
-            {locale === "vi"
-              ? "Chưa có bài tự soạn nào. Bấm “+ Tự soạn bài / Nhập nhạc MP3” ở trên để sáng tác giai điệu riêng hoặc chuyển tệp MP3 thành cỗ máy bi lăn."
-              : "No custom songs yet. Click “+ Create Song / Import MP3” above to compose your own melody or turn an MP3 into a marble machine."}
-          </div>
-        ) : (
-          filteredCustomSongs.map((cs) => {
-            const isSelected = activeSongId === cs.id;
-            const isFav = favoriteSet.has(cs.id);
-            const total = cs.melodyNotes.length + cs.bassNotes.length + cs.drumNotes.length;
-            return (
-              <div
-                key={cs.id}
-                style={{
-                  padding: "7px 9px",
-                  borderRadius: 7,
-                  border: `1px solid ${
-                    isSelected ? "rgba(213, 190, 151, 0.55)" : "var(--border)"
-                  }`,
-                  backgroundColor: isSelected ? "rgba(213, 193, 141, 0.11)" : "#19191D",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 6,
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => handleSelectCustom(cs)}
-                  style={{
-                    flex: 1,
-                    border: "none",
-                    background: "transparent",
-                    textAlign: "left",
-                    padding: 0,
-                    cursor: "pointer",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 2,
-                  }}
-                >
-                  <span style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink)" }}>
-                    {cs.title}
-                  </span>
-                  <span
-                    style={{
-                      fontSize: 10.5,
-                      fontFamily: "var(--font-mono)",
-                      color: isSelected ? "#C5A77C" : "var(--slate)",
-                    }}
-                  >
-                    {cs.bpm} BPM · {total} {locale === "vi" ? "nốt" : "notes"}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onToggleFavorite(cs.id)}
-                  className="hw-btn"
-                  aria-label={isFav ? "Remove favorite" : "Add favorite"}
-                  style={{
-                    padding: "3px 6px",
-                    fontSize: 12,
-                    color: isFav ? "#E88B8B" : "var(--slate)",
-                    borderColor: isFav ? "rgba(232, 139, 139, 0.5)" : undefined,
-                  }}
-                >
-                  {isFav ? "♥" : "♡"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onOpenStudio(cs);
-                  }}
-                  className="hw-btn"
-                  style={{ padding: "3px 7px", fontSize: 11 }}
-                >
-                  {locale === "vi" ? "Sửa" : "Edit"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onDeleteCustomSong(cs.id)}
-                  className="hw-btn"
-                  style={{ padding: "3px 7px", fontSize: 11, color: "#C5A77C" }}
-                  aria-label="Delete"
-                >
-                  ✕
-                </button>
-              </div>
-            );
-          })
-        )}
-      </div>
-
-      {/* Featured Songs */}
-      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 6,
-          }}
-        >
-          <span
-            style={{
-              fontSize: 11,
-              fontWeight: 600,
-              color: "var(--slate)",
-            }}
-          >
-            {locale === "vi" ? "Thư viện bài hát" : "Song Collection"} ({filteredSongs.length})
-          </span>
-          <button
-            type="button"
-            onClick={() => {
-              synthEngine.unlock();
-              synthEngine.playUiTick();
-              onToggleAutoNext();
-            }}
-            className={`hw-btn ${autoNext ? "is-selected" : ""}`}
-            style={{
-              padding: "3px 9px",
-              fontSize: 11,
-              fontWeight: 600,
-              color: autoNext ? "#E8CFA4" : "var(--slate)",
-            }}
-            title={
-              locale === "vi"
-                ? "Tự động chuyển sang bài kế tiếp khi hết vòng nhạc"
-                : "Automatically play the next track when a song finishes"
-            }
-          >
-            {locale === "vi" ? "Tự chuyển bài" : "Auto-Next"}: {autoNext ? (locale === "vi" ? "Bật" : "On") : (locale === "vi" ? "Tắt" : "Off")}
-          </button>
-        </div>
-
-        <div
-          className="no-scrollbar"
-          style={{
-            display: "flex",
-            gap: 2,
-            padding: 2,
-            borderRadius: 7,
-            backgroundColor: "#101013",
-            border: "1px solid var(--border)",
-            overflowX: "auto",
-          }}
-        >
-          {CATEGORY_TABS.map((cat) => {
-            const active = categoryFilter === cat.id;
-            const count =
-              cat.id === "all"
-                ? MARBLE_SONGS.length
+      {/* Category Filter Bar */}
+      <div
+        className="no-scrollbar"
+        style={{
+          display: "flex",
+          gap: 2,
+          padding: 2,
+          borderRadius: 7,
+          backgroundColor: "#101013",
+          border: "1px solid var(--border)",
+          overflowX: "auto",
+        }}
+      >
+        {CATEGORY_TABS.map((cat) => {
+          const active = categoryFilter === cat.id;
+          const count =
+            cat.id === "all"
+              ? customSongs.length + MARBLE_SONGS.length
+              : cat.id === "mine"
+                ? customSongs.length
                 : cat.id === "favorites"
                   ? MARBLE_SONGS.filter((s) => favoriteSet.has(s.id)).length +
                     customSongs.filter((cs) => favoriteSet.has(cs.id)).length
-                  : MARBLE_SONGS.filter((s) => s.category === cat.id).length;
-            return (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() => {
-                  synthEngine.unlock();
-                  synthEngine.playUiTick();
-                  setCategoryFilter(cat.id);
-                }}
+                  : MARBLE_SONGS.length;
+          return (
+            <button
+              key={cat.id}
+              type="button"
+              onClick={() => {
+                synthEngine.unlock();
+                synthEngine.playUiTick();
+                setCategoryFilter(cat.id);
+              }}
+              style={{
+                border: active ? "1px solid rgba(213, 190, 151, 0.42)" : "1px solid transparent",
+                backgroundColor: active ? "#242320" : "transparent",
+                color: active ? "#F7F3EB" : "var(--slate)",
+                borderRadius: 5,
+                padding: "4px 7px",
+                fontSize: 11,
+                fontWeight: 600,
+                whiteSpace: "nowrap",
+                cursor: "pointer",
+              }}
+            >
+              {locale === "vi" ? cat.labelVi : cat.labelEn} ({count})
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Private Personal Songs section ("Bản nhạc bản thân tạo") */}
+      {showPersonalSection && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 6,
+            }}
+          >
+            <div style={{ display: "flex", flexDirection: "column", gap: 1 }}>
+              <span
                 style={{
-                  border: active ? "1px solid rgba(213, 190, 151, 0.42)" : "1px solid transparent",
-                  backgroundColor: active ? "#242320" : "transparent",
-                  color: active ? "#F7F3EB" : "var(--slate)",
-                  borderRadius: 5,
-                  padding: "4px 7px",
                   fontSize: 11,
-                  fontWeight: 600,
-                  whiteSpace: "nowrap",
-                  cursor: "pointer",
+                  fontWeight: 700,
+                  color: "#E8CFA4",
+                  letterSpacing: "0.01em",
                 }}
               >
-                {locale === "vi" ? cat.labelVi : cat.labelEn} ({count})
+                {locale === "vi" ? "Bản nhạc bản thân tạo" : "My Created Songs"}
+                {` (${filteredCustomSongs.length})`}
+              </span>
+              <span style={{ fontSize: 10, color: "var(--slate)" }}>
+                {locale === "vi"
+                  ? "Dữ liệu riêng tư của cá nhân bạn"
+                  : "Private library — visible only to you"}
+              </span>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+              <input
+                ref={importFileInputRef}
+                type="file"
+                accept=".json,application/json"
+                onChange={handleImportPersonalFile}
+                style={{ display: "none" }}
+              />
+              <button
+                type="button"
+                onClick={() => importFileInputRef.current?.click()}
+                className="hw-btn"
+                title={locale === "vi" ? "Nhập tệp sao lưu JSON cá nhân" : "Import personal JSON backup"}
+                style={{ padding: "3px 6px", fontSize: 10.5 }}
+              >
+                {locale === "vi" ? "Nhập" : "Import"}
               </button>
-            );
-          })}
+              {customSongs.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleExportPersonalSongs}
+                  className="hw-btn"
+                  title={locale === "vi" ? "Xuất tệp sao lưu JSON cá nhân" : "Export personal JSON backup"}
+                  style={{ padding: "3px 6px", fontSize: 10.5 }}
+                >
+                  {locale === "vi" ? "Xuất" : "Export"}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Per-User Private Cloud Account Strip */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+              padding: "6px 8px",
+              borderRadius: 7,
+              border: "1px solid var(--border)",
+              backgroundColor: "#18181D",
+              fontSize: 11,
+            }}
+          >
+            {authUser ? (
+              <>
+                <div style={{ display: "flex", flexDirection: "column", gap: 1, minWidth: 0 }}>
+                  <span
+                    style={{
+                      fontWeight: 600,
+                      color: "var(--ink)",
+                      whiteSpace: "nowrap",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                    }}
+                  >
+                    {authUser.displayName || (locale === "vi" ? "Tài khoản cá nhân" : "Personal Account")}
+                  </span>
+                  <span style={{ fontSize: 10, color: "#9CC9A8" }}>
+                    {cloudSyncBusy
+                      ? locale === "vi"
+                        ? "Đang đồng bộ đám mây..."
+                        : "Syncing private library..."
+                      : authUser.isCreator
+                        ? locale === "vi"
+                          ? "Kho cá nhân người tạo · Đã đồng bộ"
+                          : "Creator Private Vault · Synced"
+                        : locale === "vi"
+                          ? "Riêng tư · Đã đồng bộ đám mây"
+                          : "Private · Cloud Synced"}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={onSignOutGoogle}
+                  className="hw-btn"
+                  style={{ padding: "3px 8px", fontSize: 10.5, whiteSpace: "nowrap" }}
+                >
+                  {locale === "vi" ? "Đăng xuất" : "Sign out"}
+                </button>
+              </>
+            ) : (
+              <>
+                <span style={{ color: "var(--slate)", fontSize: 10.5, lineHeight: 1.35 }}>
+                  {locale === "vi"
+                    ? "Đang lưu riêng trên máy này. Đăng nhập để đồng bộ kho nhạc cá nhân."
+                    : "Saved locally on this device. Sign in to sync your personal songs."}
+                </span>
+                <button
+                  type="button"
+                  onClick={onSignInGoogle}
+                  disabled={cloudSyncBusy}
+                  className="hw-btn"
+                  style={{
+                    padding: "4px 8px",
+                    fontSize: 11,
+                    fontWeight: 600,
+                    borderColor: "rgba(213, 190, 151, 0.4)",
+                    color: "#E8CFA4",
+                    whiteSpace: "nowrap",
+                    flexShrink: 0,
+                  }}
+                >
+                  {locale === "vi" ? "Đăng nhập" : "Sign in"}
+                </button>
+              </>
+            )}
+          </div>
+
+          {(authError || backupNotice) && (
+            <div
+              style={{
+                padding: "5px 8px",
+                borderRadius: 6,
+                backgroundColor: authError
+                  ? "rgba(220, 96, 96, 0.14)"
+                  : "rgba(213, 190, 151, 0.12)",
+                color: authError ? "#F0A8A8" : "#E5D2B0",
+                fontSize: 10.5,
+                lineHeight: 1.35,
+              }}
+            >
+              {authError ?? backupNotice}
+            </div>
+          )}
+
+          {filteredCustomSongs.length === 0 ? (
+            <div
+              style={{
+                padding: "8px 10px",
+                borderRadius: 7,
+                border: "1px dashed var(--border-strong)",
+                backgroundColor: "#18181C",
+                fontSize: 11.5,
+                color: "var(--slate)",
+                lineHeight: 1.45,
+              }}
+            >
+              {categoryFilter === "favorites"
+                ? locale === "vi"
+                  ? "Chưa có bản nhạc tự tạo nào được thả tim."
+                  : "No favorited personal songs yet."
+                : locale === "vi"
+                  ? "Chưa có bản nhạc cá nhân nào. Bấm “+ Soạn / MP3” để tự sáng tác hoặc đăng nhập tài khoản cá nhân của bạn."
+                  : "No personal songs yet. Click “+ Studio / MP3” to compose your own track or sign in to access your private vault."}
+            </div>
+          ) : (
+            filteredCustomSongs.map((cs) => {
+              const isSelected = activeSongId === cs.id;
+              const isFav = favoriteSet.has(cs.id);
+              const total =
+                cs.melodyNotes.length +
+                (cs.harmonyNotes?.length ?? 0) +
+                cs.bassNotes.length +
+                cs.drumNotes.length;
+              return (
+                <div
+                  key={cs.id}
+                  style={{
+                    padding: "7px 9px",
+                    borderRadius: 7,
+                    border: `1px solid ${
+                      isSelected ? "rgba(213, 190, 151, 0.55)" : "var(--border)"
+                    }`,
+                    backgroundColor: isSelected ? "rgba(213, 193, 141, 0.11)" : "#19191D",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 6,
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleSelectCustom(cs)}
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      border: "none",
+                      background: "transparent",
+                      textAlign: "left",
+                      padding: 0,
+                      cursor: "pointer",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 2,
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontSize: 12.5,
+                        fontWeight: 700,
+                        color: "var(--ink)",
+                        whiteSpace: "nowrap",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                      }}
+                    >
+                      {cs.title}
+                    </span>
+                    <span
+                      style={{
+                        fontSize: 10.5,
+                        fontFamily: "var(--font-mono)",
+                        color: isSelected ? "#C5A77C" : "var(--slate)",
+                      }}
+                    >
+                      {cs.bpm} BPM · {total} {locale === "vi" ? "nốt" : "notes"}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onToggleFavorite(cs.id)}
+                    className="hw-btn"
+                    aria-label={isFav ? "Remove favorite" : "Add favorite"}
+                    style={{
+                      padding: "3px 6px",
+                      fontSize: 12,
+                      color: isFav ? "#E88B8B" : "var(--slate)",
+                      borderColor: isFav ? "rgba(232, 139, 139, 0.5)" : undefined,
+                    }}
+                  >
+                    {isFav ? "♥" : "♡"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenStudio(cs);
+                    }}
+                    className="hw-btn"
+                    style={{ padding: "3px 7px", fontSize: 11 }}
+                  >
+                    {locale === "vi" ? "Sửa" : "Edit"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDeleteCustomSong(cs.id)}
+                    className="hw-btn"
+                    style={{ padding: "3px 7px", fontSize: 11, color: "#C5A77C" }}
+                    aria-label="Delete"
+                  >
+                    ✕
+                  </button>
+                </div>
+              );
+            })
+          )}
         </div>
+      )}
+
+      {/* Public Community Copyright-Free Songs */}
+      {showPublicSection && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 6,
+            }}
+          >
+            <div style={{ display: "flex", flexDirection: "column", gap: 1 }}>
+              <span
+                style={{
+                  fontSize: 11,
+                  fontWeight: 600,
+                  color: "var(--slate)",
+                }}
+              >
+                {locale === "vi"
+                  ? "Thư viện cộng đồng · Không bản quyền"
+                  : "Community Library · Copyright-Free"}{" "}
+                ({filteredSongs.length})
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                synthEngine.unlock();
+                synthEngine.playUiTick();
+                onToggleAutoNext();
+              }}
+              className={`hw-btn ${autoNext ? "is-selected" : ""}`}
+              style={{
+                padding: "3px 9px",
+                fontSize: 11,
+                fontWeight: 600,
+                color: autoNext ? "#E8CFA4" : "var(--slate)",
+              }}
+              title={
+                locale === "vi"
+                  ? "Tự động chuyển sang bài kế tiếp khi hết vòng nhạc"
+                  : "Automatically play the next track when a song finishes"
+              }
+            >
+              {locale === "vi" ? "Tự chuyển bài" : "Auto-Next"}:{" "}
+              {autoNext ? (locale === "vi" ? "Bật" : "On") : (locale === "vi" ? "Tắt" : "Off")}
+            </button>
+          </div>
 
         {filteredSongs.length === 0 && categoryFilter === "favorites" ? (
           <div
@@ -779,7 +1017,8 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
             );
           })
         )}
-      </div>
+        </div>
+      )}
     </div>
   );
 };

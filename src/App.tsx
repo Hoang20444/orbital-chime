@@ -18,6 +18,7 @@ import {
   type StemChannelInfo,
   type StemChannelState,
 } from "./components/StemMixerSheet.tsx";
+import { CommunityLaunchModal } from "./components/CommunityLaunchModal.tsx";
 import { TopBar } from "./components/TopBar.tsx";
 import { backgroundThemeManager } from "./theme/BackgroundThemeManager.ts";
 import {
@@ -30,6 +31,16 @@ import {
   getWorldMechanic,
   recordWorldReactiveHit,
 } from "./theme/worldMechanics.ts";
+import { onAuthStateChanged, type User } from "firebase/auth";
+import { auth, signInWithGoogle, signOutUser } from "./firebase.ts";
+import { isVerifiedCreatorEmail } from "./data/creatorPersonalSongs.ts";
+import {
+  deleteUserSongCloud,
+  ensureUserWorkspaceAndCreatorPack,
+  fetchUserSongsCloud,
+  upsertUserSongCloud,
+  type UserSongSource,
+} from "./music/userSongsCloud.ts";
 import {
   deleteCustomSong,
   draftToMarbleSongDef,
@@ -211,6 +222,11 @@ export const App: React.FC = () => {
   >(undefined);
   const activeSongTimbreRef = useRef<MelodicInstrumentId | undefined>(undefined);
   activeSongTimbreRef.current = activeSongTimbre;
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const authUserRef = useRef<User | null>(null);
+  authUserRef.current = authUser;
+  const [cloudSyncBusy, setCloudSyncBusy] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
   const [customSongs, setCustomSongs] = useState<CustomSongDraft[]>(() =>
     loadCustomSongs()
   );
@@ -240,6 +256,9 @@ export const App: React.FC = () => {
   });
   const styleModalOpenRef = useRef(styleModalOpen);
   styleModalOpenRef.current = styleModalOpen;
+  const [shareModalOpen, setShareModalOpen] = useState(false);
+  const shareModalOpenRef = useRef(shareModalOpen);
+  shareModalOpenRef.current = shareModalOpen;
   const [activeStyleAccentHex, setActiveStyleAccentHex] = useState(() =>
     instrumentStyleManager.getActiveAccentHex()
   );
@@ -600,8 +619,13 @@ export const App: React.FC = () => {
         setShowTip(false);
         syncUi();
       }
-    } else if (window.location.hash.startsWith("#song=")) {
-      const hashBody = window.location.hash.slice(1);
+    } else if (
+      window.location.hash.startsWith("#song=") ||
+      new URLSearchParams(window.location.search).has("song")
+    ) {
+      const hashBody = window.location.hash.startsWith("#song=")
+        ? window.location.hash.slice(1)
+        : window.location.search.slice(1);
       const params = new URLSearchParams(hashBody);
       const songId = (params.get("song") ?? "").trim();
       const song = MARBLE_SONGS.find((s) => s.id === songId);
@@ -929,6 +953,196 @@ export const App: React.FC = () => {
     }
   }, [reverbAmount, delayAmount]);
 
+  // Private per-user Firebase Auth & Firestore personal song library sync
+  useEffect(() => {
+    let active = true;
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      if (!active) return;
+      setAuthUser(user);
+      setAuthError(null);
+      if (!user || !user.emailVerified) {
+        setCloudSyncBusy(false);
+        setCustomSongs(loadCustomSongs());
+        return;
+      }
+      setCloudSyncBusy(true);
+      void (async () => {
+        try {
+          await ensureUserWorkspaceAndCreatorPack(user);
+          const cloudSongs = await fetchUserSongsCloud(user.uid);
+          if (!active) return;
+          setCustomSongs(cloudSongs);
+        } catch (err) {
+          if (!active) return;
+          const msg = err instanceof Error ? err.message : String(err);
+          setAuthError(
+            msg.includes("Quota exceeded")
+              ? "Cloud quota reached for today; resets tomorrow."
+              : "Could not sync personal songs right now."
+          );
+        } finally {
+          if (active) setCloudSyncBusy(false);
+        }
+      })();
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
+  const handleSignInGoogle = useCallback(() => {
+    synthEngine.unlock();
+    synthEngine.playUiTick();
+    setAuthError(null);
+    setCloudSyncBusy(true);
+    void signInWithGoogle()
+      .catch((err) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!msg.includes("popup-closed-by-user")) {
+          setAuthError(
+            locale === "vi"
+              ? "Đăng nhập chưa hoàn tất. Vui lòng thử lại."
+              : "Sign-in did not complete. Please try again."
+          );
+        }
+      })
+      .finally(() => {
+        setCloudSyncBusy(false);
+      });
+  }, [locale]);
+
+  const handleSignOutGoogle = useCallback(() => {
+    synthEngine.unlock();
+    synthEngine.playUiTick();
+    setAuthError(null);
+    void signOutUser().then(() => {
+      const localSongs = loadCustomSongs();
+      setCustomSongs(localSongs);
+      const curId = activeSongIdRef.current;
+      if (
+        curId &&
+        !MARBLE_SONGS.some((s) => s.id === curId) &&
+        !localSongs.some((c) => c.id === curId)
+      ) {
+        loadSongById(DEFAULT_SONG.id, false);
+      }
+    });
+  }, [loadSongById]);
+
+  const persistPersonalSong = useCallback(
+    (draft: CustomSongDraft, source: UserSongSource = "custom") => {
+      const user = authUserRef.current;
+      if (user && user.emailVerified) {
+        setCustomSongs((prev) => {
+          const exists = prev.some((s) => s.id === draft.id);
+          return exists
+            ? prev.map((s) => (s.id === draft.id ? draft : s))
+            : [draft, ...prev];
+        });
+        setCloudSyncBusy(true);
+        setAuthError(null);
+        void upsertUserSongCloud(user, draft, source)
+          .then((saved) => {
+            setCustomSongs((prev) => {
+              const exists = prev.some((s) => s.id === saved.id);
+              return exists
+                ? prev.map((s) => (s.id === saved.id ? saved : s))
+                : [saved, ...prev];
+            });
+          })
+          .catch(() => {
+            setAuthError(
+              locale === "vi"
+                ? "Không thể lưu bài lên đám mây."
+                : "Could not save song to cloud."
+            );
+          })
+          .finally(() => setCloudSyncBusy(false));
+        return;
+      }
+      setCustomSongs(saveCustomSong(draft));
+    },
+    [locale]
+  );
+
+  const handleDeletePersonalSong = useCallback(
+    (id: string) => {
+      const user = authUserRef.current;
+      if (user && user.emailVerified) {
+        const remaining = customSongsRef.current.filter((s) => s.id !== id);
+        setCustomSongs(remaining);
+        if (activeSongIdRef.current === id) {
+          loadSongById(remaining[0]?.id ?? DEFAULT_SONG.id, false);
+        }
+        setCloudSyncBusy(true);
+        void deleteUserSongCloud(user.uid, id)
+          .catch(() => {
+            setAuthError(
+              locale === "vi"
+                ? "Không thể xóa bài trên đám mây."
+                : "Could not delete cloud song."
+            );
+          })
+          .finally(() => setCloudSyncBusy(false));
+        return;
+      }
+      const next = deleteCustomSong(id);
+      setCustomSongs(next);
+      if (activeSongIdRef.current === id) {
+        loadSongById(next[0]?.id ?? DEFAULT_SONG.id, false);
+      }
+    },
+    [loadSongById, locale]
+  );
+
+  const handleImportPersonalSongs = useCallback(
+    (drafts: CustomSongDraft[]) => {
+      const user = authUserRef.current;
+      if (user && user.emailVerified) {
+        setCloudSyncBusy(true);
+        setAuthError(null);
+        void (async () => {
+          try {
+            const savedList: CustomSongDraft[] = [];
+            for (const d of drafts.slice(0, 30)) {
+              savedList.push(await upsertUserSongCloud(user, d, "imported"));
+            }
+            const refreshed = await fetchUserSongsCloud(user.uid);
+            setCustomSongs(refreshed.length > 0 ? refreshed : savedList);
+          } catch {
+            setAuthError(
+              locale === "vi"
+                ? "Nhập bài lên đám mây chưa hoàn tất."
+                : "Could not import songs to cloud."
+            );
+          } finally {
+            setCloudSyncBusy(false);
+          }
+        })();
+        return;
+      }
+      let next = customSongsRef.current;
+      for (const d of drafts) {
+        next = saveCustomSong(d);
+      }
+      setCustomSongs(next);
+    },
+    [locale]
+  );
+
+  const authSummary = useMemo(
+    () =>
+      authUser && authUser.emailVerified
+        ? {
+            uid: authUser.uid,
+            displayName: authUser.displayName ?? "",
+            isCreator: isVerifiedCreatorEmail(authUser.email, authUser.emailVerified),
+          }
+        : null,
+    [authUser]
+  );
+
   const handleToggleFavorite = useCallback((songId: string) => {
     synthEngine.unlock();
     synthEngine.playUiTick();
@@ -962,6 +1176,7 @@ export const App: React.FC = () => {
       studioOpen ||
       galleryOpen ||
       styleModalOpen ||
+      shareModalOpen ||
       stemMixerOpen ||
       motionPanelOpen ||
       selectedId !== null;
@@ -1001,6 +1216,7 @@ export const App: React.FC = () => {
     mode,
     motionPanelOpen,
     selectedId,
+    shareModalOpen,
     stemMixerOpen,
     studioOpen,
     styleModalOpen,
@@ -1203,7 +1419,13 @@ export const App: React.FC = () => {
   // Keyboard shortcuts: Space, 1-4, Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z, Delete, R, H
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (studioOpenRef.current || galleryOpenRef.current || styleModalOpenRef.current) return;
+      if (
+        studioOpenRef.current ||
+        galleryOpenRef.current ||
+        styleModalOpenRef.current ||
+        shareModalOpenRef.current
+      )
+        return;
       if (
         e.target instanceof HTMLSelectElement ||
         e.target instanceof HTMLInputElement ||
@@ -2530,19 +2752,19 @@ export const App: React.FC = () => {
         activeSongTimbre={activeSongTimbre}
         isPlaying={isPlaying}
         customSongs={customSongs}
+        authUser={authSummary}
+        cloudSyncBusy={cloudSyncBusy}
+        authError={authError}
+        onSignInGoogle={handleSignInGoogle}
+        onSignOutGoogle={handleSignOutGoogle}
+        onImportCustomSongs={handleImportPersonalSongs}
         onSelectRelativeSong={handleSelectRelativeSong}
         onLoadSongWorld={handleLoadSongWorld}
         onOpenStudio={(draft) => {
           setStudioDraft(draft ?? null);
           setStudioOpen(true);
         }}
-        onDeleteCustomSong={(id) => {
-          const next = deleteCustomSong(id);
-          setCustomSongs(next);
-          if (activeSongIdRef.current === id) {
-            loadSongById(next[0]?.id ?? DEFAULT_SONG.id, false);
-          }
-        }}
+        onDeleteCustomSong={handleDeletePersonalSong}
         galleryOpen={galleryOpen}
         onOpenGallery={() => {
           setStyleModalOpen(false);
@@ -2629,6 +2851,15 @@ export const App: React.FC = () => {
         onToggleCinemaMode={handleToggleCinemaMode}
         graphicsQuality={graphicsQuality}
         onToggleGraphicsQuality={handleToggleGraphicsQuality}
+        shareModalOpen={shareModalOpen}
+        onOpenShareModal={() => {
+          synthEngine.unlock();
+          synthEngine.playUiTick();
+          setGalleryOpen(false);
+          setStyleModalOpen(false);
+          setStemMixerOpen(false);
+          setShareModalOpen((v) => !v);
+        }}
       />
 
       <BackgroundGalleryModal
@@ -2645,6 +2876,47 @@ export const App: React.FC = () => {
         locale={locale}
       />
 
+      {shareModalOpen && (() => {
+        const publicSong = MARBLE_SONGS.find((s) => s.id === activeSongId);
+        const personalSong = publicSong
+          ? null
+          : customSongs.find((c) => c.id === activeSongId);
+        const resolvedTitle = publicSong
+          ? locale === "vi"
+            ? publicSong.titleVi
+            : publicSong.titleEn
+          : personalSong
+            ? personalSong.title
+            : locale === "vi"
+              ? DEFAULT_SONG.titleVi
+              : DEFAULT_SONG.titleEn;
+        return (
+          <CommunityLaunchModal
+            locale={locale}
+            isMobile={isMobile}
+            mode={mode}
+            activeSongId={activeSongId}
+            activeSongTitle={resolvedTitle}
+            activeSongIsPublic={Boolean(publicSong)}
+            isCreator={Boolean(
+              authUser && isVerifiedCreatorEmail(authUser.email, authUser.emailVerified)
+            )}
+            onBuildShareUrl={() => {
+              const base = `${window.location.origin}${window.location.pathname}`;
+              if (mode === "create") {
+                return `${base}${encodeSandboxShareHash(worldRef.current)}`;
+              }
+              if (publicSong) {
+                return `${base}?song=${encodeURIComponent(publicSong.id)}`;
+              }
+              return base;
+            }}
+            onSignInGoogle={handleSignInGoogle}
+            onClose={() => setShareModalOpen(false)}
+          />
+        );
+      })()}
+
       {studioOpen && (
         <SongStudioModal
           locale={locale}
@@ -2654,10 +2926,10 @@ export const App: React.FC = () => {
           }
           onClose={() => setStudioOpen(false)}
           onSaveDraft={(draft) => {
-            setCustomSongs(saveCustomSong(draft));
+            persistPersonalSong(draft, "custom");
           }}
           onBuildSongWorld={(world, _song, draft) => {
-            setCustomSongs(saveCustomSong(draft));
+            persistPersonalSong(draft, "custom");
             handleLoadSongWorld(world, draft.id, draft.leadVoice);
           }}
         />

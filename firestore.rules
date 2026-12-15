@@ -1,0 +1,297 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Global Hardened Primitives
+    // ------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidVoice(v) {
+      return v is string
+        && v.size() >= 1
+        && v.size() <= 32
+        && v in [
+          'marimba',
+          'brass',
+          'ceramic',
+          'bass',
+          'piano',
+          'feltPiano',
+          'harp',
+          'kalimba',
+          'celesta',
+          'guitar',
+          'vibraphone',
+          'electricPiano',
+          'strings',
+          'koto',
+          'musicBox',
+          'synthLead',
+          'subBass'
+        ];
+    }
+
+    function isValidNoteArray(arr) {
+      return arr is list
+        && arr.size() <= 512
+        && (
+          arr.size() == 0
+          || (
+            arr[0] is map
+            && arr[0].keys().hasAll(['beat', 'midi'])
+            && arr[0].keys().hasOnly(['beat', 'midi'])
+            && arr[0].beat is number
+            && arr[0].beat >= 0
+            && arr[0].beat <= 128
+            && arr[0].midi is number
+            && arr[0].midi >= 12
+            && arr[0].midi <= 127
+          )
+        );
+    }
+
+    function isValidDrumArray(arr) {
+      return arr is list
+        && arr.size() <= 512
+        && (
+          arr.size() == 0
+          || (
+            arr[0] is map
+            && arr[0].keys().hasAll(['beat', 'drum'])
+            && arr[0].keys().hasOnly(['beat', 'drum'])
+            && arr[0].beat is number
+            && arr[0].beat >= 0
+            && arr[0].beat <= 128
+            && arr[0].drum is string
+            && arr[0].drum.size() >= 1
+            && arr[0].drum.size() <= 32
+            && arr[0].drum in ['kick', 'snare', 'hihat_closed', 'hihat_open', 'clap', 'shaker']
+          )
+        );
+    }
+
+    // ------------------------------------------------------------------
+    // Validation Blueprints (Anti-Update-Gap)
+    // ------------------------------------------------------------------
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'creatorPackImported',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'creatorPackImported',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() <= 80
+        && data.creatorPackImported is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserSong(data, userId, songId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'title',
+          'bpm',
+          'loopBeats',
+          'gridStep',
+          'leadVoice',
+          'bassVoice',
+          'melodyNotes',
+          'harmonyNotes',
+          'bassNotes',
+          'drumNotes',
+          'source',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'title',
+          'bpm',
+          'loopBeats',
+          'gridStep',
+          'leadVoice',
+          'bassVoice',
+          'melodyNotes',
+          'harmonyNotes',
+          'bassNotes',
+          'drumNotes',
+          'source',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == songId
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 120
+        && data.bpm is number
+        && data.bpm >= 40
+        && data.bpm <= 240
+        && data.loopBeats is number
+        && data.loopBeats >= 4
+        && data.loopBeats <= 128
+        && data.gridStep is number
+        && (data.gridStep == 0.25 || data.gridStep == 0.5)
+        && isValidVoice(data.leadVoice)
+        && isValidVoice(data.bassVoice)
+        && isValidNoteArray(data.melodyNotes)
+        && isValidNoteArray(data.harmonyNotes)
+        && isValidNoteArray(data.bassNotes)
+        && isValidDrumArray(data.drumNotes)
+        && data.source is string
+        && data.source.size() >= 1
+        && data.source.size() <= 32
+        && data.source in ['custom', 'midi', 'mp3', 'creator_vault', 'imported']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ------------------------------------------------------------------
+    // Collection: /users/{userId}
+    // Owner-only workspace root (zero PII, zero enumeration)
+    // ------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isVerifiedOwner(userId)
+        && isValidId(userId);
+
+      allow list: if false;
+
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Update display name or mark one-time creator migration complete
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+          )
+          || (
+            existing().creatorPackImported == false
+            && incoming().creatorPackImported == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['creatorPackImported', 'displayName', 'updatedAt'])
+          )
+          || (
+            existing().creatorPackImported == false
+            && incoming().creatorPackImported == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['creatorPackImported', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+
+      // ------------------------------------------------------------------
+      // Subcollection: /users/{userId}/songs/{songId}
+      // Strictly private per-user created songs ("Bản nhạc bản thân tạo")
+      // ------------------------------------------------------------------
+      match /songs/{songId} {
+        allow get: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(songId)
+          && existing().ownerId == request.auth.uid;
+
+        allow list: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(songId)
+          && isValidUserSong(incoming(), userId, songId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (
+            exists(/databases/$(database)/documents/users/$(userId))
+            || existsAfter(/databases/$(database)/documents/users/$(userId))
+          );
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(songId)
+          && isValidUserSong(incoming(), userId, songId)
+          && existing().ownerId == request.auth.uid
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action: Edit song arrangement / metadata
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title',
+              'bpm',
+              'loopBeats',
+              'gridStep',
+              'leadVoice',
+              'bassVoice',
+              'melodyNotes',
+              'harmonyNotes',
+              'bassNotes',
+              'drumNotes',
+              'source',
+              'updatedAt'
+            ])
+          )
+          && get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+
+        allow delete: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(songId)
+          && existing().ownerId == request.auth.uid
+          && exists(/databases/$(database)/documents/users/$(userId));
+      }
+    }
+  }
+}

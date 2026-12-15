@@ -8,7 +8,10 @@ import type { CustomSongDraft } from "../music/customSongsStore.ts";
 import { rhythmEngine } from "../music/rhythm/rhythmSingleton.ts";
 import { AudioBenchPopover } from "./AudioBenchPopover.tsx";
 import { RhythmSequencerDrawer } from "./RhythmSequencerDrawer.tsx";
-import { SongShowcasePopover } from "./SongShowcasePopover.tsx";
+import {
+  SongShowcasePopover,
+  type PersonalAuthSummary,
+} from "./SongShowcasePopover.tsx";
 
 interface TopBarProps {
   t: Strings;
@@ -28,6 +31,12 @@ interface TopBarProps {
   activeSongTimbre?: MelodicInstrumentId;
   isPlaying: boolean;
   customSongs: CustomSongDraft[];
+  authUser: PersonalAuthSummary | null;
+  cloudSyncBusy: boolean;
+  authError: string | null;
+  onSignInGoogle: () => void;
+  onSignOutGoogle: () => void;
+  onImportCustomSongs: (drafts: CustomSongDraft[]) => void;
   onSelectRelativeSong: (delta: -1 | 1) => void;
   onLoadSongWorld: (
     world: WorldState,
@@ -66,6 +75,8 @@ interface TopBarProps {
   onToggleCinemaMode: () => void;
   graphicsQuality: "low" | "high";
   onToggleGraphicsQuality: () => void;
+  shareModalOpen: boolean;
+  onOpenShareModal: () => void;
 }
 
 const SCALE_OPTIONS: ScaleId[] = [
@@ -94,6 +105,12 @@ export const TopBar: React.FC<TopBarProps> = ({
   activeSongTimbre,
   isPlaying,
   customSongs,
+  authUser,
+  cloudSyncBusy,
+  authError,
+  onSignInGoogle,
+  onSignOutGoogle,
+  onImportCustomSongs,
   onSelectRelativeSong,
   onLoadSongWorld,
   onOpenStudio,
@@ -128,6 +145,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleCinemaMode,
   graphicsQuality,
   onToggleGraphicsQuality,
+  shareModalOpen,
+  onOpenShareModal,
 }) => {
   const [benchOpen, setBenchOpen] = useState(false);
   const [rhythmOpen, setRhythmOpen] = useState(false);
@@ -866,6 +885,24 @@ export const TopBar: React.FC<TopBarProps> = ({
 
                 <button
                   type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onOpenShareModal();
+                  }}
+                  className={`hw-btn ${shareModalOpen ? "is-selected" : ""}`}
+                  style={{
+                    padding: "8px 6px",
+                    fontSize: 12,
+                    fontWeight: 600,
+                    color: shareModalOpen ? "#E8CFA4" : undefined,
+                    minHeight: 38,
+                  }}
+                >
+                  {locale === "vi" ? "Chia sẻ" : "Share"}
+                </button>
+
+                <button
+                  type="button"
                   onClick={onToggleLocale}
                   className="hw-btn mono"
                   style={{ padding: "8px 6px", fontSize: 12, fontWeight: 700, minHeight: 38 }}
@@ -884,6 +921,12 @@ export const TopBar: React.FC<TopBarProps> = ({
             activeSongId={activeSongId}
             activeTimbre={activeSongTimbre}
             customSongs={customSongs}
+            authUser={authUser}
+            cloudSyncBusy={cloudSyncBusy}
+            authError={authError}
+            onSignInGoogle={onSignInGoogle}
+            onSignOutGoogle={onSignOutGoogle}
+            onImportCustomSongs={onImportCustomSongs}
             favoriteIds={favoriteIds}
             onToggleFavorite={onToggleFavorite}
             autoNext={autoNext}
@@ -1143,6 +1186,12 @@ export const TopBar: React.FC<TopBarProps> = ({
                 activeSongId={activeSongId}
                 activeTimbre={activeSongTimbre}
                 customSongs={customSongs}
+                authUser={authUser}
+                cloudSyncBusy={cloudSyncBusy}
+                authError={authError}
+                onSignInGoogle={onSignInGoogle}
+                onSignOutGoogle={onSignOutGoogle}
+                onImportCustomSongs={onImportCustomSongs}
                 favoriteIds={favoriteIds}
                 onToggleFavorite={onToggleFavorite}
                 autoNext={autoNext}
@@ -1399,6 +1448,41 @@ export const TopBar: React.FC<TopBarProps> = ({
             title={locale === "vi" ? "Trộn từng bè bóng & chỉnh độ vang/vọng" : "Stem Mixer & Reverb/Delay"}
           >
             {locale === "vi" ? "Bè & Vang" : "Stems"}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setBenchOpen(false);
+              setRhythmOpen(false);
+              setSongOpen(false);
+              onOpenShareModal();
+            }}
+            className={`hw-btn ${shareModalOpen ? "is-selected" : ""}`}
+            style={{
+              padding: "4px 9px",
+              fontSize: 12,
+              fontWeight: 600,
+              display: "flex",
+              alignItems: "center",
+              gap: 5,
+              whiteSpace: "nowrap",
+              color: shareModalOpen ? "#E8CFA4" : undefined,
+            }}
+            title={
+              locale === "vi"
+                ? "Chia sẻ liên kết trò chơi & ủng hộ tác giả"
+                : "Share game link & support creator"
+            }
+          >
+            <svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1">
+              <circle cx="18" cy="5" r="3" />
+              <circle cx="6" cy="12" r="3" />
+              <circle cx="18" cy="19" r="3" />
+              <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
+              <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
+            </svg>
+            <span>{locale === "vi" ? "Chia sẻ" : "Share"}</span>
           </button>
 
           {mode === "create" && (

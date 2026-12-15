@@ -51,6 +51,52 @@ export function deleteCustomSong(id: string): CustomSongDraft[] {
   return updated;
 }
 
+export function exportCustomSongsJson(songs: CustomSongDraft[]): string {
+  return JSON.stringify(
+    {
+      format: "orbital_chime_personal_songs_v1",
+      exportedAt: new Date().toISOString(),
+      songs,
+    },
+    null,
+    2
+  );
+}
+
+export function parseImportedSongsJson(rawText: string): CustomSongDraft[] {
+  const parsed = JSON.parse(rawText) as unknown;
+  const list = Array.isArray(parsed)
+    ? parsed
+    : parsed && typeof parsed === "object" && Array.isArray((parsed as { songs?: unknown[] }).songs)
+      ? (parsed as { songs: unknown[] }).songs
+      : [];
+  const valid: CustomSongDraft[] = [];
+  for (let i = 0; i < list.length && valid.length < 100; i++) {
+    const item = list[i] as Partial<CustomSongDraft> | null;
+    if (!item || typeof item !== "object") continue;
+    const rawId = typeof item.id === "string" && item.id.trim() ? item.id.trim() : `import_${Date.now()}_${i}`;
+    const safeId = rawId.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 120) || `import_${Date.now()}_${i}`;
+    const title = typeof item.title === "string" && item.title.trim() ? item.title.trim().slice(0, 120) : "Imported Song";
+    const bpm = Math.max(40, Math.min(240, Math.round(Number(item.bpm) || 108)));
+    const loopBeats = Math.max(4, Math.min(128, Math.round(Number(item.loopBeats) || 16)));
+    valid.push({
+      id: safeId,
+      title,
+      bpm,
+      loopBeats,
+      gridStep: item.gridStep === 0.25 ? 0.25 : 0.5,
+      leadVoice: item.leadVoice ?? "piano",
+      bassVoice: item.bassVoice ?? "bass",
+      melodyNotes: Array.isArray(item.melodyNotes) ? item.melodyNotes.slice(0, 512) : [],
+      harmonyNotes: Array.isArray(item.harmonyNotes) ? item.harmonyNotes.slice(0, 512) : [],
+      bassNotes: Array.isArray(item.bassNotes) ? item.bassNotes.slice(0, 512) : [],
+      drumNotes: Array.isArray(item.drumNotes) ? item.drumNotes.slice(0, 512) : [],
+      createdAt: typeof item.createdAt === "number" ? item.createdAt : Date.now() - i * 1000,
+    });
+  }
+  return valid;
+}
+
 export function draftToMarbleSongDef(draft: CustomSongDraft): MarbleSongDef {
   return convertDraftToMarbleSong(draft);
 }

@@ -1,0 +1,199 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private per-user workspace profile tracking personal song migration state without storing PII.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80,
+          "description": "Optional non-PII display label for the user."
+        },
+        "creatorPackImported": {
+          "type": "boolean",
+          "description": "One-time flag indicating whether the creator's personal copyrighted archive has already been migrated."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile document was created (immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest update."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "creatorPackImported",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserSong": {
+      "title": "UserSong",
+      "description": "Private user-created marble song stored exclusively inside the owner's personal song library.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique song identifier matching the document ID."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Song display title."
+        },
+        "bpm": {
+          "type": "number",
+          "description": "Tempo in beats per minute (40 to 240)."
+        },
+        "loopBeats": {
+          "type": "number",
+          "description": "Loop length in beats (4 to 128)."
+        },
+        "gridStep": {
+          "type": "number",
+          "enum": [0.25, 0.5],
+          "description": "Quantization grid step in beats."
+        },
+        "leadVoice": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "enum": [
+            "marimba",
+            "brass",
+            "ceramic",
+            "bass",
+            "piano",
+            "feltPiano",
+            "harp",
+            "kalimba",
+            "celesta",
+            "guitar",
+            "vibraphone",
+            "electricPiano",
+            "strings",
+            "koto",
+            "musicBox",
+            "synthLead",
+            "subBass"
+          ],
+          "description": "Default melodic instrument voice."
+        },
+        "bassVoice": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "enum": [
+            "marimba",
+            "brass",
+            "ceramic",
+            "bass",
+            "piano",
+            "feltPiano",
+            "harp",
+            "kalimba",
+            "celesta",
+            "guitar",
+            "vibraphone",
+            "electricPiano",
+            "strings",
+            "koto",
+            "musicBox",
+            "synthLead",
+            "subBass"
+          ],
+          "description": "Default bass instrument voice."
+        },
+        "melodyNotes": {
+          "type": "array",
+          "description": "Bounded list (<= 512) of { beat, midi } lead melody notes."
+        },
+        "harmonyNotes": {
+          "type": "array",
+          "description": "Bounded list (<= 512) of { beat, midi } harmony notes."
+        },
+        "bassNotes": {
+          "type": "array",
+          "description": "Bounded list (<= 512) of { beat, midi } bass notes."
+        },
+        "drumNotes": {
+          "type": "array",
+          "description": "Bounded list (<= 512) of { beat, drum } percussion notes."
+        },
+        "source": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "enum": ["custom", "midi", "mp3", "creator_vault", "imported"],
+          "description": "Origin of the personal song draft."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the song was created (immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest edit."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "title",
+        "bpm",
+        "loopBeats",
+        "gridStep",
+        "leadVoice",
+        "bassVoice",
+        "melodyNotes",
+        "harmonyNotes",
+        "bassNotes",
+        "drumNotes",
+        "source",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Owner-only user profile and one-time creator migration flag."
+    },
+    "/users/{userId}/songs/{songId}": {
+      "schema": {
+        "$ref": "#/entities/UserSong"
+      },
+      "description": "Private personal songs ('Bản nhạc bản thân tạo') belonging strictly to {userId}."
+    }
+  }
+}
