@@ -32,7 +32,13 @@ import {
   recordWorldReactiveHit,
 } from "./theme/worldMechanics.ts";
 import { onAuthStateChanged, type User } from "firebase/auth";
-import { auth, signInWithGoogle, signOutUser } from "./firebase.ts";
+import {
+  auth,
+  formatAuthError,
+  resolveGoogleRedirectResult,
+  signInWithGoogle,
+  signOutUser,
+} from "./firebase.ts";
 import { isVerifiedCreatorEmail } from "./data/creatorPersonalSongs.ts";
 import {
   deleteUserSongCloud,
@@ -953,9 +959,17 @@ export const App: React.FC = () => {
     }
   }, [reverbAmount, delayAmount]);
 
+  const localeRef = useRef(locale);
+  localeRef.current = locale;
+
   // Private per-user Firebase Auth & Firestore personal song library sync
   useEffect(() => {
     let active = true;
+    void resolveGoogleRedirectResult().catch((err) => {
+      if (!active) return;
+      const friendly = formatAuthError(err, localeRef.current);
+      if (friendly) setAuthError(friendly);
+    });
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       if (!active) return;
       setAuthUser(user);
@@ -998,13 +1012,9 @@ export const App: React.FC = () => {
     setCloudSyncBusy(true);
     void signInWithGoogle()
       .catch((err) => {
-        const msg = err instanceof Error ? err.message : String(err);
-        if (!msg.includes("popup-closed-by-user")) {
-          setAuthError(
-            locale === "vi"
-              ? "Đăng nhập chưa hoàn tất. Vui lòng thử lại."
-              : "Sign-in did not complete. Please try again."
-          );
+        const friendly = formatAuthError(err, locale);
+        if (friendly) {
+          setAuthError(friendly);
         }
       })
       .finally(() => {

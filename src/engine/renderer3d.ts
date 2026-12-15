@@ -1525,10 +1525,10 @@ export class OrbitalRenderer3D {
         ior: 1.54,
         specularIntensity: 1.0,
         specularColor: new THREE.Color(0xffffff),
-        clearcoat: 0.85,
-        clearcoatRoughness: 0.06,
+        clearcoat: 0.46,
+        clearcoatRoughness: 0.14,
         envMap: this.envTexture,
-        envMapIntensity: 1.48,
+        envMapIntensity: 1.42,
         fog: false,
       });
       applyTonewoodShader(woodMat, {
@@ -1544,46 +1544,58 @@ export class OrbitalRenderer3D {
       return woodMat;
     }
 
-    // Razor-clean dual-layer piano-lacquer finish: deep pigmented basecoat under mirror clearcoat
-    const isMirrorLacquer = barStyle === "murano_crystal" || barStyle === "aurora_ribbon";
-    const roughMul =
-      barStyle === "kintsugi_stone"
-        ? 0.42
-        : barStyle === "celadon_porcelain"
-          ? 0.18
-          : barStyle === "aurora_ribbon"
-            ? 0.14
-            : 0.14; // deep pigmented basecoat beneath mirror clearcoat: 1.0
+    // Rich jewel / ceramic / honed-stone PBR finish (tinted specular avoids AgX milky washout)
+    const isCrystal = barStyle === "murano_crystal" || barStyle === "aurora_ribbon";
+    const isStone = barStyle === "kintsugi_stone";
+    const isPorcelain = barStyle === "celadon_porcelain";
 
-    const normalAmt =
-      barStyle === "kintsugi_stone"
-        ? 0.36
-        : barStyle === "celadon_porcelain"
-          ? 0.12
-          : 0.0;
+    const roughMul = isStone
+      ? 0.48
+      : isPorcelain
+        ? 0.14
+        : barStyle === "aurora_ribbon"
+          ? 0.085
+          : 0.095;
+
+    const normalAmt = isStone ? 0.45 : isPorcelain ? 0.16 : 0.11;
+    const metalAmt =
+      barStyle === "aurora_ribbon"
+        ? 0.42
+        : barStyle === "murano_crystal"
+          ? 0.34
+          : isPorcelain
+            ? 0.08
+            : spec.metalness;
+    const coatAmt = isStone ? 0.18 : isPorcelain ? 0.86 : 0.82;
+    const coatRough = isStone ? 0.28 : isPorcelain ? 0.03 : 0.024;
+    const envMul = isCrystal ? 1.68 : isPorcelain ? 1.38 : 1.05;
+    const specCol = new THREE.Color(tone.litHex).lerp(
+      new THREE.Color(0xffffff),
+      isCrystal ? 0.24 : isPorcelain ? 0.42 : 0.5
+    );
 
     const mat = new THREE.MeshPhysicalMaterial({
       color: tone.baseHex,
-      map: isMirrorLacquer ? null : maps.map,
-      roughnessMap: isMirrorLacquer ? null : maps.roughnessMap,
-      normalMap: isMirrorLacquer ? null : maps.normalMap,
+      map: isCrystal ? null : maps.map,
+      roughnessMap: maps.roughnessMap,
+      normalMap: maps.normalMap,
       normalScale: new THREE.Vector2(normalAmt, normalAmt),
       emissive: new THREE.Color(tone.emissiveHex),
       emissiveIntensity: 0,
       roughness: roughMul,
-      metalness: isMirrorLacquer ? 0.0 : spec.metalness,
-      clearcoat: barStyle === "kintsugi_stone" ? 0.92 : 1.0,
-      clearcoatRoughness: isMirrorLacquer ? 0.018 : Math.max(0.018, spec.clearcoatRoughness),
-      iridescence: barStyle === "aurora_ribbon" ? spec.iridescence : 0.06,
-      iridescenceIOR: 1.48,
-      ior: isMirrorLacquer ? 1.54 : spec.ior,
-      specularIntensity: isMirrorLacquer ? 0.58 : 0.78,
-      specularColor: new THREE.Color(0xffffff),
+      metalness: metalAmt,
+      clearcoat: coatAmt,
+      clearcoatRoughness: coatRough,
+      iridescence: barStyle === "aurora_ribbon" ? spec.iridescence : isCrystal ? 0.22 : 0.04,
+      iridescenceIOR: 1.54,
+      ior: isCrystal ? 1.68 : spec.ior,
+      specularIntensity: isStone ? 0.52 : 0.92,
+      specularColor: specCol,
       transparent: false,
       opacity: 1.0,
       depthWrite: true,
       envMap: this.envTexture,
-      envMapIntensity: isMirrorLacquer ? 0.72 : spec.envMapIntensity * 0.68,
+      envMapIntensity: envMul,
       fog: false,
     });
 
@@ -2274,7 +2286,21 @@ export class OrbitalRenderer3D {
             : activeImpactStyle === "zen_whisper"
               ? 0.72
               : 0.92) * brightAtten;
-        const restEmissive = this.isBrightWorld ? 0.0 : 0.03;
+        const isJewelStyle =
+          activeBarStyle === "murano_crystal" || activeBarStyle === "aurora_ribbon";
+        const isCraftStyle =
+          activeBarStyle === "celadon_porcelain" || activeBarStyle === "kintsugi_stone";
+        const restEmissive = this.isBrightWorld
+          ? isJewelStyle
+            ? 0.05
+            : isCraftStyle
+              ? 0.02
+              : 0.0
+          : isJewelStyle
+            ? 0.15
+            : isCraftStyle
+              ? 0.08
+              : 0.04;
         bodyMat.emissiveIntensity = isSel
           ? Math.max(0.36, restEmissive + bulbEase * emissiveMul)
           : restEmissive + bulbEase * emissiveMul;
