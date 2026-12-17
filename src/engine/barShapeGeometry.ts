@@ -158,7 +158,8 @@ export function getBarShapeDimensions(
   _depth: number,
   shape: BarShapeId,
   halfLen = 60,
-  isStructuralWall = false
+  isStructuralWall = false,
+  isStudioBlock = false
 ): BarShapeDimensions {
   const ht = Math.max(1.65, Math.min(2.35, halfThick * 0.34));
   const clampedHalfLen = Math.max(18, halfLen);
@@ -174,6 +175,22 @@ export function getBarShapeDimensions(
       widthX: clampedHalfLen * 2,
       topY,
       bottomY,
+      frontZ,
+      backZ,
+      lengthZ: frontZ - backZ,
+    };
+  }
+
+  // Cycles-style chunky rectangular studio musical block facing viewer on long twin chrome pins
+  if (isStudioBlock) {
+    const halfX = THREE.MathUtils.clamp(clampedHalfLen * 0.88, 22, 34);
+    const backZ = -10;
+    const frontZ = 14;
+    return {
+      halfX,
+      widthX: halfX * 2,
+      topY: 7.4,
+      bottomY: -7.4,
       frontZ,
       backZ,
       lengthZ: frontZ - backZ,
@@ -434,13 +451,14 @@ export function buildBarShapeGeometry(
   halfThick: number,
   depth: number,
   shape: BarShapeId,
-  _style: BarStyleId,
+  style: BarStyleId,
   isStructuralWall = false
 ): THREE.BufferGeometry {
-  const dim = getBarShapeDimensions(halfThick, depth, shape, halfLen, isStructuralWall);
-  const bevelSize = shape === "crystal_prism" ? 0.52 : shape === "piano_key" ? 0.34 : 0.42;
-  const bevelThick = shape === "crystal_prism" ? 0.48 : 0.36;
-  return extrudeShelfPlankAlongY(dim, shape, bevelSize, bevelThick);
+  const isStudioBlock = style === "studio_obsidian" && !isStructuralWall;
+  const dim = getBarShapeDimensions(halfThick, depth, shape, halfLen, isStructuralWall, isStudioBlock);
+  const bevelSize = isStudioBlock ? 0.95 : shape === "crystal_prism" ? 0.52 : shape === "piano_key" ? 0.34 : 0.42;
+  const bevelThick = isStudioBlock ? 0.85 : shape === "crystal_prism" ? 0.48 : 0.36;
+  return extrudeShelfPlankAlongY(dim, isStudioBlock ? "neon_plinth" : shape, bevelSize, bevelThick);
 }
 
 /**

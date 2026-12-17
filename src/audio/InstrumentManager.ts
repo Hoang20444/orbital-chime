@@ -63,6 +63,7 @@ export class InstrumentManager {
   private reverbBus: StudioReverbBus | null = null;
   private delayBus: StereoDelayBus | null = null;
   private masterProcessor: MasterProcessor | null = null;
+  private recordingDest: MediaStreamAudioDestinationNode | null = null;
   private analyser: AnalyserNode | null = null;
   private mixer: TrackMixer | null = null;
   private noiseBuffer: AudioBuffer | null = null;
@@ -145,6 +146,16 @@ export class InstrumentManager {
 
   public getCurrentTime(): number {
     return this.contextManager.getCurrentTime();
+  }
+
+  public getRecordingAudioStream(): MediaStream | null {
+    const ctx = this.unlock();
+    if (!ctx || !this.masterProcessor) return null;
+    if (!this.recordingDest && typeof ctx.createMediaStreamDestination === "function") {
+      this.recordingDest = ctx.createMediaStreamDestination();
+      this.masterProcessor.outputNode.connect(this.recordingDest);
+    }
+    return this.recordingDest ? this.recordingDest.stream : null;
   }
 
   public getFrequencyBinCount(): number {

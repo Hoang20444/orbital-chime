@@ -10,7 +10,7 @@ import {
 } from "./backgroundThemes.ts";
 import { paintWorldBackdrop2D } from "./worlds/worldPainters2d.ts";
 
-const THEME_STORAGE_KEY = "orbital_chime_bg_theme_v3";
+const THEME_STORAGE_KEY = "orbital_chime_bg_theme_v4";
 const QUALITY_STORAGE_KEY = "orbital_chime_gfx_quality_v1";
 const BACKDROP_MODE_STORAGE_KEY = "orbital_chime_backdrop_mode_v1";
 const TRANSITION_SEC = 0.52;
@@ -96,7 +96,7 @@ function detectPreferLiteQuality(): boolean {
     const reducedMotion =
       typeof window.matchMedia === "function" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (cores <= 6 || mem <= 4 || isSmallScreen || reducedMotion) {
+    if (cores <= 4 || mem <= 4 || reducedMotion || (isSmallScreen && cores <= 6)) {
       return true;
     }
   } catch {

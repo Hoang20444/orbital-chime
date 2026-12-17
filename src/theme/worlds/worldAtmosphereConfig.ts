@@ -27,6 +27,12 @@ const DEFAULT_ATMO: WorldAtmosphereSpec = {
 };
 
 const WORLD_ATMOSPHERES: Partial<Record<BackgroundThemeId, WorldAtmosphereSpec>> = {
+  studio_slate_wall: {
+    sunDirection: [-0.20, 0.28, 0.94],
+    fogHex: 0x6f8198,
+    fogDensity: 0.00006,
+    agxExposureScale: 1.04,
+  },
   sakura_sanctuary: {
     sunDirection: [0.38, 0.52, 0.76],
     fogHex: 0xe4ccd6,

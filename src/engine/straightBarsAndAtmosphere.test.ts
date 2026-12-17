@@ -33,7 +33,7 @@ const ALL_BAR_STYLES = Object.keys(BAR_STYLE_SPECS) as BarStyleId[];
 const ALL_BAR_SHAPES = BAR_SHAPE_OPTIONS.map((o) => o.id) as BarShapeId[];
 
 test("all bar styles enforce strictly zero archRatio", () => {
-  assert.equal(ALL_BAR_STYLES.length, 6);
+  assert.equal(ALL_BAR_STYLES.length, 7);
   for (const style of ALL_BAR_STYLES) {
     assert.equal(
       BAR_STYLE_SPECS[style].archRatio,
@@ -197,9 +197,9 @@ test("every world theme has a valid atmosphere specification", () => {
   }
 });
 
-test("Focus Stage architecture keeps all 22 worlds recessed, uncluttered, and calm by default", () => {
-  assert.equal(DEFAULT_BACKGROUND_THEME_ID, "vinyl_memories");
-  assert.equal(BACKGROUND_THEMES.length, 22);
+test("Focus Stage architecture keeps all 23 worlds recessed, uncluttered, and calm by default", () => {
+  assert.equal(DEFAULT_BACKGROUND_THEME_ID, "studio_slate_wall");
+  assert.equal(BACKGROUND_THEMES.length, 23);
 
   for (const theme of BACKGROUND_THEMES) {
     const focus = computeFocusStageParams(theme.id, "focus");
@@ -268,9 +268,11 @@ test("all 6 bar styles use vibrant, high-chroma emissive colors (never washed-ou
   }
 });
 
-test("default style uses luminous crystal orb and glossy crystal bar finish", () => {
-  assert.equal(DEFAULT_INSTRUMENT_STYLE.ballStyle, "murano_orb");
-  assert.equal(DEFAULT_INSTRUMENT_STYLE.barStyle, "murano_crystal");
+test("default style uses Studio Obsidian graphic bars, swirl glass marble, twin chrome pins & clean Murano preset", () => {
+  assert.equal(DEFAULT_INSTRUMENT_STYLE.ballStyle, "glass_swirl");
+  assert.equal(DEFAULT_INSTRUMENT_STYLE.barStyle, "studio_obsidian");
+  assert.equal(DEFAULT_INSTRUMENT_STYLE.hardwareStyle, "twin_chrome");
+  assert.equal(DEFAULT_INSTRUMENT_STYLE.trailStyle, "none");
   const crystal = BAR_STYLE_SPECS.murano_crystal;
   assert.equal(crystal.clearcoat, 1.0);
   assert.ok(crystal.roughness <= 0.06, `Expected glossy crystal roughness <= 0.06, got ${crystal.roughness}`);

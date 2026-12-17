@@ -1,4 +1,5 @@
 export type BackgroundThemeId =
+  | "studio_slate_wall"
   | "sakura_sanctuary"
   | "vinyl_memories"
   | "abyssal_bloom"
@@ -105,7 +106,7 @@ export interface BackgroundThemeConfig {
   transitionColorHex: string;
 }
 
-export const DEFAULT_BACKGROUND_THEME_ID: BackgroundThemeId = "vinyl_memories";
+export const DEFAULT_BACKGROUND_THEME_ID: BackgroundThemeId = "studio_slate_wall";
 
 const DARK_READABILITY: WorldReadabilitySpec = {
   luminance: "dark",
@@ -153,6 +154,59 @@ const BRIGHT_READABILITY: WorldReadabilitySpec = {
 };
 
 export const BACKGROUND_THEMES: readonly BackgroundThemeConfig[] = [
+  {
+    id: "studio_slate_wall",
+    number: "00",
+    category: "architecture",
+    isSignature: true,
+    nameEn: "Studio Slate Wall",
+    nameVi: "Tường Studio Tối Giản",
+    taglineEn: "Matte slate plaster · Twin chrome pins · Soft Cycles shadows",
+    taglineVi: "Tường xám lam mờ · Chốt chrome đôi · Đổ bóng studio mềm",
+    descriptionEn:
+      "Minimalist architectural matte-slate studio wall lit by diffused overhead softboxes so dark obsidian bars, twin chrome pins, grounded wall shadows, and neon impact flashes pop with photographic clarity.",
+    descriptionVi:
+      "Bức tường kiến trúc xám-lam mờ phong cách studio Cycles với ánh sáng khuếch tán mềm, làm nổi bật tuyệt đối thanh nhạc obsidian, chốt kim loại đôi, bóng đổ sát tường và ánh sáng bùng nổ khi chạm.",
+    moodEn: "Photorealistic Studio",
+    moodVi: "Studio Tối Giản",
+    accentHex: "#58D5FF",
+    swatches: ["#7C8FA6", "#6D8097", "#232836", "#58D5FF"],
+    gradient: {
+      x0: 0,
+      y0: 0,
+      x1: 0.25,
+      y1: 1,
+      stops: [
+        { offset: 0, color: "#7F91A8" },
+        { offset: 0.38, color: "#73859C" },
+        { offset: 0.74, color: "#687A91" },
+        { offset: 1, color: "#5E7087" },
+      ],
+    },
+    vignette: {
+      midRgba: "rgba(42, 54, 70, 0.05)",
+      edgeRgba: "rgba(28, 38, 52, 0.24)",
+      innerRadiusRatio: 0.46,
+    },
+    lighting: {
+      hemiSkyHex: 0xdfe9f5,
+      hemiGroundHex: 0x5c6d82,
+      hemiIntensity: 1.05,
+      sunHex: 0xfbfdff,
+      sunIntensity: 1.48,
+      rimHex: 0xb6d0ea,
+      rimIntensity: 0.48,
+      warmHex: 0xe6dfd6,
+      warmIntensity: 0.26,
+      shadowHex: 0x16202e,
+      shadowOpacity: 0.36,
+      exposure: 1.02,
+      wallSpillOpacityScale: 1.15,
+    },
+    readability: MEDIUM_READABILITY,
+    driftSpeed: 0.15,
+    transitionColorHex: "#72849B",
+  },
   {
     id: "sakura_sanctuary",
     number: "01",
