@@ -537,19 +537,71 @@ function createAbyssalBloom(quality: GraphicsQuality): WorldDiorama3D {
   };
 }
 
+function createStudioSlateWall(_quality: GraphicsQuality): WorldDiorama3D {
+  const group = new THREE.Group();
+  const backdropMaterial = createBackdropMaterial("studio_slate_wall");
+  const shaderMats: THREE.ShaderMaterial[] = [backdropMaterial];
+
+  // Recessed minimalist matte architectural studio panels (keeps z <= -220 cleanly behind playfield)
+  const backPanelMat = makeMatteArchitecturalMaterial(0x708299, {
+    roughness: 0.94,
+    metalness: 0.02,
+  });
+  const backPanel = new THREE.Mesh(new THREE.PlaneGeometry(4200, 4200), backPanelMat);
+  backPanel.position.set(0, 0, -280);
+  markRole(backPanel, "landmark");
+  group.add(backPanel);
+
+  // Subtle architectural studio light-gradient wash plane
+  const lightWashMat = createVolumetricLightCurtainShader({
+    topHex: "#a7bcd4",
+    bottomHex: "#55667b",
+    slant: -0.22,
+    density: 2.2,
+    speed: 0.03,
+    opacity: 0.11,
+    additive: false,
+  });
+  shaderMats.push(lightWashMat);
+  const lightWash = new THREE.Mesh(new THREE.PlaneGeometry(3600, 3200), lightWashMat);
+  lightWash.position.set(0, 0, -240);
+  markRole(lightWash, "accent");
+  group.add(lightWash);
+
+  const setOpacity = makeOpacityController(group, shaderMats);
+
+  return {
+    id: "studio_slate_wall",
+    group,
+    backdropMaterial,
+    setOpacity,
+    update(_dt, clock, fx, fyThree) {
+      backdropMaterial.uniforms.uTime.value = clock;
+      lightWashMat.uniforms.uTime.value = clock;
+      group.position.set(fx, fyThree, 0);
+    },
+    dispose() {
+      disposeObjectDeep(group);
+      backdropMaterial.dispose();
+    },
+  };
+}
+
 export function buildDioramaForWorld(
   id: BackgroundThemeId,
   quality: GraphicsQuality,
   mode: BackdropDensityMode = "focus"
 ): WorldDiorama3D {
   const diorama =
-    id === "sakura_sanctuary"
-      ? createSakuraSanctuary(quality)
-      : id === "vinyl_memories"
-        ? createVinylMemories(quality)
-        : id === "abyssal_bloom"
-          ? createAbyssalBloom(quality)
-          : buildDiverseDioramaForWorld(id, quality) ?? buildExtraDioramaForWorld(id, quality);
+    id === "studio_slate_wall"
+      ? createStudioSlateWall(quality)
+      : id === "sakura_sanctuary"
+        ? createSakuraSanctuary(quality)
+        : id === "vinyl_memories"
+          ? createVinylMemories(quality)
+          : id === "abyssal_bloom"
+            ? createAbyssalBloom(quality)
+            : buildDiverseDioramaForWorld(id, quality) ?? buildExtraDioramaForWorld(id, quality);
   applyWorldFocusStage(diorama.group, id, mode);
   return diorama;
 }

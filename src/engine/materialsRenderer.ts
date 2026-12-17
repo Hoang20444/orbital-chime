@@ -1090,6 +1090,9 @@ export function drawPremiumMarble(
           drawSparkle(p1.x + jitter, p1.y - jitter * 0.5, Math.max(1.2, r * 0.2 * f), `rgba(255, 218, 96, ${(f * 0.84).toFixed(3)})`);
         }
       }
+    } else if (trailStyle === "none") {
+      ctx.restore();
+      return;
     } else if (trailStyle === "minimal_pure") {
       for (let i = 1; i < count; i++) {
         const p0 = pts[i - 1];

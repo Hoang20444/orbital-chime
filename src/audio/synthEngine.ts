@@ -17,6 +17,10 @@ class SynthEngineFacade {
     return this.manager.getCurrentTime();
   }
 
+  public getRecordingAudioStream(): MediaStream | null {
+    return this.manager.getRecordingAudioStream();
+  }
+
   public getFrequencyBinCount(): number {
     return this.manager.getFrequencyBinCount();
   }

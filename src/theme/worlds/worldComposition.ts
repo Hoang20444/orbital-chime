@@ -362,6 +362,20 @@ const WORLD_COMPOSITION: Record<BackgroundThemeId, WorldCompositionProfile> = {
     focusFogMultiplier: 1.7,
     focusDesaturation: 0.34,
   },
+  studio_slate_wall: {
+    focusOpacity: 0.04,
+    focusModeVeilOpacity: 0.36,
+    focusRadius: 0.94,
+    detailScale: 0.8,
+    focusDetailScale: 0.38,
+    motionScale: 0.5,
+    focusMotionScale: 0.25,
+    audioResponse: 0.06,
+    focusPushZ: -160,
+    focusExpandXY: 1.14,
+    focusFogMultiplier: 1.35,
+    focusDesaturation: 0.18,
+  },
 };
 
 export function getWorldCompositionProfile(id: BackgroundThemeId): WorldCompositionProfile {

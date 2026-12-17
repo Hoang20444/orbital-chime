@@ -9,6 +9,7 @@ export type BarShapeId =
   | "slender_bar";
 
 export type BarStyleId =
+  | "studio_obsidian"
   | "murano_crystal"
   | "artisan_marimba"
   | "celadon_porcelain"
@@ -17,6 +18,7 @@ export type BarStyleId =
   | "aurora_ribbon";
 
 export type BallStyleId =
+  | "glass_swirl"
   | "obsidian_chrome"
   | "murano_orb"
   | "kintsugi_pearl"
@@ -25,6 +27,7 @@ export type BallStyleId =
   | "celestial_opal";
 
 export type TrailStyleId =
+  | "none"
   | "silk_ribbon"
   | "aurora_comet"
   | "helix_ribbon"
@@ -40,6 +43,7 @@ export type ImpactStyleId =
   | "zen_whisper";
 
 export type HardwareStyleId =
+  | "twin_chrome"
   | "atelier_brass"
   | "porcelain_jade"
   | "obsidian_gold"
@@ -135,11 +139,11 @@ export interface HardwareVisualSpec {
 
 export const DEFAULT_INSTRUMENT_STYLE: InstrumentStyleSelection = {
   barShape: "wall_shelf",
-  barStyle: "murano_crystal",
-  ballStyle: "murano_orb",
-  trailStyle: "silk_ribbon",
-  impactStyle: "golden_ripple",
-  hardwareStyle: "atelier_brass",
+  barStyle: "studio_obsidian",
+  ballStyle: "glass_swirl",
+  trailStyle: "none",
+  impactStyle: "zen_whisper",
+  hardwareStyle: "twin_chrome",
 };
 
 export const BAR_SHAPE_OPTIONS: readonly StyleOptionMeta<BarShapeId>[] = [
@@ -201,6 +205,15 @@ export const BAR_SHAPE_OPTIONS: readonly StyleOptionMeta<BarShapeId>[] = [
 
 export const BAR_STYLE_OPTIONS: readonly StyleOptionMeta<BarStyleId>[] = [
   {
+    id: "studio_obsidian",
+    nameEn: "Studio Obsidian Neon",
+    nameVi: "Obsidian Phát Sáng Studio",
+    descEn: "Matte satin obsidian blocks at rest that ignite with graphic equalizer, piano, LED & ECG neon glow on impact",
+    descVi: "Khối than chì vát cạnh tối giản khi nghỉ, bùng sáng rực rỡ họa tiết phím đàn/EQ/LED/nhịp tim ngay khi bi chạm",
+    swatches: ["#1C202B", "#4DF2FF", "#FF4DC4"],
+    accentHex: "#4DF2FF",
+  },
+  {
     id: "murano_crystal",
     nameEn: "Murano Blown Glass",
     nameVi: "Pha Lê Giọt Sương",
@@ -258,6 +271,15 @@ export const BAR_STYLE_OPTIONS: readonly StyleOptionMeta<BarStyleId>[] = [
 
 export const BALL_STYLE_OPTIONS: readonly StyleOptionMeta<BallStyleId>[] = [
   {
+    id: "glass_swirl",
+    nameEn: "Cat's-Eye Glass Swirl",
+    nameVi: "Bi Thủy Tinh Vân Xoáy",
+    descEn: "Photorealistic refractive crystal marble cradling vivid magenta, cyan & cobalt glass ribbons inside",
+    descVi: "Viên bi ve thủy tinh trong suốt chân thực với lõi dải màu hồng tím, lam ngọc & xanh dương xoáy khi lăn",
+    swatches: ["#3B7BFF", "#E838A8", "#5AE8FF"],
+    accentHex: "#62C8FF",
+  },
+  {
     id: "murano_orb",
     nameEn: "Luminous Crystal Orb",
     nameVi: "Ngọc Pha Lê Phát Sáng",
@@ -314,6 +336,15 @@ export const BALL_STYLE_OPTIONS: readonly StyleOptionMeta<BallStyleId>[] = [
 ];
 
 export const TRAIL_STYLE_OPTIONS: readonly StyleOptionMeta<TrailStyleId>[] = [
+  {
+    id: "none",
+    nameEn: "Pure Physical (No Trail)",
+    nameVi: "Thuần Vật Lý (Không Đuôi)",
+    descEn: "Clean Cycles-style physical glass ball motion with zero cartoon ribbons or sparks",
+    descVi: "Chuyển động viên bi vật lý chân thực tuyệt đối không vệt sao chổi hay hạt giả lập",
+    swatches: ["#8BA0B8", "#5B6E84", "#232A36"],
+    accentHex: "#8FA8C4",
+  },
   {
     id: "silk_ribbon",
     nameEn: "Luminous Comet Silk",
@@ -420,6 +451,15 @@ export const IMPACT_STYLE_OPTIONS: readonly StyleOptionMeta<ImpactStyleId>[] = [
 
 export const HARDWARE_STYLE_OPTIONS: readonly StyleOptionMeta<HardwareStyleId>[] = [
   {
+    id: "twin_chrome",
+    nameEn: "Twin Chrome Studio Pins",
+    nameVi: "Chốt Chrome Đôi Studio",
+    descEn: "Ultra-slim parallel stainless steel wall rods with spherical chrome wall sockets & fine wire dual rails",
+    descVi: "Cặp thanh thép chrome mảnh song song gắn chốt cầu trên tường kèm đường ray dây kim loại tinh tế",
+    swatches: ["#DCE4EE", "#8A98AA", "#2A3240"],
+    accentHex: "#CBD7E6",
+  },
+  {
     id: "atelier_brass",
     nameEn: "Atelier Brushed Brass",
     nameVi: "Đồng Thủ Công",
@@ -458,6 +498,23 @@ export const HARDWARE_STYLE_OPTIONS: readonly StyleOptionMeta<HardwareStyleId>[]
 ];
 
 export const STYLE_COLLECTIONS: readonly StyleCollectionPreset[] = [
+  {
+    id: "studio_cycles",
+    nameEn: "Studio Obsidian Cycles",
+    nameVi: "Studio Obsidian Tối Giản",
+    descEn: "Dark beveled obsidian graphic bars on twin chrome pins, refractive swirl glass marble & clean physical motion",
+    descVi: "Thanh obsidian tối giản bùng sáng neon khi chạm trên chốt chrome đôi, bi thủy tinh vân xoáy & chuyển động thuần vật lý",
+    swatches: ["#1C202B", "#4DF2FF", "#FFE838", "#FF4DC4"],
+    accentHex: "#4DF2FF",
+    selection: {
+      barShape: "wall_shelf",
+      barStyle: "studio_obsidian",
+      ballStyle: "glass_swirl",
+      trailStyle: "none",
+      impactStyle: "zen_whisper",
+      hardwareStyle: "twin_chrome",
+    },
+  },
   {
     id: "murano_atelier",
     nameEn: "Murano Dew Glass",
@@ -563,6 +620,30 @@ export const STYLE_COLLECTIONS: readonly StyleCollectionPreset[] = [
 ];
 
 export const BAR_STYLE_SPECS: Record<BarStyleId, BarStyleVisualSpec> = {
+  studio_obsidian: {
+    id: "studio_obsidian",
+    textureKind: "kintsugi",
+    roughness: 0.30,
+    metalness: 0.14,
+    clearcoat: 0.58,
+    clearcoatRoughness: 0.16,
+    iridescence: 0.0,
+    opacity: 1.0,
+    ior: 1.54,
+    bumpScale: 0.04,
+    envMapIntensity: 1.35,
+    hasDewdropCharm: false,
+    hasEndFerrule: false,
+    archRatio: 0,
+    tones: [
+      { id: "obs_cyan", baseHex: 0x1a1e28, litHex: 0x62f4ff, emissiveHex: 0x3ae8ff, coreHex: 0xe6fdff, collarHex: 0xcfd9e6, css: "#42EEFF", topCss: "#262C3B", midCss: "#1A1E28", botCss: "#11141C", edgeCss: "#0A0C12", rgb: "66, 238, 255" },
+      { id: "obs_solar", baseHex: 0x1c1f29, litHex: 0xfff058, emissiveHex: 0xffdf24, coreHex: 0xfffce0, collarHex: 0xcfd9e6, css: "#FFE436", topCss: "#292D3C", midCss: "#1C1F29", botCss: "#12151D", edgeCss: "#0B0D13", rgb: "255, 228, 54" },
+      { id: "obs_mint", baseHex: 0x19202a, litHex: 0x5effb2, emissiveHex: 0x22f08e, coreHex: 0xe4fff2, collarHex: 0xcfd9e6, css: "#30F59A", topCss: "#252E3C", midCss: "#19202A", botCss: "#10151D", edgeCss: "#090C12", rgb: "48, 245, 154" },
+      { id: "obs_violet", baseHex: 0x1d1d2b, litHex: 0xd07aff, emissiveHex: 0xb23cff, coreHex: 0xf7e8ff, collarHex: 0xcfd9e6, css: "#BC4DFF", topCss: "#2B2B3F", midCss: "#1D1D2B", botCss: "#13131F", edgeCss: "#0B0B14", rgb: "188, 77, 255" },
+      { id: "obs_magenta", baseHex: 0x1f1c29, litHex: 0xff78d4, emissiveHex: 0xff3ab8, coreHex: 0xffe8f7, collarHex: 0xcfd9e6, css: "#FF4BC4", topCss: "#2E293C", midCss: "#1F1C29", botCss: "#14121C", edgeCss: "#0C0A12", rgb: "255, 75, 196" },
+      { id: "obs_cobalt", baseHex: 0x181f2c, litHex: 0x6ec2ff, emissiveHex: 0x369eff, coreHex: 0xe6f4ff, collarHex: 0xcfd9e6, css: "#48A8FF", topCss: "#242D40", midCss: "#181F2C", botCss: "#10141F", edgeCss: "#090C14", rgb: "72, 168, 255" },
+    ],
+  },
   murano_crystal: {
     id: "murano_crystal",
     textureKind: "crystal",
@@ -710,6 +791,22 @@ export const BAR_STYLE_SPECS: Record<BarStyleId, BarStyleVisualSpec> = {
 };
 
 export const HARDWARE_STYLE_SPECS: Record<HardwareStyleId, HardwareVisualSpec> = {
+  twin_chrome: {
+    id: "twin_chrome",
+    textureKind: "brushed_metal",
+    collarHex: 0xd8e1ec,
+    domeHex: 0x262c3a,
+    domeLitHex: 0x62f4ff,
+    prismHex: 0x2a3142,
+    prismLitHex: 0xffdf24,
+    railPrimaryHex: 0xbcc8d8,
+    railTrimHex: 0x62f4ff,
+    emitterFaceHex: 0x181d28,
+    accentCss: "#CBD7E6",
+    metalness: 0.96,
+    roughness: 0.16,
+    clearcoat: 0.25,
+  },
   atelier_brass: {
     id: "atelier_brass",
     textureKind: "brushed_metal",
@@ -893,7 +990,7 @@ export function findMatchingCollectionId(
   return null;
 }
 
-const STORAGE_KEY = "orbital_chime_instrument_style_v3";
+const STORAGE_KEY = "orbital_chime_instrument_style_v4";
 
 export class InstrumentStyleManager {
   private applied: InstrumentStyleSelection;

@@ -15,6 +15,7 @@ import {
   type StemChannelState,
 } from "./components/StemMixerSheet.tsx";
 import { CommunityLaunchModal } from "./components/CommunityLaunchModal.tsx";
+import { ShowcaseOverlay } from "./components/ShowcaseOverlay.tsx";
 import { TopBar } from "./components/TopBar.tsx";
 import { backgroundThemeManager } from "./theme/BackgroundThemeManager.ts";
 import {
@@ -305,6 +306,21 @@ export const App: React.FC = () => {
   const [autoFollowCycle, setAutoFollowCycle] = useState(true);
   const [cinematicCam, setCinematicCam] = useState(false);
   const [cinemaMode, setCinemaMode] = useState(false);
+  const [singleHeroMode, setSingleHeroMode] = useState<boolean>(() => {
+    if (typeof window !== "undefined") {
+      const p = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+      if (p.get("solo") === "0") return false;
+      if (p.get("solo") === "1") return true;
+    }
+    return true;
+  });
+  const [shortsFrameMode, setShortsFrameMode] = useState<boolean>(() => {
+    if (typeof window !== "undefined") {
+      const p = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+      return p.get("shorts") === "1";
+    }
+    return false;
+  });
   const [hudIdleHidden, setHudIdleHidden] = useState(false);
   const [favoriteIds, setFavoriteIds] = useState<string[]>(() => {
     try {
@@ -398,6 +414,10 @@ export const App: React.FC = () => {
   stemStatesRef.current = stemStates;
   const cinemaModeRef = useRef(cinemaMode);
   cinemaModeRef.current = cinemaMode;
+  const singleHeroModeRef = useRef(singleHeroMode);
+  singleHeroModeRef.current = singleHeroMode;
+  const shortsFrameModeRef = useRef(shortsFrameMode);
+  shortsFrameModeRef.current = shortsFrameMode;
   const [isMobile, setIsMobile] = useState<boolean>(() =>
     typeof window !== "undefined" ? window.innerWidth <= 768 : false
   );
@@ -1474,6 +1494,10 @@ export const App: React.FC = () => {
         setCinemaMode((v) => !v);
       } else if (e.key.toLowerCase() === "k") {
         setCinematicCam((v) => !v);
+      } else if (e.key.toLowerCase() === "h") {
+        setSingleHeroMode((v) => !v);
+      } else if (e.key.toLowerCase() === "v") {
+        setShortsFrameMode((v) => !v);
       } else if (e.key === "Escape") {
         if (cinemaModeRef.current) setCinemaMode(false);
         setStemMixerOpen(false);
@@ -1744,8 +1768,16 @@ export const App: React.FC = () => {
         // 2) Single-locked mode: tracks a manually chosen marble
         // 3) Ensemble Parallel mode (default): frames all active parallel marbles together
         const cam = cameraRef.current;
+        const primaryHeroChannel =
+          modeRef.current === "songs" && singleHeroModeRef.current
+            ? world.emitters[0]?.trackChannel ?? "melody"
+            : null;
         if (followBallRef.current) {
-          const marbles = world.marbles;
+          const allMarbles = world.marbles;
+          const heroFiltered = primaryHeroChannel
+            ? allMarbles.filter((m) => !m.trackChannel || m.trackChannel === primaryHeroChannel)
+            : allMarbles;
+          const marbles = heroFiltered.length > 0 ? heroFiltered : allMarbles;
           const alpha = isPlayingRef.current ? accumulator / FIXED_DT : 1;
 
           if (marbles.length > 0) {
@@ -1967,6 +1999,7 @@ export const App: React.FC = () => {
             r3d.setReducedMotion(reducedMotionRef.current);
             r3d.setCameraViewMode(cameraViewModeRef.current);
             r3d.setCinematicCamEnabled(cinematicCamRef.current);
+            r3d.setFocusChannelOnly(primaryHeroChannel);
             // Compute muted stem set for gentle 3D bar visual dimming
             const stMap = stemStatesRef.current;
             const stKeys = Object.keys(stMap);
@@ -2672,12 +2705,30 @@ export const App: React.FC = () => {
     backgroundThemeManager.setQuality(next);
   };
 
+  const activeSongDisplayTitle = (() => {
+    if (!activeSongId) return mode === "create" ? (locale === "vi" ? "Sáng tạo" : "Sandbox") : "";
+    const builtIn = MARBLE_SONGS.find((s) => s.id === activeSongId);
+    if (builtIn) return locale === "vi" ? builtIn.titleVi : builtIn.titleEn;
+    const custom = customSongs.find((c) => c.id === activeSongId);
+    if (custom) return custom.title;
+    return "";
+  })();
+
   return (
     <div
       data-active-world={activeWorldId}
       data-bar-style={activeBarStyle}
       data-world-fx={worldPhysicsEnabled ? "on" : "off"}
-      style={{ position: "relative", width: "100%", height: "100dvh" }}
+      style={{
+        position: "relative",
+        width: "100%",
+        height: "100dvh",
+        backgroundColor: shortsFrameMode ? "#0d1118" : undefined,
+        display: shortsFrameMode ? "flex" : undefined,
+        alignItems: shortsFrameMode ? "center" : undefined,
+        justifyContent: shortsFrameMode ? "center" : undefined,
+        overflow: "hidden",
+      }}
     >
       <TopBar
         t={t}
@@ -2936,35 +2987,77 @@ export const App: React.FC = () => {
           return null;
         })()}
 
-      <canvas
-        ref={canvas3dRef}
-        style={{
-          position: "absolute",
-          inset: 0,
-          width: "100%",
-          height: "100%",
-          display: is3d ? "block" : "none",
-          pointerEvents: "none",
-        }}
-      />
+      <div
+        style={
+          shortsFrameMode
+            ? {
+                position: "relative",
+                height: "100%",
+                aspectRatio: "9 / 16",
+                maxWidth: "100vw",
+                overflow: "hidden",
+                boxShadow: "0 0 64px rgba(0, 0, 0, 0.72)",
+                borderLeft: "1px solid rgba(255, 255, 255, 0.12)",
+                borderRight: "1px solid rgba(255, 255, 255, 0.12)",
+              }
+            : {
+                position: "relative",
+                width: "100%",
+                height: "100%",
+              }
+        }
+      >
+        <canvas
+          ref={canvas3dRef}
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: "100%",
+            height: "100%",
+            display: is3d ? "block" : "none",
+            pointerEvents: "none",
+          }}
+        />
 
-      <canvas
-        ref={canvasRef}
-        onContextMenu={(e) => e.preventDefault()}
-        onWheel={handleCanvasWheel}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
-        style={{
-          position: "relative",
-          width: "100%",
-          height: "100%",
-          display: "block",
-          touchAction: "none",
-          cursor: "crosshair",
-        }}
-      />
+        <canvas
+          ref={canvasRef}
+          onContextMenu={(e) => e.preventDefault()}
+          onWheel={handleCanvasWheel}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+          style={{
+            position: "relative",
+            width: "100%",
+            height: "100%",
+            display: "block",
+            touchAction: "none",
+            cursor: "crosshair",
+          }}
+        />
+
+        <ShowcaseOverlay
+          locale={locale}
+          active={shortsFrameMode}
+          shortsFrameMode={shortsFrameMode}
+          hudHidden={isHudHidden}
+          songTitle={activeSongDisplayTitle}
+          accentHex={activeStyleAccentHex}
+          canvas3dRef={canvas3dRef}
+          canvas2dRef={canvasRef}
+          onRestartSongFromZero={() => {
+            if (modeRef.current === "songs" && activeSongIdRef.current) {
+              resculptActiveSong();
+              setIsPlaying(true);
+            } else {
+              handleResetOrClear();
+              setIsPlaying(true);
+            }
+          }}
+          onExitShowcase={() => setShortsFrameMode(false)}
+        />
+      </div>
 
       {/* Signature World Mechanic HUD Pill (bottom-left above DockBar, zero TopBar overlap) */}
       {activeMechanic.isSignature && (
@@ -3339,6 +3432,54 @@ export const App: React.FC = () => {
             {locale === "vi" ? "Quỹ đạo" : "Arc"}
           </button>
         )}
+
+        {mode === "songs" && activeSongId !== null && (
+          <button
+            type="button"
+            onClick={() => {
+              synthEngine.unlock();
+              synthEngine.playUiTick();
+              setSingleHeroMode((v) => !v);
+            }}
+            className={`hw-btn ${singleHeroMode ? "is-selected" : ""}`}
+            style={{
+              padding: "4px 8px",
+              fontSize: 11,
+              fontWeight: 600,
+              color: singleHeroMode ? "#62E8FF" : undefined,
+            }}
+            title={
+              locale === "vi"
+                ? "Chế độ 1 viên bi chủ đạo (nhạc nền & bass vẫn phát đồng bộ · Phím H)"
+                : "Single-Hero marble focus with full synchronized backing harmony (Key H)"
+            }
+          >
+            {locale === "vi" ? "1 Bi" : "Solo"}
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={() => {
+            synthEngine.unlock();
+            synthEngine.playUiTick();
+            setShortsFrameMode((v) => !v);
+          }}
+          className={`hw-btn ${shortsFrameMode ? "is-selected" : ""}`}
+          style={{
+            padding: "4px 8px",
+            fontSize: 11,
+            fontWeight: 600,
+            color: shortsFrameMode ? "#62E8FF" : undefined,
+          }}
+          title={
+            locale === "vi"
+              ? "Khung dọc 9:16 chuẩn TikTok/Shorts kèm nút quay video 1 chạm (Phím V)"
+              : "9:16 Vertical Shorts/TikTok frame & 1-click video recorder (Key V)"
+          }
+        >
+          9:16
+        </button>
 
         <button
           type="button"

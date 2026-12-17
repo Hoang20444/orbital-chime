@@ -723,6 +723,16 @@ export function paintWorldBackdrop2D(
       drawArchFrame2D(g, w, h, "rgba(218, 186, 202, 0.68)", "ogee");
       break;
     }
+
+    case "studio_slate_wall": {
+      const softbox = g.createRadialGradient(w * 0.34, h * 0.26, 0, w * 0.42, h * 0.42, Math.max(w, h) * 0.85);
+      softbox.addColorStop(0, "rgba(182, 202, 224, 0.24)");
+      softbox.addColorStop(0.55, "rgba(118, 138, 162, 0.08)");
+      softbox.addColorStop(1, "rgba(44, 58, 76, 0.22)");
+      g.fillStyle = softbox;
+      g.fillRect(0, 0, w, h);
+      break;
+    }
   }
 
   if (isThumb) {

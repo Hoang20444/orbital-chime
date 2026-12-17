@@ -323,7 +323,7 @@ export const CommunityLaunchModal: React.FC<CommunityLaunchModalProps> = ({
               >
                 {!coverFailed ? (
                   <img
-                    src="/og-cover.jpg"
+                    src="./og-cover.jpg"
                     alt="Orbital Chime 3D kinetic marble music machine cover artwork"
                     referrerPolicy="no-referrer"
                     onError={() => setCoverFailed(true)}
