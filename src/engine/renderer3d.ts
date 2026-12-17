@@ -77,7 +77,9 @@ import {
   createBarRecoilSpring,
   getBarShapeDimensions,
   impulseBarRecoil,
+  pickAcousticInstrumentKind,
   stepBarRecoilSpring,
+  type AcousticInstrumentKind,
   type BarRecoilSpring,
 } from "./barShapeGeometry.ts";
 import {
@@ -102,7 +104,7 @@ import type { CameraState, RenderOptions } from "./renderer.ts";
 /*  Sculpted Crystal & Percussion Instrument Bar State                 */
 /* ------------------------------------------------------------------ */
 
-const RAIL_CENTER_Z = 2;
+const RAIL_CENTER_Z = 2.5;
 const BACKWALL_Z = -66;
 
 interface BarImpactState {
@@ -136,6 +138,7 @@ interface BarMeshEntry {
   barStyle: BarStyleId;
   barShape: BarShapeId;
   hardwareStyle: HardwareStyleId;
+  acousticKind: AcousticInstrumentKind;
   toneId: string;
   silent: boolean;
   cachedLen: number;
@@ -458,6 +461,7 @@ export class OrbitalRenderer3D {
   private studioPostFx: StudioPostFx | null = null;
   private studioOpticsEnabled = true;
   private isStudioWall = false;
+  private isGalleryWall = false;
   private softDot: THREE.CanvasTexture;
   private impactStarTex: THREE.CanvasTexture;
 
@@ -549,6 +553,8 @@ export class OrbitalRenderer3D {
 
   private marbleMat: THREE.MeshPhysicalMaterial;
   private glassSwirlMarbleMat: THREE.MeshPhysicalMaterial;
+  private glassSwirlEmeraldMat: THREE.MeshPhysicalMaterial;
+  private glassSwirlCobaltMat: THREE.MeshPhysicalMaterial;
   private marbleSeamMat: THREE.MeshPhysicalMaterial;
   private marbleCoreMat: THREE.MeshPhysicalMaterial;
   private marbleInlayMat: THREE.MeshBasicMaterial;
@@ -575,7 +581,27 @@ export class OrbitalRenderer3D {
   private cineFovOffset = 0;
   private baseFov = 34;
   private mutedChannels: ReadonlySet<string> | null = null;
-  private focusChannelOnly: string | null = null;
+  private focusChannels: ReadonlySet<string> | null = null;
+  private wallWatermarkText = "";
+  private wallWatermarkBright = false;
+  private wallWatermarkGroup: THREE.Group | null = null;
+  private wallWatermarkMat: THREE.MeshBasicMaterial | null = null;
+  private wallWatermarkGeo: THREE.PlaneGeometry | null = null;
+  private wallWatermarkTex: THREE.CanvasTexture | null = null;
+  private climaxFxEnabled = true;
+  private recentHitTimes: number[] = [];
+  private readonly MAX_CLIMAX_EMBERS = 96;
+  private climaxGeo: THREE.BufferGeometry | null = null;
+  private climaxMat: THREE.PointsMaterial | null = null;
+  private climaxPoints: THREE.Points | null = null;
+  private climaxPosAttr: THREE.BufferAttribute | null = null;
+  private climaxColAttr: THREE.BufferAttribute | null = null;
+  private climaxVx = new Float32Array(96);
+  private climaxVy = new Float32Array(96);
+  private climaxVz = new Float32Array(96);
+  private climaxAge = new Float32Array(96);
+  private climaxLife = new Float32Array(96);
+  private climaxCursor = 0;
 
   private currentThemeState: ThemeTransitionState = backgroundThemeManager.getFrameState();
   private audioEnergy = 0;
@@ -1002,7 +1028,35 @@ export class OrbitalRenderer3D {
       envMapIntensity: 1.45,
       fog: false,
     });
-    applyGlassSwirlMarbleShader(this.glassSwirlMarbleMat);
+    applyGlassSwirlMarbleShader(this.glassSwirlMarbleMat, "magenta_cyan");
+
+    this.glassSwirlEmeraldMat = new THREE.MeshPhysicalMaterial({
+      color: 0xffffff,
+      roughness: 0.035,
+      metalness: 0.02,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.012,
+      ior: 1.52,
+      envMap: this.envTexture,
+      envMapIntensity: 1.25,
+      fog: false,
+    });
+    applyGlassSwirlMarbleShader(this.glassSwirlEmeraldMat, "emerald_gold");
+
+    this.glassSwirlCobaltMat = new THREE.MeshPhysicalMaterial({
+      color: 0xffffff,
+      roughness: 0.035,
+      metalness: 0.02,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.012,
+      ior: 1.52,
+      envMap: this.envTexture,
+      envMapIntensity: 1.25,
+      fog: false,
+    });
+    applyGlassSwirlMarbleShader(this.glassSwirlCobaltMat, "cobalt_teal");
+
+    this.initClimaxFlameSystem();
 
     // Sculptural brushed Dual-Support Rail materials (dynamically styled by HardwareStyleId)
     this.railGraphiteMat = new THREE.MeshPhysicalMaterial({
@@ -1185,8 +1239,176 @@ export class OrbitalRenderer3D {
     this.mutedChannels = channels && channels.size > 0 ? channels : null;
   }
 
+  public setFocusChannels(channels: ReadonlySet<string> | null): void {
+    this.focusChannels = channels && channels.size > 0 ? channels : null;
+  }
+
   public setFocusChannelOnly(channel: string | null): void {
-    this.focusChannelOnly = channel;
+    this.focusChannels = channel ? new Set([channel]) : null;
+  }
+
+  private isChannelHidden(trackChannel?: string): boolean {
+    if (!this.focusChannels || !trackChannel) return false;
+    return !this.focusChannels.has(trackChannel);
+  }
+
+  public setClimaxFxEnabled(enabled: boolean): void {
+    this.climaxFxEnabled = enabled;
+    if (!enabled && this.climaxPoints) {
+      this.climaxPoints.visible = false;
+    }
+  }
+
+  public setWallWatermark(text: string): void {
+    const clean = text.trim().slice(0, 32);
+    if (clean === this.wallWatermarkText) return;
+    this.wallWatermarkText = clean;
+    if (!clean) {
+      if (this.wallWatermarkGroup) {
+        this.wallWatermarkGroup.visible = false;
+      }
+      return;
+    }
+    this.rebuildWallWatermarkTexture();
+  }
+
+  private rebuildWallWatermarkTexture(): void {
+    if (!this.wallWatermarkText) return;
+    const canvas = document.createElement("canvas");
+    canvas.width = 512;
+    canvas.height = 128;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = 'italic 700 44px "Segoe Script", "Brush Script MT", Georgia, serif';
+    this.wallWatermarkBright = this.isBrightWorld;
+    ctx.fillStyle = this.isBrightWorld
+      ? "rgba(30, 26, 22, 0.72)"
+      : "rgba(220, 232, 248, 0.34)";
+    ctx.fillText(this.wallWatermarkText, 256, 66);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+
+    if (!this.wallWatermarkGroup) {
+      this.wallWatermarkGroup = new THREE.Group();
+      this.wallWatermarkGeo = new THREE.PlaneGeometry(230, 58);
+      this.wallWatermarkMat = new THREE.MeshBasicMaterial({
+        map: tex,
+        transparent: true,
+        depthWrite: false,
+        fog: false,
+      });
+      // Permanently painted onto fixed world-space wall coordinates (never moves with camera)
+      const columns = [
+        { x: 155, startY: -180 },
+        { x: 845, startY: -590 },
+      ];
+      const stepY = 820;
+      for (const col of columns) {
+        for (let k = 0; k < 14; k++) {
+          const decal = new THREE.Mesh(this.wallWatermarkGeo, this.wallWatermarkMat);
+          decal.position.set(col.x, col.startY - k * stepY, BACKWALL_Z + 0.02);
+          decal.renderOrder = -1.5;
+          this.wallWatermarkGroup.add(decal);
+        }
+      }
+      this.scene.add(this.wallWatermarkGroup);
+    } else if (this.wallWatermarkMat) {
+      if (this.wallWatermarkTex) this.wallWatermarkTex.dispose();
+      this.wallWatermarkMat.map = tex;
+      this.wallWatermarkMat.needsUpdate = true;
+    }
+    this.wallWatermarkTex = tex;
+    this.wallWatermarkGroup.visible = true;
+  }
+
+  private initClimaxFlameSystem(): void {
+    const count = this.MAX_CLIMAX_EMBERS;
+    const positions = new Float32Array(count * 3);
+    const colors = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      positions[i * 3 + 2] = -9999;
+      this.climaxLife[i] = 0;
+      this.climaxAge[i] = 0;
+    }
+    this.climaxGeo = new THREE.BufferGeometry();
+    this.climaxPosAttr = new THREE.BufferAttribute(positions, 3);
+    this.climaxColAttr = new THREE.BufferAttribute(colors, 3);
+    this.climaxGeo.setAttribute("position", this.climaxPosAttr);
+    this.climaxGeo.setAttribute("color", this.climaxColAttr);
+    this.climaxMat = new THREE.PointsMaterial({
+      size: 22,
+      map: this.softDot,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      sizeAttenuation: true,
+      fog: false,
+    });
+    this.climaxPoints = new THREE.Points(this.climaxGeo, this.climaxMat);
+    this.climaxPoints.frustumCulled = false;
+    this.climaxPoints.visible = false;
+    this.climaxPoints.renderOrder = 4;
+    this.scene.add(this.climaxPoints);
+  }
+
+  private spawnClimaxFlameBurst(wx: number, wyThree: number, intensity: number): void {
+    if (!this.climaxFxEnabled || !this.climaxPosAttr || !this.climaxColAttr) return;
+    const n = Math.min(14, Math.max(6, Math.round(8 * intensity)));
+    for (let k = 0; k < n; k++) {
+      const idx = this.climaxCursor;
+      this.climaxCursor = (this.climaxCursor + 1) % this.MAX_CLIMAX_EMBERS;
+      const spreadX = (Math.random() - 0.5) * 26;
+      const spreadY = (Math.random() - 0.5) * 10;
+      this.climaxPosAttr.setXYZ(idx, wx + spreadX, wyThree + spreadY, 8 + Math.random() * 14);
+      this.climaxVx[idx] = (Math.random() - 0.5) * 44;
+      this.climaxVy[idx] = 85 + Math.random() * 125; // buoyant rising flame plume
+      this.climaxVz[idx] = (Math.random() - 0.5) * 20;
+      this.climaxAge[idx] = 0;
+      this.climaxLife[idx] = 0.28 + Math.random() * 0.34;
+      // Hot yellow-white core to warm orange ember
+      const hot = Math.random();
+      this.climaxColAttr.setXYZ(idx, 1.0, 0.45 + hot * 0.5, 0.06 + hot * 0.28);
+    }
+    this.climaxPosAttr.needsUpdate = true;
+    this.climaxColAttr.needsUpdate = true;
+  }
+
+  private updateClimaxFlames(dt: number): void {
+    if (!this.climaxPoints || !this.climaxPosAttr || !this.climaxColAttr) return;
+    let alive = 0;
+    for (let i = 0; i < this.MAX_CLIMAX_EMBERS; i++) {
+      const life = this.climaxLife[i];
+      if (life <= 0) continue;
+      const age = this.climaxAge[i] + dt;
+      this.climaxAge[i] = age;
+      if (age >= life) {
+        this.climaxLife[i] = 0;
+        this.climaxPosAttr.setXYZ(i, 0, 0, -9999);
+        continue;
+      }
+      const t = age / life;
+      const flutter = Math.sin(this.clock * 22 + i * 2.1) * 34;
+      const px = this.climaxPosAttr.getX(i) + (this.climaxVx[i] + flutter) * dt;
+      const py = this.climaxPosAttr.getY(i) + this.climaxVy[i] * dt;
+      const pz = this.climaxPosAttr.getZ(i) + this.climaxVz[i] * dt;
+      this.climaxVy[i] *= 1 - Math.min(0.4, dt * 1.4);
+      this.climaxPosAttr.setXYZ(i, px, py, pz);
+      const fade = Math.pow(1 - t, 1.5);
+      this.climaxColAttr.setXYZ(i, fade, fade * (0.78 - t * 0.48), fade * Math.max(0, 0.25 - t * 0.25));
+      alive++;
+    }
+    this.climaxPoints.visible = alive > 0;
+    if (alive > 0) {
+      this.climaxPosAttr.needsUpdate = true;
+      this.climaxColAttr.needsUpdate = true;
+    }
   }
 
   public updateCamera(
@@ -1199,7 +1421,9 @@ export class OrbitalRenderer3D {
     const isStudioLook =
       this.isStudioWall ||
       this.activeStyle.barStyle === "studio_obsidian" ||
-      this.activeStyle.hardwareStyle === "twin_chrome";
+      this.activeStyle.barStyle === "acoustic_sculpture" ||
+      this.activeStyle.hardwareStyle === "twin_chrome" ||
+      this.activeStyle.hardwareStyle === "kinetic_wire";
     let targetLat =
       this.cameraViewMode === "front"
         ? 0
@@ -1230,7 +1454,13 @@ export class OrbitalRenderer3D {
           : isNarrowPortrait
             ? 0.94
             : 0.87;
-    let targetZoomMul = isStudioLook ? (isNarrowPortrait ? 1.24 : 1.12) : 1.0;
+    let targetZoomMul = isStudioLook
+      ? isNarrowPortrait
+        ? 3.65
+        : 1.38
+      : isNarrowPortrait
+        ? 2.65
+        : 1.1;
     let targetFovOffset = isStudioLook ? -5.5 : 0;
 
     if (this.cinematicCamEnabled && !this.reducedMotion) {
@@ -1281,7 +1511,7 @@ export class OrbitalRenderer3D {
       this.camera.updateProjectionMatrix();
     }
 
-    const zoom = Math.max(0.28, Math.min(2.6, cameraState.zoom * this.cineZoomMul));
+    const zoom = Math.max(0.28, Math.min(14.0, cameraState.zoom * this.cineZoomMul));
     const fovRad = (this.camera.fov * Math.PI) / 180;
     const baseDist = (STAGE_H * 1.32) / (2 * Math.tan(fovRad * 0.5));
     const aspectScale =
@@ -1574,10 +1804,102 @@ export class OrbitalRenderer3D {
   private createStyledBarMaterial(
     barStyle: BarStyleId,
     tone: StyledBarTone,
-    seed = 1.37
+    seed = 1.37,
+    acousticKind: AcousticInstrumentKind = "piano_key"
   ): THREE.MeshPhysicalMaterial {
     const spec = BAR_STYLE_SPECS[barStyle];
     const maps = this.pbrBank.get(spec.textureKind);
+
+    // Real Acoustic Sculptures: authentic daylight physical materials per instrument (zero neon)
+    if (barStyle === "acoustic_sculpture") {
+      const metalMaps = this.pbrBank.get("brushed_metal");
+      if (acousticKind === "piano_key") {
+        return new THREE.MeshPhysicalMaterial({
+          color: 0xece9e2,
+          roughness: 0.22,
+          metalness: 0.02,
+          clearcoat: 0.58,
+          clearcoatRoughness: 0.14,
+          ior: 1.5,
+          envMap: this.envTexture,
+          envMapIntensity: 0.62,
+          fog: false,
+        });
+      }
+      if (acousticKind === "rosewood_marimba") {
+        const roseMat = new THREE.MeshPhysicalMaterial({
+          color: 0xffffff,
+          roughness: 0.36,
+          metalness: 0.0,
+          ior: 1.52,
+          clearcoat: 0.22,
+          clearcoatRoughness: 0.28,
+          envMap: this.envTexture,
+          envMapIntensity: 0.52,
+          fog: false,
+        });
+        applyTonewoodShader(roseMat, {
+          paleHex: 0xa26640,
+          darkHex: 0x522d19,
+          baseRoughness: 0.38,
+          seed,
+        });
+        return roseMat;
+      }
+      if (acousticKind === "silver_vibraphone") {
+        return new THREE.MeshPhysicalMaterial({
+          color: 0xc6cbd2,
+          map: metalMaps.map,
+          roughnessMap: metalMaps.roughnessMap,
+          normalMap: metalMaps.normalMap,
+          normalScale: new THREE.Vector2(0.28, 0.28),
+          roughness: 0.32,
+          metalness: 0.76,
+          clearcoat: 0.08,
+          envMap: this.envTexture,
+          envMapIntensity: 0.68,
+          fog: false,
+        });
+      }
+      if (acousticKind === "hammered_cymbal") {
+        return new THREE.MeshPhysicalMaterial({
+          color: 0xc89a56,
+          map: metalMaps.map,
+          roughnessMap: metalMaps.roughnessMap,
+          normalMap: metalMaps.normalMap,
+          normalScale: new THREE.Vector2(0.45, 0.45),
+          roughness: 0.34,
+          metalness: 0.84,
+          clearcoat: 0.05,
+          envMap: this.envTexture,
+          envMapIntensity: 0.72,
+          fog: false,
+        });
+      }
+      if (acousticKind === "boomwhacker_tube") {
+        return new THREE.MeshPhysicalMaterial({
+          color: tone.baseHex,
+          roughness: 0.42,
+          metalness: 0.02,
+          clearcoat: 0.14,
+          clearcoatRoughness: 0.32,
+          envMap: this.envTexture,
+          envMapIntensity: 0.44,
+          fog: false,
+        });
+      }
+      // rainbow_xylophone: crisp satin-gloss vivid metal bar
+      return new THREE.MeshPhysicalMaterial({
+        color: tone.baseHex,
+        roughness: 0.24,
+        metalness: 0.12,
+        clearcoat: 0.52,
+        clearcoatRoughness: 0.14,
+        envMap: this.envTexture,
+        envMapIntensity: 0.58,
+        fog: false,
+      });
+    }
 
     if (barStyle === "sculpted_brass") {
       const metalMat = new THREE.MeshPhysicalMaterial({
@@ -1738,12 +2060,20 @@ export class OrbitalRenderer3D {
     depth: number,
     shape: BarShapeId,
     style: BarStyleId,
-    isStructuralWall = false
+    isStructuralWall = false,
+    acousticKind?: AcousticInstrumentKind
   ): THREE.BufferGeometry {
     const qLen = Math.round(halfLen * 2);
     const qThick = Math.round(halfThick * 2);
     const wallTag = isStructuralWall ? "W" : "K";
-    const styleTag = style === "studio_obsidian" ? "studio" : shape === "slender_bar" ? style : "arch";
+    const styleTag =
+      shape === "instrument_auto" && style !== "studio_obsidian" && acousticKind
+        ? `ac_${acousticKind}`
+        : style === "studio_obsidian"
+          ? "studio"
+          : shape === "slender_bar"
+            ? style
+            : "arch";
     const key = `${qLen}_${qThick}_${depth}_${shape}_${styleTag}_${wallTag}`;
     const existing = this.barGeoCache.get(key);
     if (existing) return existing;
@@ -1754,7 +2084,8 @@ export class OrbitalRenderer3D {
       depth,
       shape,
       style,
-      isStructuralWall
+      isStructuralWall,
+      acousticKind
     );
     this.barGeoCache.set(key, geo);
     return geo;
@@ -1869,7 +2200,8 @@ export class OrbitalRenderer3D {
     halfThick: number,
     depth: number,
     silent: boolean,
-    isStructuralWall: boolean
+    isStructuralWall: boolean,
+    acousticKind: AcousticInstrumentKind = "piano_key"
   ): void {
     this.disposeGroupSafely(entry.accentGroup);
     this.disposeGroupSafely(entry.wallSocketGroup);
@@ -1884,6 +2216,33 @@ export class OrbitalRenderer3D {
     const dim = getBarShapeDimensions(halfThick, depth, barShape, halfLen, isStructuralWall, isStudioBlock);
     const ledMat = silent ? null : this.createBarLedDiffuserMat(tone);
     entry.ledMat = ledMat;
+
+    // Acoustic Sculpture authentic per-instrument physical surface details (active in Real Instrument Shapes mode)
+    if (barShape === "instrument_auto" && barStyle !== "studio_obsidian" && !silent && !isStructuralWall) {
+      if (acousticKind === "piano_key") {
+        // Crisp dark key-split seam groove across top of piano key
+        const seamMat = new THREE.MeshStandardMaterial({
+          color: barStyle === "acoustic_sculpture" ? 0x3b3833 : 0x161a24,
+          roughness: 0.72,
+          metalness: 0.05,
+          fog: false,
+        });
+        const seam = new THREE.Mesh(
+          new THREE.BoxGeometry(dim.widthX * 0.94, 0.28, 0.85),
+          seamMat
+        );
+        seam.position.set(0, 2.86, dim.backZ + dim.lengthZ * 0.46);
+        entry.accentGroup.add(seam);
+      } else if (acousticKind === "rainbow_xylophone") {
+        // Two authentic recessed metallic mounting rivets on top of xylophone bar
+        for (const frac of [0.26, 0.74]) {
+          const rivet = new THREE.Mesh(this.sharedPinCapGeo, this.studioPinMat);
+          rivet.scale.set(1.55, 1.15, 1.55);
+          rivet.position.set(0, 2.15, dim.backZ + dim.lengthZ * frac);
+          entry.accentGroup.add(rivet);
+        }
+      }
+    }
 
     // Studio Obsidian graphic faceplate (piano keys / EQ / ECG / LED grid / star shield)
     if (barStyle === "studio_obsidian" && !silent) {
@@ -1911,6 +2270,123 @@ export class OrbitalRenderer3D {
       const frontPlate = new THREE.Mesh(new THREE.PlaneGeometry(faceW, faceH), fpMat);
       frontPlate.position.set(0, (dim.topY + dim.bottomY) * 0.5, dim.frontZ + 0.18);
       entry.accentGroup.add(frontPlate);
+    }
+
+    // Kinetic Wire T-Frame Hardware (Gallery Daylight Museum look: under-bar chrome crossbar + slender pins + wall studs)
+    if (this.activeStyle.hardwareStyle === "kinetic_wire") {
+      const aoCol = this.isGalleryWall ? 0x453e35 : 0x0c1420;
+      const aoOp = this.isGalleryWall ? 0.28 : 0.42;
+
+      if (barShape === "instrument_auto" && barStyle !== "studio_obsidian" && acousticKind === "hammered_cymbal" && !isStructuralWall) {
+        // Single slender center cymbal stem + angled arm back to spherical wall stud
+        const stemY = -7.5;
+        const stem = new THREE.Mesh(this.sharedBridgeGeo, this.studioPinMat);
+        stem.scale.set(0.92, 9.2, 0.92);
+        stem.position.set(0, -3.5, 12);
+        stem.castShadow = true;
+        entry.accentGroup.add(stem);
+
+        const pinStartZ = BACKWALL_Z + 1.0;
+        const pinEndZ = 12.2;
+        const pinLen = Math.max(22, pinEndZ - pinStartZ);
+        const arm = new THREE.Mesh(this.sharedBridgeGeo, this.studioPinMat);
+        arm.rotation.x = Math.PI * 0.5;
+        arm.scale.set(0.95, pinLen, 0.95);
+        arm.position.set(0, stemY, (pinStartZ + pinEndZ) * 0.5);
+        arm.castShadow = true;
+        entry.accentGroup.add(arm);
+
+        const stud = new THREE.Mesh(this.sharedRailCapGeo, this.studioPinMat);
+        stud.scale.setScalar(2.25);
+        stud.position.set(0, stemY, BACKWALL_Z + 1.1);
+        stud.castShadow = true;
+        entry.wallSocketGroup.add(stud);
+
+        const aoDisc = new THREE.Mesh(
+          this.sharedWashPlaneGeo,
+          new THREE.MeshBasicMaterial({
+            map: this.dropShadowTex,
+            color: aoCol,
+            transparent: true,
+            opacity: aoOp,
+            depthWrite: false,
+            fog: false,
+          })
+        );
+        aoDisc.scale.set(8.5, 8.5, 1);
+        aoDisc.position.set(0.7, stemY - 0.8, BACKWALL_Z + 0.16);
+        entry.wallSocketGroup.add(aoDisc);
+        return;
+      }
+
+      // Under-bar T-frame crossbar + twin vertical risers + long slender wall pin(s)
+      const isTube = barShape === "instrument_auto" && barStyle !== "studio_obsidian" && acousticKind === "boomwhacker_tube";
+      const barBotY = isTube ? -13.2 : barShape === "instrument_auto" && barStyle !== "studio_obsidian" ? -3.1 : dim.bottomY;
+      const railY = barBotY - 4.8;
+      const zRear = dim.backZ + dim.lengthZ * 0.22;
+      const zFront = dim.frontZ - dim.lengthZ * 0.24;
+
+      if (!isStudioBlock) {
+        // Two short vertical support pegs under the bar
+        for (const zPeg of [zRear, zFront]) {
+          const peg = new THREE.Mesh(this.sharedBridgeGeo, this.studioPinMat);
+          peg.scale.set(0.76, 5.2, 0.76);
+          peg.position.set(0, barBotY - 2.4, zPeg);
+          peg.castShadow = true;
+          entry.accentGroup.add(peg);
+        }
+        // Sleek horizontal crossbar linking the pegs
+        const crossLen = Math.max(18, zFront - zRear + 4);
+        const crossbar = new THREE.Mesh(this.sharedBridgeGeo, this.studioPinMat);
+        crossbar.rotation.x = Math.PI * 0.5;
+        crossbar.scale.set(0.84, crossLen, 0.84);
+        crossbar.position.set(0, railY, (zRear + zFront) * 0.5);
+        crossbar.castShadow = true;
+        entry.accentGroup.add(crossbar);
+      }
+
+      // Long slender chrome mounting rod(s) straight to spherical wall stud(s)
+      const pinOffsets = isStudioBlock
+        ? [-Math.min(Math.max(8, dim.widthX * 0.30), 22), Math.min(Math.max(8, dim.widthX * 0.30), 22)]
+        : [0];
+      const pinStartZ = BACKWALL_Z + 1.0;
+      const pinEndZ = isStudioBlock ? dim.backZ + 2.5 : zRear + 1.0;
+      const pinLen = Math.max(18, pinEndZ - pinStartZ);
+      const pinMidZ = (pinStartZ + pinEndZ) * 0.5;
+      const pinY = isStudioBlock ? (dim.topY + dim.bottomY) * 0.5 : railY;
+
+      for (const px of pinOffsets) {
+        const stud = new THREE.Mesh(this.sharedRailCapGeo, this.studioPinMat);
+        stud.scale.setScalar(2.2);
+        stud.position.set(px, pinY, BACKWALL_Z + 1.1);
+        stud.castShadow = true;
+        stud.receiveShadow = true;
+        entry.wallSocketGroup.add(stud);
+
+        const aoDisc = new THREE.Mesh(
+          this.sharedWashPlaneGeo,
+          new THREE.MeshBasicMaterial({
+            map: this.dropShadowTex,
+            color: aoCol,
+            transparent: true,
+            opacity: aoOp,
+            depthWrite: false,
+            fog: false,
+          })
+        );
+        aoDisc.scale.set(8.5, 8.5, 1);
+        aoDisc.position.set(px + 0.7, pinY - 0.8, BACKWALL_Z + 0.16);
+        entry.wallSocketGroup.add(aoDisc);
+
+        const rod = new THREE.Mesh(this.sharedBridgeGeo, this.studioPinMat);
+        rod.rotation.x = Math.PI * 0.5;
+        rod.scale.set(0.92, pinLen, 0.92);
+        rod.position.set(px, pinY, pinMidZ);
+        rod.castShadow = true;
+        rod.receiveShadow = true;
+        entry.accentGroup.add(rod);
+      }
+      return;
     }
 
     // Twin Chrome Studio Pins: clean long twin brushed stainless steel rods + spherical wall sockets
@@ -2249,8 +2725,8 @@ export class OrbitalRenderer3D {
       const isSel = selectedId === bar.id;
       let entry = this.barMeshes.get(bar.id);
 
-      // Single-Hero focus channel filter (keeps backing harmony audio playing while hiding auxiliary lanes)
-      if (this.focusChannelOnly && bar.trackChannel && bar.trackChannel !== this.focusChannelOnly && !isSel) {
+      // Hero / Duet channel filter (keeps backing harmony audio playing while hiding unselected lanes)
+      if (this.isChannelHidden(bar.trackChannel) && !isSel) {
         if (entry) {
           entry.group.visible = false;
           entry.dropShadow.visible = false;
@@ -2291,15 +2767,16 @@ export class OrbitalRenderer3D {
       const bulbEase = rawGlow > 0.01 ? Math.pow(Math.min(1, rawGlow), 0.66) : 0;
       const qLen = Math.round(len);
       const isStructuralWall = Boolean(bar.silent || (bar.locked && halfLen > 95));
+      const acousticKind = pickAcousticInstrumentKind(bar);
 
       if (!entry) {
         const group = new THREE.Group();
         const barSeed = hashPhase(bar.id);
         const baseMat = bar.silent
           ? this.silentMaterial.clone()
-          : this.createStyledBarMaterial(activeBarStyle, tone, barSeed);
+          : this.createStyledBarMaterial(activeBarStyle, tone, barSeed, acousticKind);
         const body = new THREE.Mesh(
-          this.getBarGeometry(halfLen, halfThick, depth, activeBarShape, activeBarStyle, isStructuralWall),
+          this.getBarGeometry(halfLen, halfThick, depth, activeBarShape, activeBarStyle, isStructuralWall, acousticKind),
           baseMat
         );
         body.castShadow = !isLite;
@@ -2354,6 +2831,7 @@ export class OrbitalRenderer3D {
           barStyle: activeBarStyle,
           barShape: activeBarShape,
           hardwareStyle: this.activeStyle.hardwareStyle,
+          acousticKind,
           toneId: tone.id,
           silent: !!bar.silent,
           cachedLen: -1,
@@ -2373,6 +2851,7 @@ export class OrbitalRenderer3D {
         entry.barStyle !== activeBarStyle ||
         entry.barShape !== activeBarShape ||
         entry.hardwareStyle !== this.activeStyle.hardwareStyle ||
+        entry.acousticKind !== acousticKind ||
         entry.toneId !== tone.id ||
         entry.silent !== !!bar.silent;
 
@@ -2383,7 +2862,8 @@ export class OrbitalRenderer3D {
           depth,
           activeBarShape,
           activeBarStyle,
-          isStructuralWall
+          isStructuralWall,
+          acousticKind
         );
         entry.core.geometry = this.getCoreGeometry(
           halfLen,
@@ -2394,7 +2874,7 @@ export class OrbitalRenderer3D {
 
         const nextMat = bar.silent
           ? this.silentMaterial.clone()
-          : this.createStyledBarMaterial(activeBarStyle, tone, entry.phase);
+          : this.createStyledBarMaterial(activeBarStyle, tone, entry.phase, acousticKind);
         (entry.body.material as THREE.Material).dispose();
         entry.body.material = nextMat;
         (entry.core.material as THREE.MeshBasicMaterial).color.setHex(tone.coreHex);
@@ -2408,7 +2888,8 @@ export class OrbitalRenderer3D {
           halfThick,
           depth,
           !!bar.silent,
-          isStructuralWall
+          isStructuralWall,
+          acousticKind
         );
 
         entry.cachedLen = qLen;
@@ -2416,6 +2897,7 @@ export class OrbitalRenderer3D {
         entry.barStyle = activeBarStyle;
         entry.barShape = activeBarShape;
         entry.hardwareStyle = this.activeStyle.hardwareStyle;
+        entry.acousticKind = acousticKind;
         entry.toneId = tone.id;
         entry.silent = !!bar.silent;
       }
@@ -2441,6 +2923,17 @@ export class OrbitalRenderer3D {
           activeBarShape,
           this.reducedMotion
         );
+        // Track rapid hit cadence and fire warm physical climax ember/flame burst on high-speed streaks
+        if (this.climaxFxEnabled && !this.reducedMotion) {
+          const tNow = this.clock;
+          this.recentHitTimes.push(tNow);
+          while (this.recentHitTimes.length > 0 && tNow - this.recentHitTimes[0] > 0.65) {
+            this.recentHitTimes.shift();
+          }
+          if (this.recentHitTimes.length >= 5) {
+            this.spawnClimaxFlameBurst(impactState.hitX, -impactState.hitY, impactState.intensity);
+          }
+        }
       }
       stepBarRecoilSpring(entry.recoil, dt);
 
@@ -2457,7 +2950,11 @@ export class OrbitalRenderer3D {
       if (!bar.silent) {
         const brightAtten = this.isBrightWorld ? 0.72 : 1.0;
         const litBlend = (activeImpactStyle === "zen_whisper" ? bulbEase * 0.08 : bulbEase * 0.14) * brightAtten;
-        if (activeBarStyle === "studio_obsidian") {
+        if (activeBarStyle === "acoustic_sculpture") {
+          // Pure Daylight Acoustic Sculpture: natural unlit physical craft materials (zero neon glow)
+          bodyMat.emissive.setHex(0xfff4e0);
+          bodyMat.emissiveIntensity = isSel ? 0.24 : bulbEase * 0.08;
+        } else if (activeBarStyle === "studio_obsidian") {
           // Pure matte dark obsidian idle -> explosive neon emissive flash on impact (Cycles look)
           this.tmpColorA.setHex(0x161922);
           this.tmpColorB.setHex(tone.litHex);
@@ -2623,7 +3120,7 @@ export class OrbitalRenderer3D {
     for (const bmp of bumpers) {
       alive.add(bmp.id);
       let entry = this.bumperMeshes.get(bmp.id);
-      if (this.focusChannelOnly && bmp.trackChannel && bmp.trackChannel !== this.focusChannelOnly) {
+      if (this.isChannelHidden(bmp.trackChannel)) {
         if (entry) {
           entry.group.visible = false;
           entry.wallWash.visible = false;
@@ -2953,7 +3450,7 @@ export class OrbitalRenderer3D {
     for (const em of emitters) {
       alive.add(em.id);
       let entry = this.emitterMeshes.get(em.id);
-      if (this.focusChannelOnly && em.trackChannel && em.trackChannel !== this.focusChannelOnly) {
+      if (this.isChannelHidden(em.trackChannel)) {
         if (entry) entry.group.visible = false;
         continue;
       }
@@ -3441,13 +3938,37 @@ export class OrbitalRenderer3D {
         this.configureMarbleSubparts(entry, ballStyle);
       }
 
-      if (this.focusChannelOnly && m.trackChannel && m.trackChannel !== this.focusChannelOnly) {
+      if (this.isChannelHidden(m.trackChannel)) {
         entry.group.visible = false;
         entry.trailMesh.visible = false;
         entry.trailDots.visible = false;
         continue;
       }
       entry.group.visible = true;
+
+      // Dual-color cat's-eye glass swirls in Daylight Acoustic Gallery (Emerald-Gold vs Cobalt-Teal)
+      if (ballStyle === "glass_swirl") {
+        const useClassicNeonSwirl = this.activeStyle.barStyle === "studio_obsidian";
+        if (useClassicNeonSwirl) {
+          if (entry.sphere.material !== this.glassSwirlMarbleMat) {
+            entry.sphere.material = this.glassSwirlMarbleMat;
+          }
+        } else {
+          const ch = (m.trackChannel ?? "").toLowerCase();
+          const isSecondLane =
+            ch === "bass" ||
+            ch === "harmony" ||
+            ch === "chords" ||
+            ch === "perc" ||
+            (!ch && m.id % 2 === 1);
+          const targetSwirlMat = isSecondLane
+            ? this.glassSwirlCobaltMat
+            : this.glassSwirlEmeraldMat;
+          if (entry.sphere.material !== targetSwirlMat) {
+            entry.sphere.material = targetSwirlMat;
+          }
+        }
+      }
 
       const ix = m.prevX + (m.x - m.prevX) * alpha;
       const iy = m.prevY + (m.y - m.prevY) * alpha;
@@ -3479,13 +4000,13 @@ export class OrbitalRenderer3D {
         }
       }
 
-      const heroScaleMul = ballStyle === "glass_swirl" ? 1.34 : 1.0;
+      const heroScaleMul = ballStyle === "glass_swirl" ? 1.32 : 1.16;
       entry.bodySpin.scale.setScalar(sScale * heroScaleMul);
       entry.bodySpin.rotation.z -= (m.vx * dt) / Math.max(4, m.radius);
       entry.bodySpin.rotation.x += (m.vy * dt * 0.22) / Math.max(4, m.radius);
 
       if (entry.haloRing.visible) {
-        entry.haloRing.scale.setScalar(sScale);
+        entry.haloRing.scale.setScalar(sScale * heroScaleMul);
         entry.haloRing.rotation.z += dt * 1.65;
         entry.haloRing.rotation.y = Math.sin(this.clock * 1.4 + m.id) * 0.35;
       }
@@ -4646,20 +5167,34 @@ export class OrbitalRenderer3D {
     shMat.opacity = Math.min(0.62, lerpNum(fl.shadowOpacity, tl.shadowOpacity) * 1.48);
 
     this.isBrightWorld = toTheme.readability.luminance === "bright";
-    this.isStudioWall = toTheme.id === "studio_slate_wall";
+    if (this.wallWatermarkText && this.wallWatermarkBright !== this.isBrightWorld) {
+      this.rebuildWallWatermarkTexture();
+    }
+    this.isGalleryWall = toTheme.id === "gallery_warm_plaster";
+    this.isStudioWall = toTheme.id === "studio_slate_wall" || this.isGalleryWall;
     const wallMat = this.backdropLightCatcher.material as THREE.MeshStandardMaterial;
-    if (this.isStudioWall) {
+    if (this.isGalleryWall) {
+      // Warm ivory-greige matte museum plaster catching smooth gallery daylight shadows
+      wallMat.color.setHex(0xc8c3b9);
+      wallMat.roughness = 0.96;
+      wallMat.metalness = 0.01;
+      wallMat.opacity = 0.98;
+      shMat.opacity = 0.24;
+      this.sunLight.shadow.radius = 2.8;
+    } else if (this.isStudioWall) {
       // Solid matte architectural slate plaster wall catching real 2K soft shadows & colored bar light spill
       wallMat.color.setHex(0x6d7f96);
       wallMat.roughness = 0.93;
       wallMat.metalness = 0.02;
       wallMat.opacity = 0.96;
       shMat.opacity = 0.34;
+      this.sunLight.shadow.radius = 3.2;
     } else {
       lerpColor(wallMat.color, fromAtmo.fogHex, toAtmo.fogHex);
       wallMat.roughness = 0.88;
       wallMat.metalness = 0.04;
       wallMat.opacity = this.isBrightWorld ? 0.1 : 0.18;
+      this.sunLight.shadow.radius = 3.2;
     }
 
     // Live-interpolated glowing particle dust palette matched to the active background theme
@@ -4759,11 +5294,12 @@ export class OrbitalRenderer3D {
       alive.add(rail.id);
       const rSpacing = Math.max(9, Math.min(14.5, rail.railSpacing || 12.8));
       const bSpacing = Math.max(12, Math.min(96, rail.bridgeSpacing || 22));
-      const sig = `${hwId}_${rail.variant}_${rail.armLength.toFixed(1)}_${rail.openingAngle.toFixed(1)}_${rail.curvature.toFixed(2)}_${rail.slopeBias.toFixed(2)}_${rSpacing.toFixed(1)}_${bSpacing.toFixed(0)}_${rail.flipped ? 1 : 0}`;
+      const ballStyleTag = this.activeStyle.ballStyle === "glass_swirl" ? "swirl" : "std";
+      const sig = `${hwId}_${ballStyleTag}_${rail.variant}_${rail.armLength.toFixed(1)}_${rail.openingAngle.toFixed(1)}_${rail.curvature.toFixed(2)}_${rail.slopeBias.toFixed(2)}_${rSpacing.toFixed(1)}_${bSpacing.toFixed(0)}_${rail.flipped ? 1 : 0}`;
       let entry = this.railMeshes.get(rail.id);
 
       if (
-        (this.focusChannelOnly && rail.trackChannel && rail.trackChannel !== this.focusChannelOnly && selectedId !== rail.id) ||
+        (this.isChannelHidden(rail.trackChannel) && selectedId !== rail.id) ||
         (Math.abs(rail.y - camFocusY) > cullHalfH && selectedId !== rail.id)
       ) {
         if (entry) {
@@ -4799,13 +5335,22 @@ export class OrbitalRenderer3D {
         const worldGeom = buildRailGeometry(rail);
         const rodR = localGeom.rodRadius;
         const halfS = localGeom.railSpacing * 0.5;
-        // Visual-only slim rods: ultra-fine twin chrome wires when twin_chrome hardware is active
-        const isTwinChrome = hwId === "twin_chrome";
-        const visR = rodR * (isTwinChrome ? 0.50 : 0.68);
-        const shrink = rodR - visR;
-        const sumR = localGeom.supportHeight > 0 ? Math.hypot(localGeom.supportHeight, halfS) : rodR + 8;
-        const visUp = (shrink * localGeom.supportHeight) / sumR;
-        const visHalfS = halfS - (shrink * halfS) / sumR;
+        // Exact 3D Pythagorean tangent cradle for the live visual marble radius (zero sinking/clipping!)
+        const isKineticWire = hwId === "kinetic_wire";
+        const isTwinChrome = hwId === "twin_chrome" || isKineticWire;
+        const visR = rodR * (isKineticWire ? 0.42 : isTwinChrome ? 0.50 : 0.68);
+        const rVis = 8.8 * (this.activeStyle.ballStyle === "glass_swirl" ? 1.32 : 1.16);
+        const visHalfS = Math.min(
+          rVis + visR - 1.2,
+          Math.max(halfS, rVis * 0.70)
+        );
+        const visSupportH = Math.sqrt(
+          Math.max(1, (rVis + visR) * (rVis + visR) - visHalfS * visHalfS)
+        );
+        // Shift visual rods along upNormal so distance from marble center (at +supportHeight) to rods === rVis + visR exactly
+        const visUp = localGeom.supportHeight - visSupportH;
+        // Clearance drop for cross-bridges so rungs always pass cleanly beneath the lowest belly of the marble
+        const rungDrop = Math.max(2.2, rVis - localGeom.supportHeight + 1.45);
 
         const group = new THREE.Group();
         const wallMat = isTwinChrome
@@ -4838,8 +5383,10 @@ export class OrbitalRenderer3D {
         const caps: THREE.Mesh[] = [];
         for (const zOff of [visHalfS, -visHalfS]) {
           for (const { pt, n } of capEndpoints) {
-            // Turned brass end-cap finial + stepped collar sleeve on each rail tip
-            const cap = new THREE.Mesh(this.sharedRailCapGeo, this.railChampagneMat);
+            const cap = new THREE.Mesh(
+              this.sharedRailCapGeo,
+              isTwinChrome ? this.studioPinMat : this.railChampagneMat
+            );
             cap.position.set(pt.x + n.x * visUp, -(pt.y + n.y * visUp), zOff);
             cap.scale.setScalar(visR * 1.12);
             cap.castShadow = true;
@@ -4850,37 +5397,43 @@ export class OrbitalRenderer3D {
 
         const bridges: THREE.Mesh[] = [];
         for (const br of localGeom.bridges) {
-          const bx = br.point.x - br.upNormal.x * 1.65;
-          const by = -(br.point.y - br.upNormal.y * 1.65);
-          const bridge = new THREE.Mesh(this.sharedBridgeGeo, this.railChampagneMat);
+          const bx = br.point.x - br.upNormal.x * rungDrop;
+          const by = -(br.point.y - br.upNormal.y * rungDrop);
+          const bridge = new THREE.Mesh(
+            this.sharedBridgeGeo,
+            isTwinChrome ? this.studioPinMat : this.railChampagneMat
+          );
           bridge.rotation.x = Math.PI * 0.5;
-          bridge.scale.set(1.22, localGeom.railSpacing + rodR * 1.5, 1.22);
+          const rungThick = isKineticWire ? 0.52 : isTwinChrome ? 0.85 : 1.22;
+          bridge.scale.set(rungThick, visHalfS * 2 + visR * 2.2, rungThick);
           bridge.position.set(bx, by, 0);
           bridge.castShadow = true;
           bridge.receiveShadow = true;
           bridges.push(bridge);
 
-          // Machined brass clamping collars seated cleanly where each cross-tie grips front & back rails
-          for (const zClamp of [visHalfS, -visHalfS]) {
-            const clamp = new THREE.Mesh(this.sharedCollarGeo, this.railChampagneMat);
-            clamp.rotation.x = Math.PI * 0.5;
-            clamp.scale.set(visR * 1.24, 2.2, visR * 1.24);
-            clamp.position.set(
-              br.point.x + br.upNormal.x * visUp,
-              -(br.point.y + br.upNormal.y * visUp),
-              zClamp
-            );
-            clamp.castShadow = true;
-            bridges.push(clamp);
+          // Skip chunky clamps on ultra-delicate kinetic wire-ladder rails
+          if (!isKineticWire) {
+            for (const zClamp of [visHalfS, -visHalfS]) {
+              const clamp = new THREE.Mesh(this.sharedCollarGeo, this.railChampagneMat);
+              clamp.rotation.x = Math.PI * 0.5;
+              clamp.scale.set(visR * 1.24, 2.2, visR * 1.24);
+              clamp.position.set(
+                br.point.x + br.upNormal.x * visUp,
+                -(br.point.y + br.upNormal.y * visUp),
+                zClamp
+              );
+              clamp.castShadow = true;
+              bridges.push(clamp);
+            }
           }
         }
 
         const standoffs: THREE.Mesh[] = [];
         const zWallLocal = BACKWALL_Z - RAIL_CENTER_Z;
-        const postLen = Math.max(8, -halfS - zWallLocal);
+        const postLen = Math.max(8, -visHalfS - zWallLocal);
         for (const st of localGeom.standoffs) {
-          const sx = st.point.x - st.upNormal.x * 1.0;
-          const sy = -(st.point.y - st.upNormal.y * 1.0);
+          const sx = st.point.x + st.upNormal.x * visUp;
+          const sy = -(st.point.y + st.upNormal.y * visUp);
           const post = new THREE.Mesh(
             this.sharedBridgeGeo,
             isTwinChrome ? this.studioPinMat : this.boomDarkMat
@@ -5118,7 +5671,9 @@ export class OrbitalRenderer3D {
     this.syncRings(world.rings);
     this.syncMarbles(world.marbles, alpha, dt);
     this.updateTrailDust(dt);
+    this.updateClimaxFlames(dt);
     this.syncLampLights();
+
     const usePostFx =
       this.studioOpticsEnabled &&
       !this.isSoftwareGl &&
@@ -5139,10 +5694,11 @@ export class OrbitalRenderer3D {
         );
       }
       const isObs = this.activeStyle.barStyle === "studio_obsidian";
+      const isAcoustic = this.activeStyle.barStyle === "acoustic_sculpture";
       this.studioPostFx.setParams({
-        bloomStrength: isObs ? 0.38 : 0.22,
+        bloomStrength: isAcoustic ? 0.0 : isObs ? 0.38 : 0.24,
         bloomThreshold: isObs ? 1.48 : 1.50,
-        dofStrength: this.isStudioWall || isObs ? 0.62 : 0.24,
+        dofStrength: isAcoustic || this.isStudioWall || isObs ? 0.58 : 0.24,
         focusY: 0.49,
       });
       this.studioPostFx.render();
@@ -5162,7 +5718,8 @@ export class OrbitalRenderer3D {
     opts: RenderOptions
   ): void {
     const isPureStudio =
-      this.activeStyle.barStyle === "studio_obsidian" &&
+      (this.activeStyle.barStyle === "studio_obsidian" ||
+        this.activeStyle.barStyle === "acoustic_sculpture") &&
       this.activeStyle.trailStyle === "none";
     const hasGhost = opts.showGhost && opts.ghostBranches.length > 0;
     const hasRipples = !isPureStudio && world.ripples.length > 0;
@@ -5390,6 +5947,17 @@ export class OrbitalRenderer3D {
     this.sharedRivetGeo.dispose();
     this.marbleMat.dispose();
     this.glassSwirlMarbleMat.dispose();
+    this.glassSwirlEmeraldMat.dispose();
+    this.glassSwirlCobaltMat.dispose();
+    if (this.wallWatermarkTex) this.wallWatermarkTex.dispose();
+    if (this.wallWatermarkGeo) this.wallWatermarkGeo.dispose();
+    if (this.wallWatermarkMat) this.wallWatermarkMat.dispose();
+    if (this.wallWatermarkGroup) {
+      this.scene.remove(this.wallWatermarkGroup);
+      this.wallWatermarkGroup = null;
+    }
+    if (this.climaxGeo) this.climaxGeo.dispose();
+    if (this.climaxMat) this.climaxMat.dispose();
     this.faceplateBank.dispose();
     if (this.studioPostFx) {
       this.studioPostFx.dispose();

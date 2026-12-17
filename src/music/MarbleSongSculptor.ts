@@ -39,10 +39,8 @@ export const SONG_GRAVITY = 690; // Calmer ~27% reduced reference gravity for gr
 
 const CURVED_RAIL_VARIANTS: RailVariant[] = [
   "chute",
-  "double_s",
   "cradle",
   "u",
-  "s",
   "v",
 ];
 
@@ -392,9 +390,7 @@ function buildLeadInDualRail(
   emitter: Emitter;
   rail: TransferRailPiece;
 } | null {
-  const variants: RailVariant[] = rotatedCurvedVariants(
-    cIdx + songId.charCodeAt(0) + songId.length
-  );
+  const variants: RailVariant[] = rotatedCurvedVariants(cIdx);
   const rotScales = [1.0, 1.35, 0.55];
 
   for (const variant of variants) {
@@ -415,7 +411,7 @@ function buildLeadInDualRail(
         variant === "chute"
           ? 34
           : variant === "double_s"
-            ? 26
+            ? 34
             : variant === "cradle"
               ? 38
               : variant === "s"
@@ -429,9 +425,9 @@ function buildLeadInDualRail(
           : variant === "chute"
             ? -0.22
             : variant === "double_s"
-              ? 0.04
+              ? -0.20
               : variant === "s"
-                ? -0.04
+                ? -0.16
                 : variant === "u"
                   ? -0.14
                   : -0.12;
@@ -443,12 +439,7 @@ function buildLeadInDualRail(
         rotation: (dir0 > 0 ? baseRot : -baseRot) * rs,
         armLength: armLen,
         openingAngle: variant === "v" ? 78 : 90,
-        curvature:
-          variant === "chute"
-            ? 0.80
-            : variant === "s" || variant === "double_s"
-              ? 0.72
-              : 0.84,
+        curvature: variant === "chute" ? 0.80 : 0.84,
         slopeBias: variant === "v" ? 0.14 : 0.18,
         railSpacing: 12.8,
         bridgeSpacing: 16,
@@ -648,7 +639,7 @@ function variantArmFactor(v: RailVariant): number {
     case "chute":
       return 0.68;
     case "double_s":
-      return 0.72;
+      return 0.60;
     case "cradle":
       return 0.74;
     case "s":
@@ -698,7 +689,7 @@ function buildMidRailCandidates(
           : v === "cradle"
             ? 0.14
             : v === "double_s"
-              ? 0.14
+              ? 0.26
               : 0.16;
     const brakePrimary =
       totalBridgeTicks < 64
@@ -710,14 +701,8 @@ function buildMidRailCandidates(
             : v === "chute"
               ? -0.18
               : v === "double_s"
-                ? totalBridgeTicks < 135
-                  ? 0.04
-                  : -0.06
-                : v === "s"
-                  ? totalBridgeTicks < 135
-                    ? 0.02
-                    : -0.08
-                  : -0.14;
+                ? -0.10
+                : -0.14;
     const scaledArm = Math.max(15, Math.round(baseArm * variantArmFactor(v)));
 
     specs.push({
@@ -906,7 +891,7 @@ function tryPlaceMidSongDualRail(
         const remTicks = totalBridgeTicks - ct;
         const dynBaseArm = Math.round(
           (remTicks < 36 ? 19 : remTicks < 52 ? 25 : remTicks < 74 ? 33 : remTicks < 102 ? 42 : 52) *
-            gravScale
+          gravScale
         );
         const armLen = Math.max(15, Math.min(cand.armLength, Math.round(dynBaseArm * variantArmFactor(cand.variant))));
         const dynBoost = remTicks < 46 ? 0.14 : remTicks < 62 ? 0.0 : cand.boost;
@@ -967,7 +952,7 @@ function tryPlaceMidSongDualRail(
         const remTicks = totalBridgeTicks - ct;
         const dynBaseArm = Math.round(
           (remTicks < 36 ? 19 : remTicks < 52 ? 25 : remTicks < 74 ? 33 : remTicks < 102 ? 42 : 52) *
-            gravScale
+          gravScale
         );
         const armLen = Math.max(15, Math.min(cand.armLength, Math.round(dynBaseArm * variantArmFactor(cand.variant))));
         const dynBoost = remTicks < 46 ? 0.18 : remTicks < 62 ? 0.02 : cand.boost;
@@ -1032,8 +1017,8 @@ function tryPlaceMidSongDualRail(
         const catchWorldX = round2(curState.x + att.vxTarget * catchSec);
         const catchWorldY = round2(
           curState.y +
-            att.vyLaunch * catchSec +
-            0.5 * effectiveGravity * catchSec * catchSec
+          att.vyLaunch * catchSec +
+          0.5 * effectiveGravity * catchSec * catchSec
         );
 
         const rail: TransferRailPiece = {
@@ -1783,17 +1768,17 @@ function buildChainSculpture(
 
   const leadIn = allowLeadRail
     ? (buildLeadInDualRail(
-        song.id,
-        chain,
-        cIdx,
-        dir0,
-        note0TargetX,
-        note0TargetY,
-        phaseOffset,
-        song.loopBeats,
-        effectiveGravity,
-        fallSpeedScale
-      ) ??
+      song.id,
+      chain,
+      cIdx,
+      dir0,
+      note0TargetX,
+      note0TargetY,
+      phaseOffset,
+      song.loopBeats,
+      effectiveGravity,
+      fallSpeedScale
+    ) ??
       buildLeadInDualRail(
         song.id,
         chain,
@@ -1892,7 +1877,7 @@ function buildChainSculpture(
         ? sampleMasterTimelineY(masterTimeline, nextReal.beat)
         : multiChain
           ? curState.y +
-            dtBridgeBeats * Math.max(44, yPerBeat * 1.45 * Math.sqrt(Math.max(0.55, fallSpeedScale)))
+          dtBridgeBeats * Math.max(44, yPerBeat * 1.45 * Math.sqrt(Math.max(0.55, fallSpeedScale)))
           : undefined;
       const singleRailMaxYErr = masterTimeline ? 210 : multiChain ? 245 : undefined;
       const chainedRailMaxYErr = masterTimeline ? 245 : multiChain ? 280 : undefined;
@@ -1901,29 +1886,29 @@ function buildChainSculpture(
         let res =
           isLongRest && midRailCount + 2 <= maxMidRails
             ? tryPlaceChainedDualRails(
-                song,
-                chain,
-                cIdx,
-                midRailCount,
-                note,
-                musicIdx,
-                timbreOverride,
-                midSnapshot,
-                midTick,
-                curTick,
-                curState,
-                prevDtTicks,
-                baseBarLen * 0.5,
-                totalBridgeTicks,
-                minBound,
-                maxBound,
-                railGeoms,
-                effectiveGravity,
-                fallSpeedScale,
-                barSpacingScale,
-                railTargetEndY,
-                chainedRailMaxYErr
-              )
+              song,
+              chain,
+              cIdx,
+              midRailCount,
+              note,
+              musicIdx,
+              timbreOverride,
+              midSnapshot,
+              midTick,
+              curTick,
+              curState,
+              prevDtTicks,
+              baseBarLen * 0.5,
+              totalBridgeTicks,
+              minBound,
+              maxBound,
+              railGeoms,
+              effectiveGravity,
+              fallSpeedScale,
+              barSpacingScale,
+              railTargetEndY,
+              chainedRailMaxYErr
+            )
             : null;
 
         if (!res && totalBridgeTicks <= 300) {
@@ -2023,9 +2008,9 @@ function buildChainSculpture(
         isRapid16th
           ? Math.round(46 * Math.min(1.2, Math.max(1, barSpacingScale)))
           : Math.min(
-              Math.round(98 * Math.max(0.82, barSpacingScale)),
-              corridorW * (0.36 * Math.min(1.22, Math.max(0.86, barSpacingScale)))
-            )
+            Math.round(98 * Math.max(0.82, barSpacingScale)),
+            corridorW * (0.36 * Math.min(1.22, Math.max(0.86, barSpacingScale)))
+          )
       );
       const maxLiveSpan = Math.max(
         minLiveSpan + 2,
@@ -2227,7 +2212,9 @@ function buildChainSculpture(
           ? undefined
           : timbreOverride ?? note.instrument ?? chain.defaultInstrument;
 
-      const barId = `song_${song.id}_${chain.id}_${musicIdx++}`;
+      const barId = note.silent
+        ? `song_${song.id}_${chain.id}_guide_${i}`
+        : `song_${song.id}_${chain.id}_${musicIdx++}`;
       const makeBarWithHalf = (hl: number): BarPiece => ({
         id: barId,
         ax: round2(cx - solved.tx * hl),
@@ -2614,7 +2601,7 @@ export function sculptMarbleSong(
               const midCount = cand.rails.filter((r) =>
                 r.id.includes("_midrail_")
               ).length;
-              if (midCount >= 4) {
+              if (midCount >= 2) {
                 return cand;
               }
               if (midCount > bestMidCount) {

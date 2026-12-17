@@ -537,6 +537,56 @@ function createAbyssalBloom(quality: GraphicsQuality): WorldDiorama3D {
   };
 }
 
+function createGalleryWarmPlaster(_quality: GraphicsQuality): WorldDiorama3D {
+  const group = new THREE.Group();
+  const backdropMaterial = createBackdropMaterial("gallery_warm_plaster");
+  const shaderMats: THREE.ShaderMaterial[] = [backdropMaterial];
+
+  // Recessed warm ivory-greige matte plaster gallery wall
+  const backPanelMat = makeMatteArchitecturalMaterial(0xc8c3b9, {
+    roughness: 0.96,
+    metalness: 0.01,
+  });
+  const backPanel = new THREE.Mesh(new THREE.PlaneGeometry(4200, 4200), backPanelMat);
+  backPanel.position.set(0, 0, -280);
+  markRole(backPanel, "landmark");
+  group.add(backPanel);
+
+  // Subtle sunlit museum skylight falloff curtain
+  const lightWashMat = createVolumetricLightCurtainShader({
+    topHex: "#ebe6dc",
+    bottomHex: "#a8a196",
+    slant: -0.26,
+    density: 1.9,
+    speed: 0.02,
+    opacity: 0.09,
+    additive: false,
+  });
+  shaderMats.push(lightWashMat);
+  const lightWash = new THREE.Mesh(new THREE.PlaneGeometry(3600, 3200), lightWashMat);
+  lightWash.position.set(0, 0, -240);
+  markRole(lightWash, "accent");
+  group.add(lightWash);
+
+  const setOpacity = makeOpacityController(group, shaderMats);
+
+  return {
+    id: "gallery_warm_plaster",
+    group,
+    backdropMaterial,
+    setOpacity,
+    update(_dt, clock, fx, fyThree) {
+      backdropMaterial.uniforms.uTime.value = clock;
+      lightWashMat.uniforms.uTime.value = clock;
+      group.position.set(fx, fyThree, 0);
+    },
+    dispose() {
+      disposeObjectDeep(group);
+      backdropMaterial.dispose();
+    },
+  };
+}
+
 function createStudioSlateWall(_quality: GraphicsQuality): WorldDiorama3D {
   const group = new THREE.Group();
   const backdropMaterial = createBackdropMaterial("studio_slate_wall");
@@ -593,8 +643,10 @@ export function buildDioramaForWorld(
   mode: BackdropDensityMode = "focus"
 ): WorldDiorama3D {
   const diorama =
-    id === "studio_slate_wall"
-      ? createStudioSlateWall(quality)
+    id === "gallery_warm_plaster"
+      ? createGalleryWarmPlaster(quality)
+      : id === "studio_slate_wall"
+        ? createStudioSlateWall(quality)
       : id === "sakura_sanctuary"
         ? createSakuraSanctuary(quality)
         : id === "vinyl_memories"

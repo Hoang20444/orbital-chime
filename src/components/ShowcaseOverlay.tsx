@@ -11,6 +11,10 @@ export interface ShowcaseOverlayProps {
   accentHex: string;
   canvas3dRef: React.RefObject<HTMLCanvasElement | null>;
   canvas2dRef: React.RefObject<HTMLCanvasElement | null>;
+  wallSignature: string;
+  onChangeWallSignature: (text: string) => void;
+  climaxFxEnabled: boolean;
+  onToggleClimaxFx: () => void;
   onRestartSongFromZero: () => void;
   onExitShowcase: () => void;
 }
@@ -24,6 +28,10 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
   accentHex,
   canvas3dRef,
   canvas2dRef,
+  wallSignature,
+  onChangeWallSignature,
+  climaxFxEnabled,
+  onToggleClimaxFx,
   onRestartSongFromZero,
   onExitShowcase,
 }) => {
@@ -379,6 +387,71 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
               onChange={(e) => setHeadline(e.target.value)}
               placeholder={locale === "vi" ? "Tiêu đề video..." : "Video headline..."}
               maxLength={48}
+              style={{
+                width: "100%",
+                padding: "5px 7px",
+                borderRadius: 6,
+                border: "1px solid rgba(255,255,255,0.16)",
+                background: "rgba(15, 20, 30, 0.85)",
+                color: "#F8FAFC",
+                fontSize: 11.5,
+                outline: "none",
+              }}
+            />
+          )}
+
+          {!isRecording && (
+            <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+              <button
+                type="button"
+                onClick={() =>
+                  onChangeWallSignature(wallSignature.trim() ? "" : "@OrbitalChime")
+                }
+                className={`hw-btn ${wallSignature.trim() ? "is-selected" : ""}`}
+                style={{ flex: 1, padding: "4px 6px", fontSize: 10.5, fontWeight: 600 }}
+                title={
+                  locale === "vi"
+                    ? "In chữ ký thương hiệu mờ trực tiếp lên mặt tường 3D"
+                    : "Stamp subtle world-space channel signature onto the 3D gallery wall"
+                }
+              >
+                {locale === "vi"
+                  ? wallSignature.trim()
+                    ? "Chữ tường: Bật"
+                    : "Chữ tường: Tắt"
+                  : wallSignature.trim()
+                    ? "Wall Sign: On"
+                    : "Wall Sign: Off"}
+              </button>
+              <button
+                type="button"
+                onClick={onToggleClimaxFx}
+                className={`hw-btn ${climaxFxEnabled ? "is-selected" : ""}`}
+                style={{ padding: "4px 7px", fontSize: 10.5, fontWeight: 600 }}
+                title={
+                  locale === "vi"
+                    ? "Tia lửa vật lý khi đánh nhanh đoạn cao trào"
+                    : "Physical ember flame burst during rapid-fire climax passages"
+                }
+              >
+                {locale === "vi"
+                  ? climaxFxEnabled
+                    ? "Lửa: Bật"
+                    : "Lửa: Tắt"
+                  : climaxFxEnabled
+                    ? "Embers"
+                    : "No FX"}
+              </button>
+            </div>
+          )}
+
+          {!isRecording && wallSignature.trim().length > 0 && (
+            <input
+              type="text"
+              value={wallSignature}
+              onChange={(e) => onChangeWallSignature(e.target.value)}
+              placeholder="@OrbitalChime"
+              maxLength={32}
               style={{
                 width: "100%",
                 padding: "5px 7px",

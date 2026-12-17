@@ -724,6 +724,16 @@ export function paintWorldBackdrop2D(
       break;
     }
 
+    case "gallery_warm_plaster": {
+      const daylight = g.createRadialGradient(w * 0.36, h * 0.24, 0, w * 0.45, h * 0.42, Math.max(w, h) * 0.88);
+      daylight.addColorStop(0, "rgba(255, 251, 244, 0.32)");
+      daylight.addColorStop(0.55, "rgba(202, 196, 186, 0.08)");
+      daylight.addColorStop(1, "rgba(130, 122, 110, 0.20)");
+      g.fillStyle = daylight;
+      g.fillRect(0, 0, w, h);
+      break;
+    }
+
     case "studio_slate_wall": {
       const softbox = g.createRadialGradient(w * 0.34, h * 0.26, 0, w * 0.42, h * 0.42, Math.max(w, h) * 0.85);
       softbox.addColorStop(0, "rgba(182, 202, 224, 0.24)");

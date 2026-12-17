@@ -1,5 +1,101 @@
 import * as THREE from "three";
 import type { BarShapeId, BarStyleId } from "../theme/instrumentStyles.ts";
+import type { BarPiece } from "./types.ts";
+
+export type AcousticInstrumentKind =
+  | "piano_key"
+  | "rosewood_marimba"
+  | "rainbow_xylophone"
+  | "silver_vibraphone"
+  | "boomwhacker_tube"
+  | "hammered_cymbal";
+
+/**
+ * Picks the real-world 3D sculpted instrument shape for a bar based on its
+ * musical voice, track channel, and acoustic material — creating instant
+ * visual-auditory clarity (e.g., Piano vs Marimba / Xylophone / Vibraphone /
+ * Boomwhacker Tube / Hammered Cymbal).
+ */
+export function pickAcousticInstrumentKind(
+  bar: Pick<BarPiece, "material" | "instrumentOverride" | "drumOverride" | "trackChannel" | "id">
+): AcousticInstrumentKind {
+  if (bar.drumOverride || bar.trackChannel === "perc" || bar.trackChannel === "drums") {
+    return "hammered_cymbal";
+  }
+  const voice = (bar.instrumentOverride ?? "").toLowerCase();
+  const ch = (bar.trackChannel ?? "").toLowerCase();
+
+  if (voice) {
+    if (voice.includes("marimba") || voice.includes("kalimba") || voice.includes("wood")) {
+      return "rosewood_marimba";
+    }
+    if (
+      voice.includes("xylo") ||
+      voice.includes("glock") ||
+      voice.includes("celesta") ||
+      voice.includes("music_box") ||
+      voice.includes("toy")
+    ) {
+      return "rainbow_xylophone";
+    }
+    if (
+      voice.includes("vibra") ||
+      voice.includes("crystal") ||
+      voice.includes("bell") ||
+      voice.includes("chime") ||
+      voice.includes("glass") ||
+      voice.includes("pad") ||
+      voice.includes("synth")
+    ) {
+      return "silver_vibraphone";
+    }
+    if (voice.includes("steel") || voice.includes("brass") || voice.includes("horn") || voice.includes("trumpet")) {
+      return "hammered_cymbal";
+    }
+    if (voice.includes("boom") || voice.includes("sub") || voice.includes("bass")) {
+      return ch === "bass" && bar.material === "marimba" ? "rosewood_marimba" : "boomwhacker_tube";
+    }
+    if (
+      voice.includes("piano") ||
+      voice.includes("harp") ||
+      voice.includes("guitar") ||
+      voice.includes("string") ||
+      voice.includes("violin") ||
+      voice.includes("cello") ||
+      voice.includes("flute")
+    ) {
+      // Give bass/accompaniment lanes rich rosewood contrast against ivory melody keys (like Piano & Marimba duet!)
+      if (ch === "bass" || ch === "harmony") return "rosewood_marimba";
+      return "piano_key";
+    }
+  }
+
+  if (ch === "bass") {
+    return bar.material === "bass" ? "boomwhacker_tube" : "rosewood_marimba";
+  }
+  if (ch === "harmony" || ch === "chords") {
+    return bar.material === "brass" ? "silver_vibraphone" : "rainbow_xylophone";
+  }
+  if (ch === "melody" || ch === "lead") {
+    if (bar.material === "brass") return "silver_vibraphone";
+    if (bar.material === "ceramic") return "rainbow_xylophone";
+    return "piano_key";
+  }
+
+  // Sandbox / Create mode direct material mapping
+  switch (bar.material) {
+    case "marimba":
+      return "rosewood_marimba";
+    case "brass":
+      return "hammered_cymbal";
+    case "ceramic":
+      return "piano_key";
+    case "bass":
+      return "boomwhacker_tube";
+    default:
+      return "piano_key";
+  }
+}
 
 /* ------------------------------------------------------------------ */
 /*  Per-Bar Elastic Spring Recoil Kinematics                          */
@@ -208,6 +304,7 @@ export function getBarShapeDimensions(
   let botMul = 0.92;
 
   switch (shape) {
+    case "instrument_auto":
     case "wall_shelf":
       widthMul = 1.0;
       lengthMul = 1.0;
@@ -309,7 +406,7 @@ function buildTopDownPlankShape(
   let rBack = 3.2;
   let frontFlare = 1.0;
 
-  if (shape === "wall_shelf") {
+  if (shape === "wall_shelf" || shape === "instrument_auto") {
     rFront = Math.min(hx * 0.34, 5.6);
     rBack = Math.min(hx * 0.24, 3.6);
     frontFlare = 1.03;
@@ -442,6 +539,125 @@ function extrudeStraightProfileAlongX(
 /* ------------------------------------------------------------------ */
 
 /**
+ * Builds the 6 true-shape 3D acoustic instrument geometries for Daylight Gallery mode:
+ * - piano_key: crisp beveled ivory key bar with key-split proportion
+ * - rosewood_marimba: substantial chamfered tonewood slab protruding along +Z
+ * - rainbow_xylophone: sleek rounded-end gloss xylophone key bar
+ * - silver_vibraphone: slim brushed-aluminum resonant bar with pill tips
+ * - boomwhacker_tube: true open-ended hollow cylindrical percussion tube along +Z
+ * - hammered_cymbal: thin circular domed bronze/brass cymbal disc in XZ bounce plane
+ */
+export function buildAcousticInstrumentGeometry(
+  halfLen: number,
+  _halfThick: number,
+  kind: AcousticInstrumentKind
+): THREE.BufferGeometry {
+  const clampedHalfLen = Math.max(18, halfLen);
+
+  if (kind === "boomwhacker_tube") {
+    const outerR = THREE.MathUtils.clamp(8.4 + (clampedHalfLen - 22) * 0.04, 8.4, 11.2);
+    const innerR = outerR * 0.72;
+    const lenZ = THREE.MathUtils.clamp(92 + (clampedHalfLen - 22) * 0.65, 92, 134);
+    const backZ = -THREE.MathUtils.clamp(lenZ * 0.34, 30, 42);
+    const frontZ = backZ + lenZ;
+    // Closed-wall hollow tube lathe profile revolved around Y, then rotated +90deg around X to point along +Z
+    const pts: THREE.Vector2[] = [
+      new THREE.Vector2(innerR, backZ),
+      new THREE.Vector2(outerR - 0.5, backZ),
+      new THREE.Vector2(outerR, backZ + 0.6),
+      new THREE.Vector2(outerR, frontZ - 0.8),
+      new THREE.Vector2(outerR - 0.55, frontZ),
+      new THREE.Vector2(innerR + 0.4, frontZ),
+      new THREE.Vector2(innerR, frontZ - 0.6),
+      new THREE.Vector2(innerR, backZ + 0.6),
+      new THREE.Vector2(innerR + 0.35, backZ),
+    ];
+    const geo = new THREE.LatheGeometry(pts, 28);
+    geo.rotateX(Math.PI * 0.5);
+    // Align top striking tangent cleanly near y = +2.2 so ball bounces flush on top of the tube
+    geo.translate(0, -(outerR - 2.4), 0);
+    geo.computeVertexNormals();
+    return geo;
+  }
+
+  if (kind === "hammered_cymbal") {
+    const radius = THREE.MathUtils.clamp(21 + (clampedHalfLen - 22) * 0.12, 21, 29);
+    const bellR = radius * 0.24;
+    const thickness = 1.25;
+    // Slight realistic cymbal dome + bell profile revolved around Y (flat XZ disc facing upward)
+    const pts: THREE.Vector2[] = [
+      new THREE.Vector2(0.4, 2.3),
+      new THREE.Vector2(bellR * 0.75, 2.2),
+      new THREE.Vector2(bellR, 1.35),
+      new THREE.Vector2(radius * 0.62, 0.88),
+      new THREE.Vector2(radius, 0.35),
+      new THREE.Vector2(radius, 0.35 - thickness),
+      new THREE.Vector2(radius * 0.62, 0.88 - thickness),
+      new THREE.Vector2(bellR, 1.35 - thickness),
+      new THREE.Vector2(0.4, 2.1 - thickness),
+    ];
+    const geo = new THREE.LatheGeometry(pts, 36);
+    // Slight forward center offset toward +Z so cymbal clears the wall stud cleanly
+    geo.translate(0, 0.8, 12);
+    geo.computeVertexNormals();
+    return geo;
+  }
+
+  // Plank-based real instruments (piano_key, rosewood_marimba, rainbow_xylophone, silver_vibraphone)
+  const baseHalfX =
+    kind === "piano_key"
+      ? THREE.MathUtils.clamp(12.0 + (clampedHalfLen - 22) * 0.055, 12.0, 15.6)
+      : kind === "rosewood_marimba"
+        ? THREE.MathUtils.clamp(13.8 + (clampedHalfLen - 22) * 0.065, 13.8, 18.0)
+        : kind === "rainbow_xylophone"
+          ? THREE.MathUtils.clamp(11.4 + (clampedHalfLen - 22) * 0.05, 11.4, 14.8)
+          : THREE.MathUtils.clamp(11.8 + (clampedHalfLen - 22) * 0.055, 11.8, 15.2);
+
+  const lengthZ =
+    kind === "piano_key"
+      ? THREE.MathUtils.clamp(108 + (clampedHalfLen - 22) * 0.58, 108, 144)
+      : kind === "rosewood_marimba"
+        ? THREE.MathUtils.clamp(102 + (clampedHalfLen - 22) * 0.56, 102, 138)
+        : kind === "rainbow_xylophone"
+          ? THREE.MathUtils.clamp(96 + (clampedHalfLen - 22) * 0.54, 96, 130)
+          : THREE.MathUtils.clamp(104 + (clampedHalfLen - 22) * 0.56, 104, 140);
+
+  const ht =
+    kind === "piano_key"
+      ? 2.8
+      : kind === "rosewood_marimba"
+        ? 3.1
+        : kind === "rainbow_xylophone"
+          ? 2.05
+          : 2.35;
+
+  const backZ = -THREE.MathUtils.clamp(lengthZ * 0.34, 32, 44);
+  const frontZ = backZ + lengthZ;
+  const dim: BarShapeDimensions = {
+    halfX: baseHalfX,
+    widthX: baseHalfX * 2,
+    topY: ht,
+    bottomY: -ht,
+    frontZ,
+    backZ,
+    lengthZ,
+  };
+
+  const shapeHint: BarShapeId =
+    kind === "piano_key"
+      ? "piano_key"
+      : kind === "rosewood_marimba"
+        ? "wall_shelf"
+        : kind === "rainbow_xylophone"
+          ? "resonator_xylo"
+          : "slender_bar";
+
+  const bevelSize = kind === "rosewood_marimba" ? 0.62 : kind === "piano_key" ? 0.32 : 0.45;
+  const bevelThick = kind === "rosewood_marimba" ? 0.55 : kind === "piano_key" ? 0.28 : 0.38;
+  return extrudeShelfPlankAlongY(dim, shapeHint, bevelSize, bevelThick);
+}
+
+/**
  * Builds the primary cantilevered 3D sound-shelf geometry for any of the 6 BarShapeIds.
  * Protrudes long and sleek toward the viewer (+Z) while staying narrow across X,
  * with a strictly flat top surface and softly rounded/faceted XZ corners.
@@ -452,8 +668,12 @@ export function buildBarShapeGeometry(
   depth: number,
   shape: BarShapeId,
   style: BarStyleId,
-  isStructuralWall = false
+  isStructuralWall = false,
+  acousticKind?: AcousticInstrumentKind
 ): THREE.BufferGeometry {
+  if (shape === "instrument_auto" && style !== "studio_obsidian" && !isStructuralWall && acousticKind) {
+    return buildAcousticInstrumentGeometry(halfLen, halfThick, acousticKind);
+  }
   const isStudioBlock = style === "studio_obsidian" && !isStructuralWall;
   const dim = getBarShapeDimensions(halfThick, depth, shape, halfLen, isStructuralWall, isStudioBlock);
   const bevelSize = isStudioBlock ? 0.95 : shape === "crystal_prism" ? 0.52 : shape === "piano_key" ? 0.34 : 0.42;

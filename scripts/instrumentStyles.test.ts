@@ -16,13 +16,13 @@ import {
   findMatchingCollectionId,
 } from "../src/theme/instrumentStyles.ts";
 
-test("all 7 bar styles, 7 ball styles, 8 trails, 4 impacts, 5 hardware themes & 7 collections are valid", () => {
-  assert.equal(BAR_STYLE_OPTIONS.length, 7);
+test("all 8 bar styles, 7 ball styles, 8 trails, 4 impacts, 6 hardware themes & 8 collections are valid", () => {
+  assert.equal(BAR_STYLE_OPTIONS.length, 8);
   assert.equal(BALL_STYLE_OPTIONS.length, 7);
   assert.equal(TRAIL_STYLE_OPTIONS.length, 8);
   assert.equal(IMPACT_STYLE_OPTIONS.length, 4);
-  assert.equal(HARDWARE_STYLE_OPTIONS.length, 5);
-  assert.equal(STYLE_COLLECTIONS.length, 7);
+  assert.equal(HARDWARE_STYLE_OPTIONS.length, 6);
+  assert.equal(STYLE_COLLECTIONS.length, 8);
 
   for (const barOpt of BAR_STYLE_OPTIONS) {
     const spec = BAR_STYLE_SPECS[barOpt.id];

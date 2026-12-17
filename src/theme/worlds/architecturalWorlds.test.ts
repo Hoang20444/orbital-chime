@@ -12,8 +12,8 @@ function hexLuminance(hex: string): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-test("all 23 worlds preserve authentic natural day, twilight, and night luminance tiers without harsh glare", () => {
-  assert.equal(BACKGROUND_THEMES.length, 23);
+test("all 24 worlds preserve authentic natural day, twilight, and night luminance tiers without harsh glare", () => {
+  assert.equal(BACKGROUND_THEMES.length, 24);
   let brightCount = 0;
   let mediumCount = 0;
   let darkCount = 0;
@@ -55,7 +55,7 @@ test("all 23 worlds preserve authentic natural day, twilight, and night luminanc
     }
   }
 
-  assert.equal(brightCount, 6, "Expected 6 soft pastel daylight worlds");
+  assert.equal(brightCount, 7, "Expected 7 soft pastel / gallery daylight worlds");
   assert.equal(mediumCount, 6, "Expected 6 balanced twilight/studio worlds");
   assert.equal(darkCount, 11, "Expected 11 rich nocturne/deep worlds");
 });
