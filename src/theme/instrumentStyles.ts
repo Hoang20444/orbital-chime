@@ -1,6 +1,7 @@
 import type { MaterialType } from "../engine/types.ts";
 
 export type BarShapeId =
+  | "instrument_auto"
   | "wall_shelf"
   | "piano_key"
   | "neon_plinth"
@@ -9,6 +10,7 @@ export type BarShapeId =
   | "slender_bar";
 
 export type BarStyleId =
+  | "acoustic_sculpture"
   | "studio_obsidian"
   | "murano_crystal"
   | "artisan_marimba"
@@ -43,6 +45,7 @@ export type ImpactStyleId =
   | "zen_whisper";
 
 export type HardwareStyleId =
+  | "kinetic_wire"
   | "twin_chrome"
   | "atelier_brass"
   | "porcelain_jade"
@@ -138,15 +141,24 @@ export interface HardwareVisualSpec {
 }
 
 export const DEFAULT_INSTRUMENT_STYLE: InstrumentStyleSelection = {
-  barShape: "wall_shelf",
-  barStyle: "studio_obsidian",
+  barShape: "instrument_auto",
+  barStyle: "acoustic_sculpture",
   ballStyle: "glass_swirl",
   trailStyle: "none",
   impactStyle: "zen_whisper",
-  hardwareStyle: "twin_chrome",
+  hardwareStyle: "kinetic_wire",
 };
 
 export const BAR_SHAPE_OPTIONS: readonly StyleOptionMeta<BarShapeId>[] = [
+  {
+    id: "instrument_auto",
+    nameEn: "Real Instrument Shapes (Auto)",
+    nameVi: "Theo Nhạc Cụ Thật (Tự Động)",
+    descEn: "Each musical voice takes its true 3D silhouette (piano key, marimba, xylophone, vibraphone, hollow tube, cymbal) wearing your chosen Style material",
+    descVi: "Mỗi nhạc cụ tự mang hình khối 3D thật (piano, marimba, xylophone, vibraphone, ống boomwhacker, đĩa cymbal) khoác đúng chất liệu Style bạn chọn",
+    swatches: ["#EAE7E0", "#C97D45", "#48D860"],
+    accentHex: "#E0A458",
+  },
   {
     id: "wall_shelf",
     nameEn: "Cantilevered Paddle",
@@ -204,6 +216,15 @@ export const BAR_SHAPE_OPTIONS: readonly StyleOptionMeta<BarShapeId>[] = [
 ];
 
 export const BAR_STYLE_OPTIONS: readonly StyleOptionMeta<BarStyleId>[] = [
+  {
+    id: "acoustic_sculpture",
+    nameEn: "Real Acoustic Sculptures",
+    nameVi: "Điêu Khắc Nhạc Cụ Thật",
+    descEn: "True physical 3D instruments per voice: ivory piano keys, rosewood marimba, rainbow xylophone, silver vibraphone, boomwhacker tubes & hammered bronze cymbals",
+    descVi: "Hình khối 3D thật theo từng nhạc cụ: phím piano ngà, gỗ marimba, đàn xylophone màu, nhôm vibraphone, ống boomwhacker & đĩa đồng cymbal",
+    swatches: ["#EAE7E0", "#824E30", "#C59852"],
+    accentHex: "#C97D45",
+  },
   {
     id: "studio_obsidian",
     nameEn: "Studio Obsidian Neon",
@@ -451,6 +472,15 @@ export const IMPACT_STYLE_OPTIONS: readonly StyleOptionMeta<ImpactStyleId>[] = [
 
 export const HARDWARE_STYLE_OPTIONS: readonly StyleOptionMeta<HardwareStyleId>[] = [
   {
+    id: "kinetic_wire",
+    nameEn: "Kinetic T-Frame & Wire Ladder",
+    nameVi: "Ngàm Chữ T & Ray Thang Mảnh",
+    descEn: "Gallery-grade chrome under-bar T-brackets, spherical wall studs & delicate wire-ladder dual rails",
+    descVi: "Ngàm chữ T cơ khí gọn dưới bụng thanh đàn, chốt bi tường & đường ray dây thép kiểu thang siêu mảnh",
+    swatches: ["#D6DCE4", "#8F99A8", "#555E6B"],
+    accentHex: "#C8D0DC",
+  },
+  {
     id: "twin_chrome",
     nameEn: "Twin Chrome Studio Pins",
     nameVi: "Chốt Chrome Đôi Studio",
@@ -499,6 +529,23 @@ export const HARDWARE_STYLE_OPTIONS: readonly StyleOptionMeta<HardwareStyleId>[]
 
 export const STYLE_COLLECTIONS: readonly StyleCollectionPreset[] = [
   {
+    id: "acoustic_gallery",
+    nameEn: "Daylight Acoustic Gallery",
+    nameVi: "Triển Lãm Nhạc Cụ Ban Ngày",
+    descEn: "Real-shape 3D acoustic instruments (piano, marimba, xylophone, vibraphone, tubes & cymbals) on kinetic wire T-brackets with dual-color glass marbles",
+    descVi: "Nhạc cụ 3D hình khối thật (piano, marimba, xylophone, vibraphone, ống boomwhacker, đĩa cymbal) trên ngàm chữ T cơ khí & bi thủy tinh song tấu",
+    swatches: ["#EAE7E0", "#824E30", "#30C858", "#C89A52"],
+    accentHex: "#C97D45",
+    selection: {
+      barShape: "instrument_auto",
+      barStyle: "acoustic_sculpture",
+      ballStyle: "glass_swirl",
+      trailStyle: "none",
+      impactStyle: "zen_whisper",
+      hardwareStyle: "kinetic_wire",
+    },
+  },
+  {
     id: "studio_cycles",
     nameEn: "Studio Obsidian Cycles",
     nameVi: "Studio Obsidian Tối Giản",
@@ -524,7 +571,7 @@ export const STYLE_COLLECTIONS: readonly StyleCollectionPreset[] = [
     swatches: ["#6420FF", "#00DC52", "#F21860", "#FFD470"],
     accentHex: "#8B4CFF",
     selection: {
-      barShape: "wall_shelf",
+      barShape: "instrument_auto",
       barStyle: "murano_crystal",
       ballStyle: "murano_orb",
       trailStyle: "silk_ribbon",
@@ -620,6 +667,30 @@ export const STYLE_COLLECTIONS: readonly StyleCollectionPreset[] = [
 ];
 
 export const BAR_STYLE_SPECS: Record<BarStyleId, BarStyleVisualSpec> = {
+  acoustic_sculpture: {
+    id: "acoustic_sculpture",
+    textureKind: "wood",
+    roughness: 0.34,
+    metalness: 0.08,
+    clearcoat: 0.32,
+    clearcoatRoughness: 0.22,
+    iridescence: 0.0,
+    opacity: 1.0,
+    ior: 1.52,
+    bumpScale: 0.14,
+    envMapIntensity: 0.92,
+    hasDewdropCharm: false,
+    hasEndFerrule: false,
+    archRatio: 0,
+    tones: [
+      { id: "ac_lime", baseHex: 0x38d648, litHex: 0x7eff88, emissiveHex: 0x16e82e, coreHex: 0xeaffec, collarHex: 0xc8d0da, css: "#38D648", topCss: "#50E85E", midCss: "#38D648", botCss: "#1E942A", edgeCss: "#105C18", rgb: "56, 214, 72" },
+      { id: "ac_crimson", baseHex: 0xe62e42, litHex: 0xff7888, emissiveHex: 0xf22840, coreHex: 0xffe6e9, collarHex: 0xc8d0da, css: "#E62E42", topCss: "#F7485B", midCss: "#E62E42", botCss: "#9C1626", edgeCss: "#620A14", rgb: "230, 46, 66" },
+      { id: "ac_amber", baseHex: 0xf5b818, litHex: 0xffe474, emissiveHex: 0xffba12, coreHex: 0xfff8dc, collarHex: 0xc8d0da, css: "#F5B818", topCss: "#FFCA38", midCss: "#F5B818", botCss: "#AD7C06", edgeCss: "#6E4D02", rgb: "245, 184, 24" },
+      { id: "ac_cobalt", baseHex: 0x1e84f0, litHex: 0x78beff, emissiveHex: 0x1a82ff, coreHex: 0xe6f3ff, collarHex: 0xc8d0da, css: "#1E84F0", topCss: "#3E9BFF", midCss: "#1E84F0", botCss: "#0E52A0", edgeCss: "#073266", rgb: "30, 132, 240" },
+      { id: "ac_magenta", baseHex: 0xe4329c, litHex: 0xff82cc, emissiveHex: 0xf22ca4, coreHex: 0xffe6f5, collarHex: 0xc8d0da, css: "#E4329C", topCss: "#F54EB2", midCss: "#E4329C", botCss: "#981664", edgeCss: "#5E0A3D", rgb: "228, 50, 156" },
+      { id: "ac_violet", baseHex: 0x8a3ef0, litHex: 0xc494ff, emissiveHex: 0x8e3aff, coreHex: 0xf2e8ff, collarHex: 0xc8d0da, css: "#8A3EF0", topCss: "#A05EFF", midCss: "#8A3EF0", botCss: "#541DA6", edgeCss: "#320E68", rgb: "138, 62, 240" },
+    ],
+  },
   studio_obsidian: {
     id: "studio_obsidian",
     textureKind: "kintsugi",
@@ -791,6 +862,22 @@ export const BAR_STYLE_SPECS: Record<BarStyleId, BarStyleVisualSpec> = {
 };
 
 export const HARDWARE_STYLE_SPECS: Record<HardwareStyleId, HardwareVisualSpec> = {
+  kinetic_wire: {
+    id: "kinetic_wire",
+    textureKind: "brushed_metal",
+    collarHex: 0xc8d0da,
+    domeHex: 0xbec6d0,
+    domeLitHex: 0xe8eef5,
+    prismHex: 0xb4bcc6,
+    prismLitHex: 0xf2f6fa,
+    railPrimaryHex: 0xbcc4ce,
+    railTrimHex: 0x8f98a6,
+    emitterFaceHex: 0x565c66,
+    accentCss: "#C8D0DC",
+    metalness: 0.72,
+    roughness: 0.36,
+    clearcoat: 0.15,
+  },
   twin_chrome: {
     id: "twin_chrome",
     textureKind: "brushed_metal",
@@ -990,7 +1077,7 @@ export function findMatchingCollectionId(
   return null;
 }
 
-const STORAGE_KEY = "orbital_chime_instrument_style_v4";
+const STORAGE_KEY = "orbital_chime_instrument_style_v6";
 
 export class InstrumentStyleManager {
   private applied: InstrumentStyleSelection;

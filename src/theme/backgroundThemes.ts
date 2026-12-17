@@ -1,4 +1,5 @@
 export type BackgroundThemeId =
+  | "gallery_warm_plaster"
   | "studio_slate_wall"
   | "sakura_sanctuary"
   | "vinyl_memories"
@@ -106,7 +107,7 @@ export interface BackgroundThemeConfig {
   transitionColorHex: string;
 }
 
-export const DEFAULT_BACKGROUND_THEME_ID: BackgroundThemeId = "studio_slate_wall";
+export const DEFAULT_BACKGROUND_THEME_ID: BackgroundThemeId = "gallery_warm_plaster";
 
 const DARK_READABILITY: WorldReadabilitySpec = {
   luminance: "dark",
@@ -155,8 +156,61 @@ const BRIGHT_READABILITY: WorldReadabilitySpec = {
 
 export const BACKGROUND_THEMES: readonly BackgroundThemeConfig[] = [
   {
-    id: "studio_slate_wall",
+    id: "gallery_warm_plaster",
     number: "00",
+    category: "architecture",
+    isSignature: true,
+    nameEn: "Gallery Warm Plaster",
+    nameVi: "Phòng Triển Lãm Ban Ngày",
+    taglineEn: "Warm ivory plaster · Natural daylight · Velvet acoustic shadows",
+    taglineVi: "Tường thạch cao ấm · Ánh sáng ban ngày · Bóng đổ mịn tự nhiên",
+    descriptionEn:
+      "Sun-diffused architectural gallery wall in warm ivory-greige plaster inspired by kinetic museum installations, letting real wood marimbas, ivory piano keys, brushed aluminum vibraphones, and hammered bronze cymbals shine without artificial glow.",
+    descriptionVi:
+      "Bức tường thạch cao màu ngà ấm áp ánh sáng ban ngày theo phong cách triển lãm nhạc cụ điêu khắc, tôn trọn vẻ đẹp vật liệu thật của gỗ marimba, phím piano ngà, nhôm xước vibraphone và đĩa đồng cymbal.",
+    moodEn: "Daylight Museum",
+    moodVi: "Triển Lãm Ban Ngày",
+    accentHex: "#C97D45",
+    swatches: ["#CFCAC0", "#C0BAB0", "#7D4C30", "#2A8F6B"],
+    gradient: {
+      x0: 0,
+      y0: 0,
+      x1: 0.25,
+      y1: 1,
+      stops: [
+        { offset: 0, color: "#D4CFC6" },
+        { offset: 0.4, color: "#C8C3B9" },
+        { offset: 0.76, color: "#BDB7AC" },
+        { offset: 1, color: "#B2ACA1" },
+      ],
+    },
+    vignette: {
+      midRgba: "rgba(92, 84, 72, 0.04)",
+      edgeRgba: "rgba(68, 60, 50, 0.18)",
+      innerRadiusRatio: 0.48,
+    },
+    lighting: {
+      hemiSkyHex: 0xfffaf2,
+      hemiGroundHex: 0xa69d90,
+      hemiIntensity: 1.18,
+      sunHex: 0xfff8ee,
+      sunIntensity: 1.42,
+      rimHex: 0xebe3d5,
+      rimIntensity: 0.42,
+      warmHex: 0xf0dfca,
+      warmIntensity: 0.30,
+      shadowHex: 0x3b352c,
+      shadowOpacity: 0.28,
+      exposure: 1.0,
+      wallSpillOpacityScale: 0.22,
+    },
+    readability: BRIGHT_READABILITY,
+    driftSpeed: 0.12,
+    transitionColorHex: "#C8C3B9",
+  },
+  {
+    id: "studio_slate_wall",
+    number: "00B",
     category: "architecture",
     isSignature: true,
     nameEn: "Studio Slate Wall",

@@ -205,22 +205,22 @@ export const MARBLE_SONGS: MarbleSongDef[] = [
           m(5.0, 69, "marimba"), // A4
           m(6.0, 71, "marimba"), // B4
           m(7.0, 73, "brass"),   // C#5
-          m(8.0, 74, "ceramic"), // D5
-          m(8.5, 73, "brass"),   // C#5
-          m(9.0, 71, "marimba"), // B4
-          m(9.5, 69, "marimba"), // A4
-          m(10.0, 67, "marimba"), // G4
-          m(10.5, 66, "brass"),   // F#4
-          m(11.0, 67, "marimba"), // G4
-          m(11.5, 64, "marimba"), // E4
-          m(12.0, 62, "marimba"), // D4
-          m(12.5, 66, "brass"),   // F#4
-          m(13.0, 69, "ceramic"), // A4
-          m(13.5, 67, "marimba"), // G4
-          m(14.0, 66, "brass"),   // F#4
-          m(14.5, 62, "marimba"), // D4
-          m(15.0, 66, "brass"),   // F#4
-          m(15.5, 64, "marimba"), // E4
+          m(8.0, 74, "ceramic"), // D5  (D major)
+          m(8.5, 78, "ceramic"), // F#5
+          m(9.0, 76, "ceramic"), // E5  (A major)
+          m(9.5, 73, "brass"),   // C#5
+          m(10.0, 74, "ceramic"), // D5 (B minor)
+          m(10.5, 71, "marimba"), // B4
+          m(11.0, 73, "brass"),   // C#5 (F# minor)
+          m(11.5, 69, "marimba"), // A4
+          m(12.0, 71, "marimba"), // B4  (G major)
+          m(12.5, 67, "marimba"), // G4
+          m(13.0, 69, "ceramic"), // A4  (D major)
+          m(13.5, 66, "brass"),   // F#4
+          m(14.0, 67, "marimba"), // G4  (G major)
+          m(14.5, 71, "marimba"), // B4
+          m(15.0, 69, "ceramic"), // A4  (A major)
+          m(15.5, 73, "brass"),   // C#5
         ],
       },
       {
@@ -323,21 +323,21 @@ export const MARBLE_SONGS: MarbleSongDef[] = [
         barLen: 74,
         defaultInstrument: "bass",
         notes: [
-          m(0.0, 50, "bass"),  // D3
+          m(0.0, 50, "bass"),  // D3  (D major)
           m(2.0, 57, "bass"),  // A3
-          m(4.0, 45, "bass"),  // A2
-          m(6.0, 52, "bass"),  // E3
-          m(8.0, 50, "bass"),  // D3
-          m(10.0, 54, "bass"), // F#3
-          m(12.0, 45, "bass"), // A2
-          m(14.0, 52, "bass"), // E3
-          m(16.0, 50, "bass"), // D3
+          m(4.0, 50, "bass"),  // D3  (D -> A)
+          m(6.0, 45, "bass"),  // A2
+          m(8.0, 50, "bass"),  // D3  (D major)
+          m(10.0, 45, "bass"), // A2  (A major)
+          m(12.0, 50, "bass"), // D3  (under F#4 -> pure D major)
+          m(14.0, 45, "bass"), // A2  (under E4-E4 -> crisp half cadence V)
+          m(16.0, 50, "bass"), // D3  (D major)
           m(18.0, 57, "bass"), // A3
-          m(20.0, 45, "bass"), // A2
-          m(22.0, 52, "bass"), // E3
-          m(24.0, 43, "bass"), // G2
-          m(26.0, 50, "bass"), // D3
-          m(28.0, 45, "bass"), // A2
+          m(20.0, 50, "bass"), // D3
+          m(22.0, 45, "bass"), // A2
+          m(24.0, 50, "bass"), // D3  (under D-D)
+          m(26.0, 45, "bass"), // A2  (under E-F#)
+          m(28.0, 45, "bass"), // A2  (V -> I authentic cadence)
           m(30.0, 38, "bass"), // D2
         ],
       },
@@ -367,33 +367,52 @@ export const MARBLE_SONGS: MarbleSongDef[] = [
         barLen: 64,
         defaultInstrument: "feltPiano",
         notes: [
-          m(0.0, 56, "marimba"), // G#3
-          m(0.5, 61, "marimba"), // C#4
-          m(1.0, 64, "ceramic"), // E4
-          m(1.5, 56, "marimba"), // G#3
-          m(2.0, 61, "marimba"), // C#4
-          m(2.5, 64, "ceramic"), // E4
-          m(3.0, 56, "marimba"), // G#3
-          m(3.5, 61, "marimba"), // C#4
-          m(4.0, 64, "ceramic"), // E4
-          m(5.0, 68, "brass"),   // G#4
-          m(6.5, 68, "brass"),   // G#4
-          m(7.5, 69, "ceramic"), // A4
-          m(8.5, 68, "brass"),   // G#4
-          m(9.5, 66, "marimba"), // F#4
-          m(10.5, 71, "ceramic"), // B4
-          m(11.5, 64, "marimba"), // E4
-          m(12.5, 57, "marimba"), // A3
-          m(13.0, 61, "marimba"), // C#4
-          m(13.5, 66, "ceramic"), // F#4
-          m(14.5, 68, "brass"),   // G#4
-          m(15.5, 66, "marimba"), // F#4
-          m(16.5, 64, "marimba"), // E4
-          m(17.5, 63, "marimba"), // D#4
+          m(0.0, 56, "marimba"),  // G#3 (C#m triplet 1)
+          m(0.5, 61, "marimba"),  // C#4
+          m(1.0, 64, "ceramic"),  // E4
+          m(1.5, 56, "marimba"),  // G#3 (C#m triplet 2)
+          m(2.0, 61, "marimba"),  // C#4
+          m(2.5, 64, "ceramic"),  // E4
+          m(3.0, 56, "marimba"),  // G#3 (C#m/B triplet 3)
+          m(3.5, 61, "marimba"),  // C#4
+          m(4.0, 64, "ceramic"),  // E4
+          m(4.5, 68, "brass"),    // G#4 (singing upper voice over C#m/B)
+          m(5.0, 61, "marimba"),  // C#4
+          m(5.5, 64, "ceramic"),  // E4
+          m(6.0, 69, "ceramic"),  // A4  (A major)
+          m(6.5, 61, "marimba"),  // C#4
+          m(7.0, 64, "ceramic"),  // E4
+          m(7.5, 69, "ceramic"),  // A4  (A major)
+          m(8.0, 61, "marimba"),  // C#4
+          m(8.5, 64, "ceramic"),  // E4
+          m(9.0, 69, "ceramic"),  // A4  (F#m)
+          m(9.5, 61, "marimba"),  // C#4
+          m(10.0, 66, "marimba"), // F#4
+          m(10.5, 71, "ceramic"), // B4  (B major)
+          m(11.0, 63, "marimba"), // D#4
+          m(11.5, 66, "marimba"), // F#4
+          m(12.0, 68, "brass"),   // G#4 (C#m/G#)
+          m(12.5, 61, "marimba"), // C#4
+          m(13.0, 64, "ceramic"), // E4
+          m(13.5, 68, "brass"),   // G#4 (G#7 dominant)
+          m(14.0, 60, "marimba"), // B#3 / C4
+          m(14.5, 63, "marimba"), // D#4
+          m(15.0, 68, "brass"),   // G#4 (C#m)
+          m(15.5, 61, "marimba"), // C#4
+          m(16.0, 64, "ceramic"), // E4
+          m(16.5, 66, "marimba"), // F#4 (F#m)
+          m(17.0, 61, "marimba"), // C#4
+          m(17.5, 69, "ceramic"), // A4
+          m(18.0, 64, "ceramic"), // E4  (C#m/G#)
           m(18.5, 61, "marimba"), // C#4
-          m(20.0, 64, "ceramic"), // E4
-          m(21.0, 63, "marimba"), // D#4
-          m(22.0, 61, "ceramic"), // C#4
+          m(19.0, 68, "brass"),   // G#4
+          m(19.5, 63, "marimba"), // D#4 (G#7)
+          m(20.0, 60, "marimba"), // C4
+          m(20.5, 68, "brass"),   // G#4
+          m(21.0, 61, "ceramic"), // C#4 (C#m tonic resolve)
+          m(21.5, 56, "marimba"), // G#3
+          m(22.0, 64, "ceramic"), // E4
+          m(22.5, 61, "ceramic"), // C#4
         ],
       },
       {
@@ -408,21 +427,21 @@ export const MARBLE_SONGS: MarbleSongDef[] = [
         barLen: 74,
         defaultInstrument: "feltPiano",
         notes: [
-          m(0.0, 37, "bass"),  // C#2
+          m(0.0, 37, "bass"),  // C#2 (C#m)
           m(1.5, 49, "bass"),  // C#3
-          m(3.0, 35, "bass"),  // B1
+          m(3.0, 35, "bass"),  // B1  (C#m/B)
           m(4.5, 47, "bass"),  // B2
-          m(6.0, 33, "bass"),  // A1
+          m(6.0, 33, "bass"),  // A1  (A major)
           m(7.5, 45, "bass"),  // A2
-          m(9.0, 42, "bass"),  // F#2
-          m(10.5, 54, "bass"), // F#3
-          m(12.0, 44, "bass"), // G#2
-          m(13.5, 56, "bass"), // G#3
-          m(15.0, 39, "bass"), // D#2
-          m(16.5, 51, "bass"), // D#3
-          m(18.0, 44, "bass"), // G#2
-          m(19.5, 56, "bass"), // G#3
-          m(21.0, 37, "bass"), // C#2
+          m(9.0, 42, "bass"),  // F#2 (F#m)
+          m(10.5, 47, "bass"), // B2  (B major)
+          m(12.0, 44, "bass"), // G#2 (C#m/G#)
+          m(13.5, 56, "bass"), // G#3 (G#7)
+          m(15.0, 37, "bass"), // C#2 (C#m)
+          m(16.5, 42, "bass"), // F#2 (F#m)
+          m(18.0, 44, "bass"), // G#2 (C#m/G#)
+          m(19.5, 56, "bass"), // G#3 (G#7)
+          m(21.0, 37, "bass"), // C#2 (C#m resolve)
           m(22.5, 49, "bass"), // C#3
         ],
       },

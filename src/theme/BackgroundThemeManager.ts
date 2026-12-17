@@ -10,7 +10,7 @@ import {
 } from "./backgroundThemes.ts";
 import { paintWorldBackdrop2D } from "./worlds/worldPainters2d.ts";
 
-const THEME_STORAGE_KEY = "orbital_chime_bg_theme_v4";
+const THEME_STORAGE_KEY = "orbital_chime_bg_theme_v5";
 const QUALITY_STORAGE_KEY = "orbital_chime_gfx_quality_v1";
 const BACKDROP_MODE_STORAGE_KEY = "orbital_chime_backdrop_mode_v1";
 const TRANSITION_SEC = 0.52;

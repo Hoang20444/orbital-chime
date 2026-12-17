@@ -27,6 +27,12 @@ const DEFAULT_ATMO: WorldAtmosphereSpec = {
 };
 
 const WORLD_ATMOSPHERES: Partial<Record<BackgroundThemeId, WorldAtmosphereSpec>> = {
+  gallery_warm_plaster: {
+    sunDirection: [-0.26, 0.32, 0.91],
+    fogHex: 0xc8c3b9,
+    fogDensity: 0.00005,
+    agxExposureScale: 1.0,
+  },
   studio_slate_wall: {
     sunDirection: [-0.20, 0.28, 0.94],
     fogHex: 0x6f8198,

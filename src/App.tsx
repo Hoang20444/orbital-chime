@@ -196,8 +196,8 @@ function clampToWorkspace(
 }
 
 const DEFAULT_SONG = MARBLE_SONGS[0];
-const SONG_AUTO_ZOOM_DESKTOP = 1.24;
-const SONG_AUTO_ZOOM_MOBILE = 1.42;
+const SONG_AUTO_ZOOM_DESKTOP = 1.40;
+const SONG_AUTO_ZOOM_MOBILE = 1.56;
 const getSongAutoZoom = (mobile: boolean): number =>
   mobile ? SONG_AUTO_ZOOM_MOBILE : SONG_AUTO_ZOOM_DESKTOP;
 
@@ -306,14 +306,24 @@ export const App: React.FC = () => {
   const [autoFollowCycle, setAutoFollowCycle] = useState(true);
   const [cinematicCam, setCinematicCam] = useState(false);
   const [cinemaMode, setCinemaMode] = useState(false);
-  const [singleHeroMode, setSingleHeroMode] = useState<boolean>(() => {
+  const [heroLaneMode, setHeroLaneMode] = useState<"solo" | "duet" | "full">(() => {
     if (typeof window !== "undefined") {
       const p = new URLSearchParams(window.location.hash.replace(/^#/, ""));
-      if (p.get("solo") === "0") return false;
-      if (p.get("solo") === "1") return true;
+      if (p.get("solo") === "1") return "solo";
+      if (p.get("solo") === "0") return "full";
+      if (p.get("duet") === "1") return "duet";
     }
-    return true;
+    return "duet";
   });
+  const [wallSignature, setWallSignature] = useState<string>(() => {
+    if (typeof window !== "undefined") {
+      const p = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+      const sign = p.get("sign");
+      if (sign) return sign.slice(0, 32);
+    }
+    return "";
+  });
+  const [climaxFxEnabled, setClimaxFxEnabled] = useState<boolean>(true);
   const [shortsFrameMode, setShortsFrameMode] = useState<boolean>(() => {
     if (typeof window !== "undefined") {
       const p = new URLSearchParams(window.location.hash.replace(/^#/, ""));
@@ -414,8 +424,12 @@ export const App: React.FC = () => {
   stemStatesRef.current = stemStates;
   const cinemaModeRef = useRef(cinemaMode);
   cinemaModeRef.current = cinemaMode;
-  const singleHeroModeRef = useRef(singleHeroMode);
-  singleHeroModeRef.current = singleHeroMode;
+  const heroLaneModeRef = useRef(heroLaneMode);
+  heroLaneModeRef.current = heroLaneMode;
+  const wallSignatureRef = useRef(wallSignature);
+  wallSignatureRef.current = wallSignature;
+  const climaxFxEnabledRef = useRef(climaxFxEnabled);
+  climaxFxEnabledRef.current = climaxFxEnabled;
   const shortsFrameModeRef = useRef(shortsFrameMode);
   shortsFrameModeRef.current = shortsFrameMode;
   const [isMobile, setIsMobile] = useState<boolean>(() =>
@@ -1495,7 +1509,7 @@ export const App: React.FC = () => {
       } else if (e.key.toLowerCase() === "k") {
         setCinematicCam((v) => !v);
       } else if (e.key.toLowerCase() === "h") {
-        setSingleHeroMode((v) => !v);
+        setHeroLaneMode((m) => (m === "solo" ? "duet" : m === "duet" ? "full" : "solo"));
       } else if (e.key.toLowerCase() === "v") {
         setShortsFrameMode((v) => !v);
       } else if (e.key === "Escape") {
@@ -1768,14 +1782,22 @@ export const App: React.FC = () => {
         // 2) Single-locked mode: tracks a manually chosen marble
         // 3) Ensemble Parallel mode (default): frames all active parallel marbles together
         const cam = cameraRef.current;
-        const primaryHeroChannel =
-          modeRef.current === "songs" && singleHeroModeRef.current
-            ? world.emitters[0]?.trackChannel ?? "melody"
-            : null;
+        const laneMode = heroLaneModeRef.current;
+        let focusChannelSet: Set<string> | null = null;
+        if (modeRef.current === "songs" && laneMode !== "full") {
+          const orderedCh: string[] = [];
+          for (const em of world.emitters) {
+            const ch = em.trackChannel;
+            if (ch && !orderedCh.includes(ch)) orderedCh.push(ch);
+          }
+          if (orderedCh.length === 0) orderedCh.push("melody");
+          const takeCount = laneMode === "solo" ? 1 : Math.min(2, orderedCh.length);
+          focusChannelSet = new Set(orderedCh.slice(0, takeCount));
+        }
         if (followBallRef.current) {
           const allMarbles = world.marbles;
-          const heroFiltered = primaryHeroChannel
-            ? allMarbles.filter((m) => !m.trackChannel || m.trackChannel === primaryHeroChannel)
+          const heroFiltered = focusChannelSet
+            ? allMarbles.filter((m) => !m.trackChannel || focusChannelSet!.has(m.trackChannel))
             : allMarbles;
           const marbles = heroFiltered.length > 0 ? heroFiltered : allMarbles;
           const alpha = isPlayingRef.current ? accumulator / FIXED_DT : 1;
@@ -1795,6 +1817,7 @@ export const App: React.FC = () => {
             const waveMarbles = pool.filter((m) => Math.abs(m.y - lead.y) <= 460);
 
             if (autoFollowCycleRef.current) {
+              // Always lock camera cleanly onto ONE centered active marble (never park in empty gap between 2 far lanes in 9:16)
               const orderedWave = [...waveMarbles].sort((a, b) => a.id - b.id);
               const switchSec = Math.max(
                 6.0,
@@ -1827,9 +1850,9 @@ export const App: React.FC = () => {
                 const ty =
                   target.prevY +
                   (target.y - target.prevY) * alpha +
-                  Math.max(-14, Math.min(28, target.vy * 0.06));
-                const kx = Math.min(1, rawDt * 2.2);
-                const ky = Math.min(1, rawDt * 3.2);
+                  Math.max(-14, Math.min(26, target.vy * 0.055));
+                const kx = Math.min(1, rawDt * 3.6);
+                const ky = Math.min(1, rawDt * 4.2);
                 cam.focusX += (tx - cam.focusX) * kx;
                 cam.focusY += (ty - cam.focusY) * ky;
               }
@@ -1999,7 +2022,9 @@ export const App: React.FC = () => {
             r3d.setReducedMotion(reducedMotionRef.current);
             r3d.setCameraViewMode(cameraViewModeRef.current);
             r3d.setCinematicCamEnabled(cinematicCamRef.current);
-            r3d.setFocusChannelOnly(primaryHeroChannel);
+            r3d.setFocusChannels(focusChannelSet);
+            r3d.setWallWatermark(wallSignatureRef.current);
+            r3d.setClimaxFxEnabled(climaxFxEnabledRef.current);
             // Compute muted stem set for gentle 3D bar visual dimming
             const stMap = stemStatesRef.current;
             const stKeys = Object.keys(stMap);
@@ -3046,6 +3071,10 @@ export const App: React.FC = () => {
           accentHex={activeStyleAccentHex}
           canvas3dRef={canvas3dRef}
           canvas2dRef={canvasRef}
+          wallSignature={wallSignature}
+          onChangeWallSignature={setWallSignature}
+          climaxFxEnabled={climaxFxEnabled}
+          onToggleClimaxFx={() => setClimaxFxEnabled((v) => !v)}
           onRestartSongFromZero={() => {
             if (modeRef.current === "songs" && activeSongIdRef.current) {
               resculptActiveSong();
@@ -3439,22 +3468,37 @@ export const App: React.FC = () => {
             onClick={() => {
               synthEngine.unlock();
               synthEngine.playUiTick();
-              setSingleHeroMode((v) => !v);
+              setHeroLaneMode((m) => (m === "solo" ? "duet" : m === "duet" ? "full" : "solo"));
             }}
-            className={`hw-btn ${singleHeroMode ? "is-selected" : ""}`}
+            className={`hw-btn ${heroLaneMode !== "full" ? "is-selected" : ""}`}
             style={{
               padding: "4px 8px",
               fontSize: 11,
               fontWeight: 600,
-              color: singleHeroMode ? "#62E8FF" : undefined,
+              color:
+                heroLaneMode === "duet"
+                  ? "#F0B96A"
+                  : heroLaneMode === "solo"
+                    ? "#62E8FF"
+                    : undefined,
             }}
             title={
               locale === "vi"
-                ? "Chế độ 1 viên bi chủ đạo (nhạc nền & bass vẫn phát đồng bộ · Phím H)"
-                : "Single-Hero marble focus with full synchronized backing harmony (Key H)"
+                ? "Chuyển chế độ 1 Bi (Solo) · 2 Bi (Song tấu Duet) · Tất cả (Phím H)"
+                : "Cycle marble focus: Solo (1) · Duet (2) · Full (Key H)"
             }
           >
-            {locale === "vi" ? "1 Bi" : "Solo"}
+            {heroLaneMode === "solo"
+              ? locale === "vi"
+                ? "1 Bi"
+                : "Solo"
+              : heroLaneMode === "duet"
+                ? locale === "vi"
+                  ? "2 Bi"
+                  : "Duet"
+                : locale === "vi"
+                  ? "Full"
+                  : "Full"}
           </button>
         )}
 

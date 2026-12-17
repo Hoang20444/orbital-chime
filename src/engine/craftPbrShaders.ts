@@ -798,10 +798,40 @@ export function applyGlossyMarbleShader(
  * cyan & royal-cobalt internal swirl ribbons that shift with real parallax
  * and rotate naturally with marble angular velocity.
  */
+export type GlassSwirlVariant = "magenta_cyan" | "emerald_gold" | "cobalt_teal";
+
 export function applyGlassSwirlMarbleShader(
-  mat: THREE.MeshPhysicalMaterial
+  mat: THREE.MeshPhysicalMaterial,
+  variant: GlassSwirlVariant = "magenta_cyan"
 ): void {
-  mat.customProgramCacheKey = () => "oc-glass-swirl-marble-v1";
+  mat.customProgramCacheKey = () => `oc-glass-swirl-marble-v2-${variant}`;
+  const paletteGlsl =
+    variant === "emerald_gold"
+      ? `
+          vec3 glassBase = vec3(0.68, 0.71, 0.66);
+          vec3 colRibA   = vec3(0.18, 0.64, 0.12);
+          vec3 colRibB   = vec3(0.05, 0.38, 0.12);
+          vec3 colRibC   = vec3(0.90, 0.74, 0.10);
+          vec3 rimTint   = vec3(0.84, 0.87, 0.82);
+          vec3 caustTint = vec3(0.74, 0.88, 0.56);
+      `
+      : variant === "cobalt_teal"
+        ? `
+          vec3 glassBase = vec3(0.66, 0.70, 0.73);
+          vec3 colRibA   = vec3(0.05, 0.34, 0.78);
+          vec3 colRibB   = vec3(0.04, 0.20, 0.58);
+          vec3 colRibC   = vec3(0.12, 0.74, 0.80);
+          vec3 rimTint   = vec3(0.80, 0.86, 0.90);
+          vec3 caustTint = vec3(0.54, 0.82, 0.94);
+      `
+        : `
+          vec3 glassBase = vec3(0.18, 0.24, 0.34);
+          vec3 colRibA   = vec3(0.88, 0.08, 0.48);
+          vec3 colRibB   = vec3(0.06, 0.24, 0.84);
+          vec3 colRibC   = vec3(0.06, 0.68, 0.86);
+          vec3 rimTint   = vec3(0.66, 0.76, 0.88);
+          vec3 caustTint = vec3(0.48, 0.72, 0.94);
+      `;
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -846,51 +876,48 @@ export function applyGlassSwirlMarbleShader(
           vec3 V = normalize(cameraPosition - vSwirlWorldPos);
           vec3 R = reflect(-V, N);
           float ndv = clamp(dot(N, V), 0.0, 1.0);
-          float fresnel = pow(1.0 - ndv, 3.2);
+          float fresnel = pow(1.0 - ndv, 3.0);
 
           /* Snell refraction ray into internal glass core in marble local space */
           vec3 refrW = refract(-V, N, 0.66);
           vec3 refrL = normalize(vSwirlInvModel * refrW);
-          vec3 p = normalize(vSwirlLocalPos) + refrL * (0.42 * ndv);
+          vec3 p = normalize(vSwirlLocalPos) + refrL * (0.44 * ndv);
 
-          /* Twisted 3D cat's-eye ribbons (magenta, cyan, deep cobalt) */
+          /* Twisted 3D cat's-eye ribbons */
           float twist = p.y * 3.4 + ocFbm2(p.xz * 2.2) * 1.45;
           float cT = cos(twist);
           float sT = sin(twist);
           vec2 tp = vec2(p.x * cT - p.z * sT, p.x * sT + p.z * cT);
 
-          float ribbonA = exp(-abs(tp.x - 0.14 * sin(p.y * 4.2)) * 5.8);
-          float ribbonB = exp(-abs(tp.y + 0.18 * cos(p.y * 3.6 + 1.2)) * 5.2);
-          float ribbonC = exp(-abs((tp.x + tp.y) * 0.72 - 0.12) * 6.5);
+          float ribbonA = exp(-abs(tp.x - 0.14 * sin(p.y * 4.2)) * 5.6);
+          float ribbonB = exp(-abs(tp.y + 0.18 * cos(p.y * 3.6 + 1.2)) * 5.0);
+          float ribbonC = exp(-abs((tp.x + tp.y) * 0.72 - 0.12) * 6.2);
 
-          vec3 glassBase = vec3(0.18, 0.24, 0.34);
-          vec3 colMagenta = vec3(0.88, 0.08, 0.48);
-          vec3 colCobalt  = vec3(0.06, 0.24, 0.84);
-          vec3 colCyan    = vec3(0.06, 0.68, 0.86);
+          ${paletteGlsl}
 
           vec3 coreCol = glassBase;
-          coreCol = mix(coreCol, colCobalt, clamp(ribbonB * 0.96, 0.0, 1.0));
-          coreCol = mix(coreCol, colMagenta, clamp(ribbonA * 0.98, 0.0, 1.0));
-          coreCol = mix(coreCol, colCyan, clamp(ribbonC * 0.90, 0.0, 1.0));
+          coreCol = mix(coreCol, colRibB, clamp(ribbonB * 0.96, 0.0, 1.0));
+          coreCol = mix(coreCol, colRibA, clamp(ribbonA * 0.98, 0.0, 1.0));
+          coreCol = mix(coreCol, colRibC, clamp(ribbonC * 0.92, 0.0, 1.0));
 
           /* Subtle internal glass depth shading & lower caustic focus */
           vec3 keyDir = normalize(vec3(-0.24, 0.38, 0.89));
           float keyNdl = dot(N, keyDir);
           float coreDepth = smoothstep(-0.62, 0.48, keyNdl);
-          coreCol *= mix(0.42, 1.08, coreDepth);
+          coreCol *= mix(0.46, 1.06, coreDepth);
 
           /* Lower-right focused glass caustic transmission */
           float caustic = pow(max(dot(N, normalize(vec3(0.32, -0.58, 0.75))), 0.0), 3.4) * ndv;
-          coreCol += vec3(0.48, 0.72, 0.94) * caustic * 0.28;
+          coreCol += caustTint * caustic * 0.28;
 
-          /* Studio softbox specular reflections + cool glass Fresnel rim (kept below bloom threshold) */
+          /* Studio softbox specular reflections + glass Fresnel rim (kept below bloom threshold) */
           vec3 H1 = normalize(keyDir + V);
           float specSharp = pow(max(dot(N, H1), 0.0), 220.0);
           float softbox = smoothstep(0.932, 0.968, dot(R, normalize(vec3(-0.34, 0.50, 0.79))));
           float fillBox = smoothstep(0.94, 0.978, dot(R, normalize(vec3(0.54, -0.32, 0.77))));
 
-          vec3 finalRgb = mix(coreCol, vec3(0.66, 0.76, 0.88), fresnel * 0.44);
-          finalRgb += vec3(0.95, 0.97, 1.0) * (softbox * 0.58 + specSharp * 0.92 + fillBox * 0.18);
+          vec3 finalRgb = mix(coreCol, rimTint, fresnel * 0.44);
+          finalRgb += vec3(0.95, 0.97, 1.0) * (softbox * 0.56 + specSharp * 0.88 + fillBox * 0.18);
 
           gl_FragColor.rgb = finalRgb;
         }

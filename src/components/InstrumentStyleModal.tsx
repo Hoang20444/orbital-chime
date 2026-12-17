@@ -7,6 +7,7 @@ import {
   drawOrganicInstrumentBar,
   drawPremiumMarble,
 } from "../engine/materialsRenderer.ts";
+import { backgroundThemeManager } from "../theme/BackgroundThemeManager.ts";
 import {
   BALL_STYLE_OPTIONS,
   BAR_SHAPE_OPTIONS,
@@ -72,6 +73,14 @@ const ShapeSilhouetteGlyph: React.FC<{ shape: BarShapeId; accent: string }> = ({
     aria-hidden="true"
     style={{ flexShrink: 0 }}
   >
+    {shape === "instrument_auto" && (
+      <>
+        <rect x="4" y="4" width="12" height="14" rx="1.5" fill="#EAE7E0" stroke="#4A463F" strokeWidth="0.9" />
+        <line x1="4" y1="11" x2="16" y2="11" stroke="#4A463F" strokeWidth="0.8" />
+        <rect x="19" y="5" width="13" height="12" rx="1.5" fill={accent} stroke="#3B2416" strokeWidth="0.9" />
+        <ellipse cx="42" cy="11" rx="6.5" ry="4.5" fill="#C89A56" stroke="#5A421E" strokeWidth="0.9" />
+      </>
+    )}
     {shape === "wall_shelf" && (
       <>
         <circle cx="44" cy="14" r="3" fill="#23293E" stroke="#DFB972" strokeWidth="1" />
@@ -378,19 +387,28 @@ export const InstrumentStyleModal: React.FC<InstrumentStyleModalProps> = ({
   const handlePreviewPatch = (patch: Partial<InstrumentStyleSelection>) => {
     synthEngine.unlock();
     synthEngine.playUiTick();
-    instrumentStyleManager.previewSelection(patch);
+    const next: InstrumentStyleSelection = { ...activeSelection, ...patch };
+    instrumentStyleManager.applySelection(next);
   };
 
   const handleSelectCollection = (sel: InstrumentStyleSelection) => {
     synthEngine.unlock();
     synthEngine.playUiTick();
-    instrumentStyleManager.previewSelection(sel);
+    instrumentStyleManager.applySelection(sel);
+    // Keep Studio Obsidian <-> Daylight Gallery wall lighting naturally harmonized when switching signature styles
+    const curWorld = backgroundThemeManager.getAppliedId();
+    if (sel.barStyle === "studio_obsidian" && curWorld === "gallery_warm_plaster") {
+      backgroundThemeManager.applyTheme("studio_slate_wall");
+    } else if (sel.barStyle === "acoustic_sculpture" && curWorld === "studio_slate_wall") {
+      backgroundThemeManager.applyTheme("gallery_warm_plaster");
+    }
   };
 
   const handleReset = () => {
     synthEngine.unlock();
     synthEngine.playUiTick();
     instrumentStyleManager.resetToDefault();
+    instrumentStyleManager.applySelection();
   };
 
   const handleApply = () => {

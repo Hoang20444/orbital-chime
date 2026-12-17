@@ -16,11 +16,14 @@ import {
   computeSmoothBarArchY,
 } from "./smoothInstrumentGeometry.ts";
 import {
+  buildAcousticInstrumentGeometry,
   buildBarShapeGeometry,
   createBarRecoilSpring,
   getBarShapeDimensions,
   impulseBarRecoil,
+  pickAcousticInstrumentKind,
   stepBarRecoilSpring,
+  type AcousticInstrumentKind,
 } from "./barShapeGeometry.ts";
 import {
   BACKGROUND_THEMES,
@@ -33,7 +36,7 @@ const ALL_BAR_STYLES = Object.keys(BAR_STYLE_SPECS) as BarStyleId[];
 const ALL_BAR_SHAPES = BAR_SHAPE_OPTIONS.map((o) => o.id) as BarShapeId[];
 
 test("all bar styles enforce strictly zero archRatio", () => {
-  assert.equal(ALL_BAR_STYLES.length, 7);
+  assert.equal(ALL_BAR_STYLES.length, 8);
   for (const style of ALL_BAR_STYLES) {
     assert.equal(
       BAR_STYLE_SPECS[style].archRatio,
@@ -77,9 +80,10 @@ test("buildSmoothBarGeometry creates strictly straight and slender bar meshes", 
   }
 });
 
-test("all 6 architectural bar shapes protrude long along +Z and stay narrow along X with flat straight tops", () => {
-  assert.equal(ALL_BAR_SHAPES.length, 6);
-  assert.equal(DEFAULT_INSTRUMENT_STYLE.barShape, "wall_shelf");
+test("all 7 architectural bar shapes protrude long along +Z and stay narrow along X with flat straight tops", () => {
+  assert.equal(ALL_BAR_SHAPES.length, 7);
+  assert.equal(DEFAULT_INSTRUMENT_STYLE.barShape, "instrument_auto");
+  assert.equal(isValidBarShape("instrument_auto"), true);
   assert.equal(isValidBarShape("wall_shelf"), true);
   assert.equal(isValidBarShape("not_a_shape"), false);
 
@@ -197,9 +201,9 @@ test("every world theme has a valid atmosphere specification", () => {
   }
 });
 
-test("Focus Stage architecture keeps all 23 worlds recessed, uncluttered, and calm by default", () => {
-  assert.equal(DEFAULT_BACKGROUND_THEME_ID, "studio_slate_wall");
-  assert.equal(BACKGROUND_THEMES.length, 23);
+test("Focus Stage architecture keeps all 24 worlds recessed, uncluttered, and calm by default", () => {
+  assert.equal(DEFAULT_BACKGROUND_THEME_ID, "gallery_warm_plaster");
+  assert.equal(BACKGROUND_THEMES.length, 24);
 
   for (const theme of BACKGROUND_THEMES) {
     const focus = computeFocusStageParams(theme.id, "focus");
@@ -268,10 +272,10 @@ test("all 6 bar styles use vibrant, high-chroma emissive colors (never washed-ou
   }
 });
 
-test("default style uses Studio Obsidian graphic bars, swirl glass marble, twin chrome pins & clean Murano preset", () => {
+test("default style uses Daylight Acoustic Sculptures, swirl glass marble, kinetic wire T-frame & clean Murano preset", () => {
   assert.equal(DEFAULT_INSTRUMENT_STYLE.ballStyle, "glass_swirl");
-  assert.equal(DEFAULT_INSTRUMENT_STYLE.barStyle, "studio_obsidian");
-  assert.equal(DEFAULT_INSTRUMENT_STYLE.hardwareStyle, "twin_chrome");
+  assert.equal(DEFAULT_INSTRUMENT_STYLE.barStyle, "acoustic_sculpture");
+  assert.equal(DEFAULT_INSTRUMENT_STYLE.hardwareStyle, "kinetic_wire");
   assert.equal(DEFAULT_INSTRUMENT_STYLE.trailStyle, "none");
   const crystal = BAR_STYLE_SPECS.murano_crystal;
   assert.equal(crystal.clearcoat, 1.0);
@@ -283,6 +287,31 @@ test("default style uses Studio Obsidian graphic bars, swirl glass marble, twin 
       `Expected pure deeply saturated jewel tone for ${tone.id}, got s=${base.s.toFixed(2)}, l=${base.l.toFixed(2)}`
     );
   }
+});
+
+test("all 6 real-shape acoustic instrument geometries build valid finite meshes and voice routing works", () => {
+  const kinds: AcousticInstrumentKind[] = [
+    "piano_key",
+    "rosewood_marimba",
+    "rainbow_xylophone",
+    "silver_vibraphone",
+    "boomwhacker_tube",
+    "hammered_cymbal",
+  ];
+  for (const kind of kinds) {
+    const geo = buildAcousticInstrumentGeometry(42, 6, kind);
+    const pos = geo.getAttribute("position");
+    assert.ok(pos.count > 24, `${kind} must generate valid 3D mesh geometry`);
+    geo.computeBoundingBox();
+    assert.ok(geo.boundingBox && !geo.boundingBox.isEmpty(), `${kind} must have valid bounds`);
+    geo.dispose();
+  }
+  assert.equal(pickAcousticInstrumentKind({ id: "b1", material: "ceramic", instrumentOverride: "piano", trackChannel: "melody" }), "piano_key");
+  assert.equal(pickAcousticInstrumentKind({ id: "b2", material: "marimba", instrumentOverride: "piano", trackChannel: "bass" }), "rosewood_marimba");
+  assert.equal(pickAcousticInstrumentKind({ id: "b3", material: "ceramic", instrumentOverride: "glockenspiel", trackChannel: "melody" }), "rainbow_xylophone");
+  assert.equal(pickAcousticInstrumentKind({ id: "b4", material: "brass", instrumentOverride: "vibraphone", trackChannel: "harmony" }), "silver_vibraphone");
+  assert.equal(pickAcousticInstrumentKind({ id: "b5", material: "bass", trackChannel: "bass" }), "boomwhacker_tube");
+  assert.equal(pickAcousticInstrumentKind({ id: "b6", material: "brass", drumOverride: "hihat", trackChannel: "perc" }), "hammered_cymbal");
 });
 
 
