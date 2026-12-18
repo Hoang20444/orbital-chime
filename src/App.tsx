@@ -198,8 +198,13 @@ function clampToWorkspace(
 const DEFAULT_SONG = MARBLE_SONGS[0];
 const SONG_AUTO_ZOOM_DESKTOP = 1.40;
 const SONG_AUTO_ZOOM_MOBILE = 1.56;
-const getSongAutoZoom = (mobile: boolean): number =>
-  mobile ? SONG_AUTO_ZOOM_MOBILE : SONG_AUTO_ZOOM_DESKTOP;
+const SONG_AUTO_ZOOM_DUET_PORTRAIT = 1.36;
+const getSongAutoZoom = (mobile: boolean, duetPortrait = false): number =>
+  duetPortrait
+    ? SONG_AUTO_ZOOM_DUET_PORTRAIT
+    : mobile
+      ? SONG_AUTO_ZOOM_MOBILE
+      : SONG_AUTO_ZOOM_DESKTOP;
 
 export const App: React.FC = () => {
   const [locale, setLocale] = useState<Locale>("en");
@@ -449,7 +454,9 @@ export const App: React.FC = () => {
     startFocusX: number;
     startFocusY: number;
   } | null>(null);
-  const worldRef = useRef<WorldState>(sculptMarbleSong(DEFAULT_SONG));
+  const worldRef = useRef<WorldState>(
+    sculptMarbleSong(DEFAULT_SONG, { compactDuet: heroLaneMode === "duet" })
+  );
   const undoStackRef = useRef<EditableSnapshot[]>([]);
   const redoStackRef = useRef<EditableSnapshot[]>([]);
   const dragRef = useRef<DragState>({ kind: "none" });
@@ -460,8 +467,10 @@ export const App: React.FC = () => {
     initialEms.length > 0 ? initialEms[0].x : STAGE_W * 0.5;
   const initialFocusY =
     initialEms.length > 0 ? initialEms[0].y + 115 : 220;
+  const initialDuetPortrait =
+    heroLaneMode === "duet" && (shortsFrameMode || isMobile);
   const cameraRef = useRef<CameraState>({
-    zoom: getSongAutoZoom(isMobile),
+    zoom: getSongAutoZoom(isMobile, initialDuetPortrait),
     focusX: initialFocusX,
     focusY: initialFocusY,
   });
@@ -656,7 +665,9 @@ export const App: React.FC = () => {
       const songId = (params.get("song") ?? "").trim();
       const song = MARBLE_SONGS.find((s) => s.id === songId);
       if (song) {
-        const w = sculptMarbleSong(song);
+        const w = sculptMarbleSong(song, {
+          compactDuet: heroLaneModeRef.current === "duet",
+        });
         worldRef.current = w;
         activeSongIdRef.current = song.id;
         activeSongTimbreRef.current = undefined;
@@ -872,7 +883,9 @@ export const App: React.FC = () => {
         songTimeTextRef.current.textContent = `0:00 / ${tm}:${String(ts).padStart(2, "0")}`;
       }
       const ems = newWorld.emitters;
-      const targetZoom = getSongAutoZoom(isMobileRef.current);
+      const isDuetNow = heroLaneModeRef.current === "duet" && ems.length >= 2;
+      const isPortraitNow = shortsFrameModeRef.current || isMobileRef.current;
+      const targetZoom = getSongAutoZoom(isMobileRef.current, isDuetNow && isPortraitNow);
       const songFocusX = ems.length > 0 ? ems[0].x : STAGE_W * 0.5;
       const songFocusY = ems.length > 0 ? ems[0].y + 115 : 220;
       cameraRef.current = { zoom: targetZoom, focusX: songFocusX, focusY: songFocusY };
@@ -886,17 +899,24 @@ export const App: React.FC = () => {
 
   const loadSongById = useCallback(
     (songId: string, autoPlay = true) => {
+      const compactDuet = heroLaneModeRef.current === "duet";
       const custom = customSongsRef.current.find((c) => c.id === songId);
       if (custom) {
         const timbre = activeSongTimbreRef.current ?? custom.leadVoice;
-        const w = sculptMarbleSong(draftToMarbleSongDef(custom), timbre);
+        const w = sculptMarbleSong(draftToMarbleSongDef(custom), {
+          timbreOverride: timbre,
+          compactDuet,
+        });
         handleLoadSongWorld(w, custom.id, timbre, autoPlay);
         return;
       }
       const builtIn =
         MARBLE_SONGS.find((s) => s.id === songId) ?? DEFAULT_SONG;
       const timbre = activeSongTimbreRef.current;
-      const w = sculptMarbleSong(builtIn, timbre);
+      const w = sculptMarbleSong(builtIn, {
+        timbreOverride: timbre,
+        compactDuet,
+      });
       handleLoadSongWorld(w, builtIn.id, timbre, autoPlay);
     },
     [handleLoadSongWorld]
@@ -931,16 +951,25 @@ export const App: React.FC = () => {
       const targetBpm = overrideBpm ?? worldRef.current.bpm ?? baseDef.bpm;
       const songDef =
         targetBpm !== baseDef.bpm ? { ...baseDef, bpm: targetBpm } : baseDef;
+      const compactDuet = heroLaneModeRef.current === "duet";
       const rebuilt = sculptMarbleSong(songDef, {
         timbreOverride: activeSongTimbreRef.current ?? custom?.leadVoice,
+        compactDuet,
       });
       rebuilt.scaleId = worldRef.current.scaleId;
       worldRef.current = rebuilt;
       followedMarbleIdRef.current = null;
+      autoFollowTimerRef.current = 0;
+      autoFollowLaneIdxRef.current = 0;
       songElapsedTicksRef.current = 0;
       songTotalTicksRef.current = computeSongOneLoopTicks(songDef.loopBeats, rebuilt.bpm);
       setWorldPhysicsEnabled(false);
       worldPhysicsEnabledRef.current = false;
+      const ems = rebuilt.emitters;
+      if (ems.length > 0) {
+        cameraRef.current.focusX = ems[0].x;
+        cameraRef.current.focusY = ems[0].y + 115;
+      }
       synthEngine.setBpm(rebuilt.bpm);
       rhythmEngine.setBpm(rebuilt.bpm);
       setBpm(rebuilt.bpm);
@@ -948,6 +977,37 @@ export const App: React.FC = () => {
     },
     [syncUi]
   );
+
+  // Re-sculpt automatically whenever switching into or out of compact Duet mode in Songs
+  const prevHeroLaneModeRef = useRef(heroLaneMode);
+  useEffect(() => {
+    const prev = prevHeroLaneModeRef.current;
+    prevHeroLaneModeRef.current = heroLaneMode;
+    if ((prev === "duet") !== (heroLaneMode === "duet") && modeRef.current === "songs" && activeSongIdRef.current) {
+      resculptActiveSong();
+    }
+    if (heroLaneMode === "duet" && (shortsFrameModeRef.current || isMobileRef.current) && followBallRef.current) {
+      const duetZoom = getSongAutoZoom(isMobileRef.current, true);
+      cameraRef.current.zoom = duetZoom;
+      setZoomPct(Math.round(duetZoom * 100));
+    }
+  }, [heroLaneMode, resculptActiveSong]);
+
+  // Calibrate auto zoom smoothly when entering 9:16 Shorts frame in Duet mode
+  useEffect(() => {
+    if (
+      shortsFrameMode &&
+      modeRef.current === "songs" &&
+      heroLaneModeRef.current === "duet" &&
+      followBallRef.current
+    ) {
+      const duetZoom = getSongAutoZoom(isMobileRef.current, true);
+      if (cameraRef.current.zoom > duetZoom + 0.02 || cameraRef.current.zoom < 1.1) {
+        cameraRef.current.zoom = duetZoom;
+        setZoomPct(Math.round(duetZoom * 100));
+      }
+    }
+  }, [shortsFrameMode]);
 
   // Persist favorites, auto-next, space effects, and record aspect ratio
   useEffect(() => {
@@ -1816,24 +1876,38 @@ export const App: React.FC = () => {
             const lead = pool[pool.length - 1];
             const waveMarbles = pool.filter((m) => Math.abs(m.y - lead.y) <= 460);
 
+            const isDuetSongActive =
+              modeRef.current === "songs" &&
+              laneMode === "duet" &&
+              focusChannelSet !== null &&
+              focusChannelSet.size === 2;
+
+            const orderedWave = [...waveMarbles].sort((a, b) => a.id - b.id);
+            let target: typeof waveMarbles[number] | null = null;
+
             if (autoFollowCycleRef.current) {
-              // Always lock camera cleanly onto ONE centered active marble (never park in empty gap between 2 far lanes in 9:16)
-              const orderedWave = [...waveMarbles].sort((a, b) => a.id - b.id);
               const switchSec = Math.max(
                 6.0,
                 Math.min(8.0, (12 * 60) / Math.max(60, world.bpm || 110))
               );
-              let target =
+              target =
                 followedMarbleIdRef.current !== null
                   ? orderedWave.find((m) => m.id === followedMarbleIdRef.current) ?? null
                   : null;
 
               if (!target && orderedWave.length > 0) {
-                const idx = autoFollowLaneIdxRef.current % orderedWave.length;
+                const idx = isDuetSongActive
+                  ? 0
+                  : autoFollowLaneIdxRef.current % orderedWave.length;
                 target = orderedWave[idx];
                 followedMarbleIdRef.current = target.id;
                 autoFollowTimerRef.current = 0;
-              } else if (target && orderedWave.length > 1 && isPlayingRef.current) {
+              } else if (
+                target &&
+                !isDuetSongActive &&
+                orderedWave.length > 1 &&
+                isPlayingRef.current
+              ) {
                 autoFollowTimerRef.current += rawDt;
                 if (autoFollowTimerRef.current >= switchSec) {
                   const curIdx = orderedWave.findIndex((m) => m.id === target!.id);
@@ -1844,80 +1918,39 @@ export const App: React.FC = () => {
                   autoFollowTimerRef.current = 0;
                 }
               }
-
-              if (target) {
-                const tx = target.prevX + (target.x - target.prevX) * alpha;
-                const ty =
-                  target.prevY +
-                  (target.y - target.prevY) * alpha +
-                  Math.max(-14, Math.min(26, target.vy * 0.055));
-                const kx = Math.min(1, rawDt * 3.6);
-                const ky = Math.min(1, rawDt * 4.2);
-                cam.focusX += (tx - cam.focusX) * kx;
-                cam.focusY += (ty - cam.focusY) * ky;
-              }
             } else {
               const lockedTarget =
                 followedMarbleIdRef.current !== null
                   ? marbles.find((m) => m.id === followedMarbleIdRef.current) ?? null
                   : null;
-
               if (followedMarbleIdRef.current !== null && !lockedTarget) {
                 followedMarbleIdRef.current = null;
               }
-
-              if (lockedTarget) {
-                const tx = lockedTarget.prevX + (lockedTarget.x - lockedTarget.prevX) * alpha;
-                const ty =
-                  lockedTarget.prevY +
-                  (lockedTarget.y - lockedTarget.prevY) * alpha +
-                  Math.max(-14, Math.min(28, lockedTarget.vy * 0.06));
-                const kx = Math.min(1, rawDt * 2.4);
-                const ky = Math.min(1, rawDt * 3.4);
-                cam.focusX += (tx - cam.focusX) * kx;
-                cam.focusY += (ty - cam.focusY) * ky;
-              } else {
-                let minX = Infinity;
-                let maxX = -Infinity;
-                let minY = Infinity;
-                let maxY = -Infinity;
-                let sumVy = 0;
-                for (const m of waveMarbles) {
-                  const mx = m.prevX + (m.x - m.prevX) * alpha;
-                  const my = m.prevY + (m.y - m.prevY) * alpha;
-                  if (mx < minX) minX = mx;
-                  if (mx > maxX) maxX = mx;
-                  if (my < minY) minY = my;
-                  if (my > maxY) maxY = my;
-                  sumVy += m.vy;
-                }
-                const avgVy = sumVy / Math.max(1, waveMarbles.length);
-                const tx = (minX + maxX) * 0.5;
-                const ty =
-                  (minY + maxY) * 0.5 + Math.max(-14, Math.min(28, avgVy * 0.06));
-                const kx = Math.min(1, rawDt * 2.6);
-                const ky = Math.min(1, rawDt * 3.6);
-                cam.focusX += (tx - cam.focusX) * kx;
-                cam.focusY += (ty - cam.focusY) * ky;
+              target = lockedTarget ?? orderedWave[0] ?? null;
+              if (target && followedMarbleIdRef.current === null) {
+                followedMarbleIdRef.current = target.id;
               }
+            }
+
+            if (target) {
+              // Strictly center the camera directly on the 1 followed marble (no midpoint drift)
+              const tx = target.prevX + (target.x - target.prevX) * alpha;
+              const ty =
+                target.prevY +
+                (target.y - target.prevY) * alpha +
+                Math.max(-10, Math.min(20, target.vy * 0.04));
+              const kx = 1 - Math.exp(-7.5 * rawDt);
+              const ky = 1 - Math.exp(-8.5 * rawDt);
+              cam.focusX += (tx - cam.focusX) * kx;
+              cam.focusY += (ty - cam.focusY) * ky;
             }
           } else {
             followedMarbleIdRef.current = null;
             autoFollowTimerRef.current = 0;
             const ems = world.emitters;
-            const fallbackX =
-              ems.length > 0
-                ? autoFollowCycleRef.current
-                  ? ems[0].x
-                  : (Math.min(...ems.map((e) => e.x)) + Math.max(...ems.map((e) => e.x))) * 0.5
-                : STAGE_W * 0.5;
-            const fallbackY =
-              ems.length > 0
-                ? autoFollowCycleRef.current
-                  ? ems[0].y + 115
-                  : Math.min(...ems.map((e) => e.y)) + 135
-                : STAGE_H * 0.5;
-            const k = Math.min(1, rawDt * 5);
+            const fallbackX = ems.length > 0 ? ems[0].x : STAGE_W * 0.5;
+            const fallbackY = ems.length > 0 ? ems[0].y + 115 : STAGE_H * 0.5;
+            const k = 1 - Math.exp(-6.0 * rawDt);
             cam.focusX += (fallbackX - cam.focusX) * k;
             cam.focusY += (fallbackY - cam.focusY) * k;
           }
@@ -2022,7 +2055,10 @@ export const App: React.FC = () => {
             r3d.setReducedMotion(reducedMotionRef.current);
             r3d.setCameraViewMode(cameraViewModeRef.current);
             r3d.setCinematicCamEnabled(cinematicCamRef.current);
-            r3d.setFocusChannels(focusChannelSet);
+            r3d.setFocusChannels(
+              focusChannelSet,
+              modeRef.current === "songs" && laneMode === "duet"
+            );
             r3d.setWallWatermark(wallSignatureRef.current);
             r3d.setClimaxFxEnabled(climaxFxEnabledRef.current);
             // Compute muted stem set for gentle 3D bar visual dimming
@@ -2802,6 +2838,7 @@ export const App: React.FC = () => {
         onImportCustomSongs={handleImportPersonalSongs}
         onSelectRelativeSong={handleSelectRelativeSong}
         onLoadSongWorld={handleLoadSongWorld}
+        compactDuet={heroLaneMode === "duet"}
         onOpenStudio={(draft) => {
           setStudioDraft(draft ?? null);
           setStudioOpen(true);
@@ -2966,6 +3003,7 @@ export const App: React.FC = () => {
           initialTab={
             window.location.hash === "#studio=mp3" ? "import" : "compose"
           }
+          compactDuet={heroLaneMode === "duet"}
           onClose={() => setStudioOpen(false)}
           onSaveDraft={(draft) => {
             persistPersonalSong(draft, "custom");

@@ -32,6 +32,7 @@ interface SongStudioModalProps {
   locale: Locale;
   initialDraft?: CustomSongDraft | null;
   initialTab?: "compose" | "import";
+  compactDuet?: boolean;
   onClose: () => void;
   onSaveDraft: (draft: CustomSongDraft) => void;
   onBuildSongWorld: (
@@ -117,6 +118,7 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
   locale,
   initialDraft,
   initialTab = "compose",
+  compactDuet = false,
   onClose,
   onSaveDraft,
   onBuildSongWorld,
@@ -684,7 +686,10 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
     synthEngine.unlock();
     onSaveDraft(targetDraft);
     const songDef = draftToMarbleSongDef(targetDraft);
-    const world = sculptMarbleSong(songDef, targetDraft.leadVoice);
+    const world = sculptMarbleSong(songDef, {
+      timbreOverride: targetDraft.leadVoice,
+      compactDuet,
+    });
     onBuildSongWorld(world, songDef, targetDraft);
     onClose();
   };

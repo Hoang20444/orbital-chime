@@ -58,6 +58,7 @@ export interface SongSculptOptions {
   timbreOverride?: MelodicInstrumentId;
   fallSpeedScale?: number;
   barSpacingScale?: number;
+  compactDuet?: boolean;
 }
 
 export function computeSongOneLoopTicks(loopBeats: number, bpm: number): number {
@@ -226,18 +227,21 @@ function buildContinuousWaypoints(
   bpm: number,
   allowSilentGuideBars: boolean,
   multiChain = false,
-  hasMasterTimeline = false
+  hasMasterTimeline = false,
+  compactDuet = false
 ): WaypointNote[] {
   // Never emit bumpers in Songs. Keep medium musical rests whole on primary pass so Single & Chained
   // Dual Rails bridge them seamlessly; on multi-chain follower tracks cap single hop duration (~0.95s)
   // so sparse bass/harmony marbles never plunge below Chain 0 during long rests at 1.0x gravity.
   const maxGapBeats = allowSilentGuideBars
     ? Math.max(1.25, (1.05 * bpm) / 60)
-    : hasMasterTimeline
-      ? Math.max(1.25, (1.12 * bpm) / 60)
-      : multiChain
-        ? Math.max(2.05, (1.55 * bpm) / 60)
-        : Infinity;
+    : compactDuet && hasMasterTimeline
+      ? Math.max(1.0, (0.92 * bpm) / 60)
+      : hasMasterTimeline
+        ? Math.max(1.25, (1.12 * bpm) / 60)
+        : multiChain
+          ? Math.max(2.05, (1.55 * bpm) / 60)
+          : Infinity;
   const out: WaypointNote[] = [];
 
   for (let i = 0; i < chain.notes.length; i++) {
@@ -1717,7 +1721,9 @@ function buildChainSculpture(
   maxMidRails = 24,
   allowLeadRail = true,
   skipRailWaypoints?: ReadonlySet<number>,
-  masterTimeline?: MasterTimeline
+  masterTimeline?: MasterTimeline,
+  compactDuet = false,
+  otherChainBars?: ReadonlyArray<{ x: number; y: number }>
 ): {
   emitter: Emitter;
   bars: BarPiece[];
@@ -1733,7 +1739,8 @@ function buildChainSculpture(
     song.bpm,
     allowExtraMidRelays,
     multiChain,
-    Boolean(masterTimeline)
+    Boolean(masterTimeline),
+    compactDuet
   );
   const baseBarLen = Math.max(56, Math.min(96, chain.barLen || 64));
   const xs = layoutZigzagX(
@@ -1879,8 +1886,20 @@ function buildChainSculpture(
           ? curState.y +
           dtBridgeBeats * Math.max(44, yPerBeat * 1.45 * Math.sqrt(Math.max(0.55, fallSpeedScale)))
           : undefined;
-      const singleRailMaxYErr = masterTimeline ? 210 : multiChain ? 245 : undefined;
-      const chainedRailMaxYErr = masterTimeline ? 245 : multiChain ? 280 : undefined;
+      const singleRailMaxYErr = masterTimeline
+        ? compactDuet
+          ? 125
+          : 210
+        : multiChain
+          ? 245
+          : undefined;
+      const chainedRailMaxYErr = masterTimeline
+        ? compactDuet
+          ? 150
+          : 245
+        : multiChain
+          ? 280
+          : undefined;
 
       if (canPlaceHere && totalBridgeTicks >= 42 && totalBridgeTicks <= 420) {
         let res =
@@ -2132,50 +2151,89 @@ function buildChainSculpture(
       nextY = curState.y + targetDy;
 
       // Guard: ensure the ballistic arc from Bar i to (nextX, nextY) never flies back up into any existing Dual Rail
-      if (railGeoms.length > 0) {
-        const arcClipsAnyRail = (tx: number, ty: number): boolean => {
-          const vxArc = (tx - curState.x) / dtSec;
-          const vyArc = (ty - curState.y - 0.5 * effectiveGravity * dtSec * dtSec) / dtSec;
-          for (let k = 1; k <= 10; k++) {
-            const t = (dtSec * k) / 11;
-            const px = curState.x + vxArc * t;
-            const py = curState.y + vyArc * t + 0.5 * effectiveGravity * t * t;
-            for (const rg of railGeoms) {
-              if (
-                px >= rg.bounds.minX - 24 &&
-                px <= rg.bounds.maxX + 24 &&
-                py >= rg.bounds.minY - 24 &&
-                py <= rg.bounds.maxY + 24
-              ) {
-                if (projectPointOntoRail(rg, px, py).dist < 28) {
-                  return true;
-                }
+      const arcClipsAnyRail = (tx: number, ty: number): boolean => {
+        if (railGeoms.length === 0) return false;
+        const vxArc = (tx - curState.x) / dtSec;
+        const vyArc = (ty - curState.y - 0.5 * effectiveGravity * dtSec * dtSec) / dtSec;
+        for (let k = 1; k <= 10; k++) {
+          const t = (dtSec * k) / 11;
+          const px = curState.x + vxArc * t;
+          const py = curState.y + vyArc * t + 0.5 * effectiveGravity * t * t;
+          for (const rg of railGeoms) {
+            if (
+              px >= rg.bounds.minX - 24 &&
+              px <= rg.bounds.maxX + 24 &&
+              py >= rg.bounds.minY - 24 &&
+              py <= rg.bounds.maxY + 24
+            ) {
+              if (projectPointOntoRail(rg, px, py).dist < 28) {
+                return true;
               }
             }
           }
+        }
+        return false;
+      };
+
+      if (railGeoms.length > 0 && arcClipsAnyRail(nextX, nextY)) {
+        // First try flipping horizontal bounce direction away from the rail above
+        const altX = Math.max(
+          minBound + wallInset * 0.5,
+          Math.min(maxBound - wallInset * 0.5, curState.x - useDir * liveSpan)
+        );
+        if (!arcClipsAnyRail(altX, nextY)) {
+          nextX = altX;
+        } else {
+          // Lower the parabolic apex by dropping further downward cleanly beneath the rail
+          for (const extraDrop of [28, 56, 88, 124]) {
+            if (!arcClipsAnyRail(nextX, nextY + extraDrop)) {
+              nextY += extraDrop;
+              break;
+            }
+            if (!arcClipsAnyRail(altX, nextY + extraDrop)) {
+              nextX = altX;
+              nextY += extraDrop;
+              break;
+            }
+          }
+        }
+      }
+
+      // In compact parallel duet mode, keep Chain 1's landing bars cleanly separated from Chain 0's bars
+      // when weaving across the central crossing zone so bars never visually stack or clutter.
+      if (otherChainBars && otherChainBars.length > 0) {
+        const minClearSq = 38 * 38;
+        const hitsOtherBar = (tx: number, ty: number): boolean => {
+          for (let k = 0; k < otherChainBars.length; k++) {
+            const ob = otherChainBars[k];
+            const dy = ob.y - ty;
+            if (dy > 42 || dy < -42) continue;
+            const dx = ob.x - tx;
+            if (dx * dx + dy * dy < minClearSq) return true;
+          }
           return false;
         };
-
-        if (arcClipsAnyRail(nextX, nextY)) {
-          // First try flipping horizontal bounce direction away from the rail above
-          const altX = Math.max(
-            minBound + wallInset * 0.5,
-            Math.min(maxBound - wallInset * 0.5, curState.x - useDir * liveSpan)
-          );
-          if (!arcClipsAnyRail(altX, nextY)) {
-            nextX = altX;
-          } else {
-            // Lower the parabolic apex by dropping further downward cleanly beneath the rail
-            for (const extraDrop of [28, 56, 88, 124]) {
-              if (!arcClipsAnyRail(nextX, nextY + extraDrop)) {
-                nextY += extraDrop;
-                break;
-              }
-              if (!arcClipsAnyRail(altX, nextY + extraDrop)) {
-                nextX = altX;
-                nextY += extraDrop;
-                break;
-              }
+        if (hitsOtherBar(nextX, nextY)) {
+          const loX = minBound + 8;
+          const hiX = maxBound - 8;
+          const candidatesX = [
+            curState.x - useDir * liveSpan,
+            nextX + 48,
+            nextX - 48,
+            nextX + 78,
+            nextX - 78,
+            nextX + 108,
+            nextX - 108,
+          ];
+          for (const cxCand of candidatesX) {
+            const clampedX = Math.max(loX, Math.min(hiX, cxCand));
+            if (
+              Math.abs(clampedX - curState.x) >= 34 &&
+              !hitsOtherBar(clampedX, nextY) &&
+              !arcClipsAnyRail(clampedX, nextY)
+            ) {
+              nextX = clampedX;
+              break;
             }
           }
         }
@@ -2449,9 +2507,10 @@ function buildSculptCacheKey(
   song: MarbleSongDef,
   timbreOverride: MelodicInstrumentId | undefined,
   fallSpeedScale: number,
-  barSpacingScale: number
+  barSpacingScale: number,
+  compactDuet: boolean
 ): string {
-  let sig = `${song.id}|${song.bpm}|${song.scaleId}|${song.loopBeats}|${timbreOverride ?? ""}|${fallSpeedScale.toFixed(3)}|${barSpacingScale.toFixed(3)}`;
+  let sig = `${song.id}|${song.bpm}|${song.scaleId}|${song.loopBeats}|${timbreOverride ?? ""}|${fallSpeedScale.toFixed(3)}|${barSpacingScale.toFixed(3)}|${compactDuet ? "duet" : "std"}`;
   for (const ch of song.chains) {
     sig += `|${ch.id}:${ch.defaultInstrument}:${ch.notes.length}`;
     let h = 2166136261;
@@ -2515,12 +2574,16 @@ export function sculptMarbleSong(
   );
   const effectiveGravity = round2(SONG_GRAVITY * fallSpeedScale);
   const timbreOverride = opts.timbreOverride;
+  const activeChains = song.chains.filter((c) => c.notes.length > 0);
+  const multiChain = activeChains.length > 1;
+  const compactDuet = Boolean(opts.compactDuet && multiChain);
 
   const cacheKey = buildSculptCacheKey(
     song,
     timbreOverride,
     fallSpeedScale,
-    barSpacingScale
+    barSpacingScale,
+    compactDuet
   );
   const cached = sculptCache.get(cacheKey);
   if (cached) {
@@ -2534,8 +2597,6 @@ export function sculptMarbleSong(
   const bars: BarPiece[] = [];
   const bumpers: BumperPiece[] = [];
   const rails: TransferRailPiece[] = [];
-  const activeChains = song.chains.filter((c) => c.notes.length > 0);
-  const multiChain = activeChains.length > 1;
   const masterTopY = Math.max(225, (song.chains[0]?.startY ?? 132) + 95);
   const spacingFactors =
     Math.abs(barSpacingScale - 1) < 1e-3 ? [1, 1.1] : [1, 0.75, 0.5, 0.25, 0];
@@ -2551,15 +2612,48 @@ export function sculptMarbleSong(
   ];
 
   let masterTimeline: MasterTimeline | undefined;
+  let activeDuetIdx = 0;
+  let primaryDuetBars: Array<{ x: number; y: number }> | undefined;
 
   for (let cIdx = 0; cIdx < song.chains.length; cIdx++) {
-    const chain = song.chains[cIdx];
-    if (chain.notes.length === 0) continue;
+    const rawChain = song.chains[cIdx];
+    if (rawChain.notes.length === 0) continue;
+
+    // In Compact Duet mode (for 9:16 vertical twin-marble framing), compress the first 2 active lanes
+    // into tight side-by-side chutes centered at x=500 with a generous central crossing weave zone
+    // ([448, 552]). Starting slightly across each lane's midpoint ensures even the curved lead-in rails
+    // stay 100% inside the compact 9:16 frame with a synchronized opening crossover!
+    let chain = rawChain;
+    const isDuetHeroLane = compactDuet && activeDuetIdx < 2;
+    const makeDuetChain = (halfOuter: number, innerOverlap: number): SongPhraseChain =>
+      activeDuetIdx === 0
+        ? {
+            ...rawChain,
+            minX: 500 - halfOuter,
+            maxX: 500 + innerOverlap,
+            startX: 460,
+            stepX: Math.min(rawChain.stepX, 94),
+            barLen: Math.min(rawChain.barLen || 60, 58),
+          }
+        : {
+            ...rawChain,
+            minX: 500 - innerOverlap,
+            maxX: 500 + halfOuter,
+            startX: 540,
+            stepX: Math.min(rawChain.stepX, 94),
+            barLen: Math.min(rawChain.barLen || 60, 58),
+          };
+    if (isDuetHeroLane) {
+      chain = makeDuetChain(242, 72); // [258..572] & [428..742] -> marble centers inside [278..722]
+    }
+    const otherBarsForChain = isDuetHeroLane && activeDuetIdx === 1 ? primaryDuetBars : undefined;
 
     let chosen: ReturnType<typeof buildChainSculpture> | null = null;
     const runConfigPass = (
+      targetChain: SongPhraseChain,
       configs: Array<[boolean, boolean, number, boolean]>,
-      factors: number[]
+      factors: number[],
+      otherBars: ReadonlyArray<{ x: number; y: number }> | undefined
     ): ReturnType<typeof buildChainSculpture> | null => {
       let bestCand: ReturnType<typeof buildChainSculpture> | null = null;
       let bestMidCount = -1;
@@ -2579,7 +2673,7 @@ export function sculptMarbleSong(
           for (let attempt = 0; attempt <= maxPrunes; attempt++) {
             const cand = buildChainSculpture(
               song,
-              chain,
+              targetChain,
               cIdx,
               masterTopY,
               chainYPerBeat,
@@ -2593,7 +2687,9 @@ export function sculptMarbleSong(
               maxMid,
               allowLead,
               skipWaypoints.size > 0 ? skipWaypoints : undefined,
-              masterTimeline
+              masterTimeline,
+              isDuetHeroLane,
+              otherBars
             );
             const verifyRes = verifySingleChainSculpture(song, cand, effectiveGravity);
             if (verifyRes.ok) {
@@ -2620,9 +2716,18 @@ export function sculptMarbleSong(
       return bestCand;
     };
 
-    chosen = runConfigPass(midRailConfigs, spacingFactors);
+    chosen = runConfigPass(chain, midRailConfigs, spacingFactors, otherBarsForChain);
     if (!chosen) {
-      chosen = runConfigPass(fallbackConfigs, [spacingFactors[0]]);
+      chosen = runConfigPass(chain, fallbackConfigs, [spacingFactors[0], 0.9, 1.1], otherBarsForChain);
+    }
+    // If a rapid dense lane needed a tiny bit more breathing room in compact duet, relax corridor slightly
+    // while still staying tightly centered around x=500 so 0 notes are ever dropped.
+    if (!chosen && isDuetHeroLane) {
+      const relaxedChain = makeDuetChain(280, 96); // [220..596] & [404..780]
+      chosen =
+        runConfigPass(relaxedChain, midRailConfigs, [1, 1.1], undefined) ??
+        runConfigPass(relaxedChain, fallbackConfigs, [1, 0.9, 1.15], undefined);
+      if (chosen) chain = relaxedChain;
     }
 
     if (!chosen) {
@@ -2642,7 +2747,9 @@ export function sculptMarbleSong(
         0,
         false,
         undefined,
-        masterTimeline
+        masterTimeline,
+        isDuetHeroLane,
+        otherBarsForChain
       );
     }
 
@@ -2652,6 +2759,13 @@ export function sculptMarbleSong(
         Math.max(58, (song.chains[0]?.dropPerHit ?? 48) * 1.45 * barSpacingScale)
       );
     }
+    if (isDuetHeroLane && activeDuetIdx === 0) {
+      primaryDuetBars = chosen.bars.map((b) => ({
+        x: (b.ax + b.bx) * 0.5,
+        y: (b.ay + b.by) * 0.5,
+      }));
+    }
+    activeDuetIdx++;
 
     emitters.push(chosen.emitter);
     bars.push(...chosen.bars);

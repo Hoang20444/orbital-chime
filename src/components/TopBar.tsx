@@ -77,6 +77,7 @@ interface TopBarProps {
   onToggleGraphicsQuality: () => void;
   shareModalOpen: boolean;
   onOpenShareModal: () => void;
+  compactDuet?: boolean;
 }
 
 const SCALE_OPTIONS: ScaleId[] = [
@@ -147,6 +148,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleGraphicsQuality,
   shareModalOpen,
   onOpenShareModal,
+  compactDuet = false,
 }) => {
   const [benchOpen, setBenchOpen] = useState(false);
   const [rhythmOpen, setRhythmOpen] = useState(false);
@@ -931,6 +933,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             onToggleFavorite={onToggleFavorite}
             autoNext={autoNext}
             onToggleAutoNext={onToggleAutoNext}
+            compactDuet={compactDuet}
             onLoadSongWorld={onLoadSongWorld}
             onOpenStudio={onOpenStudio}
             onDeleteCustomSong={onDeleteCustomSong}
@@ -1196,6 +1199,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 onToggleFavorite={onToggleFavorite}
                 autoNext={autoNext}
                 onToggleAutoNext={onToggleAutoNext}
+                compactDuet={compactDuet}
                 onLoadSongWorld={onLoadSongWorld}
                 onOpenStudio={onOpenStudio}
                 onDeleteCustomSong={onDeleteCustomSong}
