@@ -582,6 +582,8 @@ export class OrbitalRenderer3D {
   private baseFov = 34;
   private mutedChannels: ReadonlySet<string> | null = null;
   private focusChannels: ReadonlySet<string> | null = null;
+  private duetChannelOrder: string[] = [];
+  private duetDepthSeparation = false;
   private wallWatermarkText = "";
   private wallWatermarkBright = false;
   private wallWatermarkGroup: THREE.Group | null = null;
@@ -1239,12 +1241,34 @@ export class OrbitalRenderer3D {
     this.mutedChannels = channels && channels.size > 0 ? channels : null;
   }
 
-  public setFocusChannels(channels: ReadonlySet<string> | null): void {
+  public setFocusChannels(
+    channels: ReadonlySet<string> | null,
+    duetDepthSeparation = false
+  ): void {
     this.focusChannels = channels && channels.size > 0 ? channels : null;
+    this.duetDepthSeparation = Boolean(
+      duetDepthSeparation && channels && channels.size === 2
+    );
+    if (this.duetDepthSeparation && channels) {
+      this.duetChannelOrder = Array.from(channels);
+    } else {
+      this.duetChannelOrder = [];
+    }
   }
 
   public setFocusChannelOnly(channel: string | null): void {
     this.focusChannels = channel ? new Set([channel]) : null;
+    this.duetDepthSeparation = false;
+    this.duetChannelOrder = [];
+  }
+
+  private getLaneZOffset(trackChannel?: string): number {
+    if (!this.duetDepthSeparation || !trackChannel || this.duetChannelOrder.length < 2) {
+      return 0;
+    }
+    if (trackChannel === this.duetChannelOrder[0]) return 13;
+    if (trackChannel === this.duetChannelOrder[1]) return -13;
+    return 0;
   }
 
   private isChannelHidden(trackChannel?: string): boolean {
@@ -1418,6 +1442,8 @@ export class OrbitalRenderer3D {
     isPlaying = false
   ): void {
     const isNarrowPortrait = this.camera.aspect < 0.85;
+    const isDuetPortrait =
+      isNarrowPortrait && this.duetDepthSeparation && this.duetChannelOrder.length === 2;
     const isStudioLook =
       this.isStudioWall ||
       this.activeStyle.barStyle === "studio_obsidian" ||
@@ -1427,40 +1453,54 @@ export class OrbitalRenderer3D {
     let targetLat =
       this.cameraViewMode === "front"
         ? 0
-        : isStudioLook
-          ? isNarrowPortrait
-            ? -0.24
-            : -0.32
-          : isNarrowPortrait
-            ? 0.22
-            : 0.43;
+        : isDuetPortrait
+          ? isStudioLook
+            ? -0.14
+            : 0.14
+          : isStudioLook
+            ? isNarrowPortrait
+              ? -0.24
+              : -0.32
+            : isNarrowPortrait
+              ? 0.22
+              : 0.43;
     let targetVert =
       this.cameraViewMode === "front"
         ? 0.04
-        : isStudioLook
-          ? isNarrowPortrait
-            ? -0.14
-            : -0.13
-          : isNarrowPortrait
-            ? 0.18
-            : 0.25;
+        : isDuetPortrait
+          ? isStudioLook
+            ? -0.09
+            : 0.12
+          : isStudioLook
+            ? isNarrowPortrait
+              ? -0.14
+              : -0.13
+            : isNarrowPortrait
+              ? 0.18
+              : 0.25;
     let targetZ =
       this.cameraViewMode === "front"
         ? 0.998
-        : isStudioLook
-          ? isNarrowPortrait
-            ? 0.95
-            : 0.92
-          : isNarrowPortrait
-            ? 0.94
-            : 0.87;
-    let targetZoomMul = isStudioLook
-      ? isNarrowPortrait
-        ? 3.65
+        : isDuetPortrait
+          ? 0.975
+          : isStudioLook
+            ? isNarrowPortrait
+              ? 0.95
+              : 0.92
+            : isNarrowPortrait
+              ? 0.94
+              : 0.87;
+    let targetZoomMul = isDuetPortrait
+      ? isStudioLook
+        ? 1.42
         : 1.38
-      : isNarrowPortrait
-        ? 2.65
-        : 1.1;
+      : isStudioLook
+        ? isNarrowPortrait
+          ? 3.65
+          : 1.38
+        : isNarrowPortrait
+          ? 2.65
+          : 1.1;
     let targetFovOffset = isStudioLook ? -5.5 : 0;
 
     if (this.cinematicCamEnabled && !this.reducedMotion) {
@@ -2393,7 +2433,7 @@ export class OrbitalRenderer3D {
     if (this.activeStyle.hardwareStyle === "twin_chrome") {
       const pinOffsetX = Math.min(Math.max(8, dim.widthX * 0.30), 22);
       const pinY = (dim.topY + dim.bottomY) * 0.5;
-      const pinStartZ = BACKWALL_Z + 1.0;
+      const pinStartZ = BACKWALL_Z - 14.0;
       const pinEndZ = dim.backZ + 2.5;
       const pinLen = Math.max(18, pinEndZ - pinStartZ);
       const pinMidZ = (pinStartZ + pinEndZ) * 0.5;
@@ -2470,11 +2510,12 @@ export class OrbitalRenderer3D {
     entry.wallSocketGroup.add(ballJointHub);
 
     // 2. Substantial Machined Gunmetal Acoustic Boom Arm + Turned Brass End-Ferrule
-    const boomLen = Math.max(20, zEnd - zStart);
+    const boomStartZ = BACKWALL_Z - 14.0;
+    const boomLen = Math.max(20, zEnd - boomStartZ);
     const supportBoom = new THREE.Mesh(this.sharedBridgeGeo, this.boomDarkMat);
     supportBoom.rotation.x = Math.PI * 0.5;
     supportBoom.scale.set(1.78, boomLen, 1.78);
-    supportBoom.position.set(0, rodY, (zStart + zEnd) * 0.5);
+    supportBoom.position.set(0, rodY, (boomStartZ + zEnd) * 0.5);
     supportBoom.castShadow = true;
     supportBoom.receiveShadow = true;
     entry.accentGroup.add(supportBoom);
@@ -3077,11 +3118,13 @@ export class OrbitalRenderer3D {
       }
 
       // Stationary wall-socket anchor + hinged cantilevered boom & protruding shelf
+      const laneZ = this.getLaneZOffset(bar.trackChannel);
       const selOffsetZ = isSel ? 4 : 0;
+      const totalZ = laneZ + selOffsetZ;
       const pivotY = -12.8;
-      entry.group.position.set(midX, -midY, selOffsetZ);
+      entry.group.position.set(midX, -midY, totalZ);
       entry.group.rotation.set(0, 0, -angle);
-      entry.wallSocketGroup.position.set(0, 0, -selOffsetZ);
+      entry.wallSocketGroup.position.set(0, 0, -totalZ);
       entry.cantileverPivot.rotation.set(entry.recoil.pitchX * 0.34, 0, entry.recoil.tiltZ);
       entry.cantileverOffset.position.set(
         0,
@@ -3523,7 +3566,7 @@ export class OrbitalRenderer3D {
         core.position.z = 2.4;
 
         // Stepped CNC wall escutcheon + brass collar + substantial gunmetal stem anchoring back to BACKWALL_Z
-        const stemZStart = BACKWALL_Z - 2;
+        const stemZStart = BACKWALL_Z - 16;
         const stemLen = Math.max(8, Math.abs(stemZStart));
         const stem = new THREE.Mesh(this.sharedBridgeGeo, this.boomDarkMat);
         stem.rotation.x = Math.PI * 0.5;
@@ -3534,12 +3577,12 @@ export class OrbitalRenderer3D {
         const wallCollar = new THREE.Mesh(this.sharedCollarGeo, this.collarBrassMat);
         wallCollar.rotation.x = Math.PI * 0.5;
         wallCollar.scale.set(3.4, 3.6, 3.4);
-        wallCollar.position.set(0, 0, stemZStart + 3.4);
+        wallCollar.position.set(0, 0, BACKWALL_Z + 1.4);
 
         const flange = new THREE.Mesh(this.sharedWallFlangeGeo, this.boomDarkMat);
         flange.rotation.x = Math.PI * 0.5;
         flange.scale.set(6.4, 3.6, 6.4);
-        flange.position.set(0, 0, stemZStart + 0.1);
+        flange.position.set(0, 0, BACKWALL_Z - 1.9);
         flange.castShadow = true;
 
         group.add(flange, wallCollar, stem, bezel, face, spinRing, core);
@@ -3559,7 +3602,8 @@ export class OrbitalRenderer3D {
 
       const pulse = em.pulse ?? 0;
       const p = 1 + pulse * 0.08;
-      entry.group.position.set(em.x, -em.y, 2);
+      const laneZ = this.getLaneZOffset(em.trackChannel);
+      entry.group.position.set(em.x, -em.y, 2 + laneZ);
       entry.group.scale.set(p, p, 1);
       entry.spinRing.rotation.z -= dt * (0.95 + pulse * 3.8);
       (entry.core.material as THREE.MeshPhysicalMaterial).emissiveIntensity =
@@ -3972,7 +4016,10 @@ export class OrbitalRenderer3D {
 
       const ix = m.prevX + (m.x - m.prevX) * alpha;
       const iy = m.prevY + (m.y - m.prevY) * alpha;
-      entry.group.position.set(ix, -iy, 2.5);
+      const laneZ = this.getLaneZOffset(m.trackChannel);
+      entry.group.position.set(ix, -iy, 2.5 + laneZ);
+      entry.trailMesh.position.z = laneZ;
+      entry.trailDots.position.z = laneZ;
 
       const sScale = m.radius / 8;
       const pulse = Math.max(0, Math.min(1, m.squash ?? 0));
@@ -3980,7 +4027,7 @@ export class OrbitalRenderer3D {
 
       // Feed live orb position & radiant glow into every glossy bar's reflection shader (zero allocations)
       if (reflCount < MAX_REFLECTED_MARBLES) {
-        this.marbleReflectUniforms.uMarblePos.value[reflCount].set(ix, -iy, 2.5);
+        this.marbleReflectUniforms.uMarblePos.value[reflCount].set(ix, -iy, 2.5 + laneZ);
         const reflGain = (this.isBrightWorld ? 1.18 : 1.4) + breathe * 0.14 + pulse * 0.65;
         this.marbleReflectUniforms.uMarbleColor.value[reflCount]
           .setHex(orbReflHex)
@@ -5294,8 +5341,9 @@ export class OrbitalRenderer3D {
       alive.add(rail.id);
       const rSpacing = Math.max(9, Math.min(14.5, rail.railSpacing || 12.8));
       const bSpacing = Math.max(12, Math.min(96, rail.bridgeSpacing || 22));
+      const laneZ = this.getLaneZOffset(rail.trackChannel);
       const ballStyleTag = this.activeStyle.ballStyle === "glass_swirl" ? "swirl" : "std";
-      const sig = `${hwId}_${ballStyleTag}_${rail.variant}_${rail.armLength.toFixed(1)}_${rail.openingAngle.toFixed(1)}_${rail.curvature.toFixed(2)}_${rail.slopeBias.toFixed(2)}_${rSpacing.toFixed(1)}_${bSpacing.toFixed(0)}_${rail.flipped ? 1 : 0}`;
+      const sig = `${hwId}_${ballStyleTag}_${laneZ}_${rail.variant}_${rail.armLength.toFixed(1)}_${rail.openingAngle.toFixed(1)}_${rail.curvature.toFixed(2)}_${rail.slopeBias.toFixed(2)}_${rSpacing.toFixed(1)}_${bSpacing.toFixed(0)}_${rail.flipped ? 1 : 0}`;
       let entry = this.railMeshes.get(rail.id);
 
       if (
@@ -5429,7 +5477,7 @@ export class OrbitalRenderer3D {
         }
 
         const standoffs: THREE.Mesh[] = [];
-        const zWallLocal = BACKWALL_Z - RAIL_CENTER_Z;
+        const zWallLocal = BACKWALL_Z - (RAIL_CENTER_Z + laneZ);
         const postLen = Math.max(8, -visHalfS - zWallLocal);
         for (const st of localGeom.standoffs) {
           const sx = st.point.x + st.upNormal.x * visUp;
@@ -5558,7 +5606,7 @@ export class OrbitalRenderer3D {
         entry.lastY = rail.y;
         entry.lastRot = rail.rotation;
       }
-      entry.group.position.set(rail.x, -rail.y, RAIL_CENTER_Z);
+      entry.group.position.set(rail.x, -rail.y, RAIL_CENTER_Z + laneZ);
       entry.group.rotation.z = -rail.rotation;
 
       const glow = rail.activeGlow ?? 0;

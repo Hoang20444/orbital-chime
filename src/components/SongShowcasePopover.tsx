@@ -51,6 +51,7 @@ interface SongShowcasePopoverProps {
   autoNext: boolean;
   onToggleAutoNext: () => void;
   align?: "center" | "right";
+  compactDuet?: boolean;
   onLoadSongWorld: (
     world: WorldState,
     songId: string,
@@ -114,6 +115,7 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
   autoNext,
   onToggleAutoNext,
   align = "center",
+  compactDuet = false,
   onLoadSongWorld,
   onOpenStudio,
   onDeleteCustomSong,
@@ -172,7 +174,10 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
     if (overrideVoice) {
       void synthEngine.preloadVoice(overrideVoice);
     }
-    const world = sculptMarbleSong(song, overrideVoice);
+    const world = sculptMarbleSong(song, {
+      timbreOverride: overrideVoice,
+      compactDuet,
+    });
     onLoadSongWorld(world, song.id, overrideVoice);
     onClose();
   };
@@ -183,7 +188,10 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
     const chosenTimbre = nextTimbre ?? draft.leadVoice;
     void synthEngine.preloadVoice(chosenTimbre);
     const song = draftToMarbleSongDef(draft);
-    const world = sculptMarbleSong(song, chosenTimbre);
+    const world = sculptMarbleSong(song, {
+      timbreOverride: chosenTimbre,
+      compactDuet,
+    });
     onLoadSongWorld(world, draft.id, chosenTimbre);
     onClose();
   };
@@ -212,7 +220,10 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
       const builtIn = MARBLE_SONGS.find((s) => s.id === activeSongId);
       if (builtIn) {
         onLoadSongWorld(
-          sculptMarbleSong(builtIn, overrideVoice),
+          sculptMarbleSong(builtIn, {
+            timbreOverride: overrideVoice,
+            compactDuet,
+          }),
           builtIn.id,
           overrideVoice
         );
@@ -222,7 +233,10 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
       if (custom) {
         const chosen = overrideVoice ?? custom.leadVoice;
         onLoadSongWorld(
-          sculptMarbleSong(draftToMarbleSongDef(custom), chosen),
+          sculptMarbleSong(draftToMarbleSongDef(custom), {
+            timbreOverride: chosen,
+            compactDuet,
+          }),
           custom.id,
           chosen
         );
