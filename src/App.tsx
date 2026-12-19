@@ -2881,7 +2881,13 @@ export const App: React.FC = () => {
   const handleToggleCinematicCam = () => {
     synthEngine.unlock();
     synthEngine.playUiTick();
-    setCinematicCam((v) => !v);
+    setCinematicCam((prev) => {
+      const next = !prev;
+      if (next && !is3dRef.current) {
+        setIs3d(true);
+      }
+      return next;
+    });
   };
 
   const handleToggleCinemaMode = () => {
