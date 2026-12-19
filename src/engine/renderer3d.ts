@@ -1233,8 +1233,9 @@ export class OrbitalRenderer3D {
   }
 
   public setCinematicCamEnabled(enabled: boolean): void {
+    const wasEnabled = this.cinematicCamEnabled;
     this.cinematicCamEnabled = enabled;
-    if (enabled) {
+    if (enabled && !wasEnabled) {
       this.cinematicPhaseSec = 0;
     }
   }
@@ -1501,41 +1502,53 @@ export class OrbitalRenderer3D {
           : 1.1;
     let targetFovOffset = isStudioLook ? -5.5 : 0;
 
-    if (this.cinematicCamEnabled && !this.reducedMotion) {
-      this.cinematicPhaseSec += isPlaying ? dt : dt * 0.22;
-      const phraseSec = Math.max(5.5, Math.min(9.5, (10 * 60) / Math.max(60, bpm)));
+    const baseZoomMul = targetZoomMul;
+    const baseFovOffset = targetFovOffset;
+
+    if (this.cinematicCamEnabled) {
+      const motionScale = this.reducedMotion ? 0.55 : 1.0;
+      this.cinematicPhaseSec += isPlaying ? dt : dt * 0.45;
+      // Beat-synced 4-shot cinema cycle (every ~6 beats, clamped 3.2..5.4s so camera visibly moves right away)
+      const phraseSec = Math.max(3.2, Math.min(5.4, (6 * 60) / Math.max(60, bpm)));
       const shotIdx = Math.floor(this.cinematicPhaseSec / phraseSec) % 4;
-      const sway = Math.sin(this.cinematicPhaseSec * 0.48) * (isNarrowPortrait ? 0.025 : 0.045);
+      const sway =
+        Math.sin(this.cinematicPhaseSec * 0.85) *
+        (isNarrowPortrait ? 0.065 : 0.095) *
+        motionScale;
+      const craneWave =
+        Math.cos(this.cinematicPhaseSec * 0.62) *
+        (isNarrowPortrait ? 0.035 : 0.05) *
+        motionScale;
 
       if (shotIdx === 0) {
-        // Hero 3/4 right angle
-        targetLat = (isNarrowPortrait ? 0.21 : 0.39) + sway;
-        targetVert = isNarrowPortrait ? 0.17 : 0.23;
-        targetZ = isNarrowPortrait ? 0.94 : 0.88;
-        targetZoomMul = 1.02;
+        // Dramatic sweeping 3/4 right hero orbit (distinct from default studio left angle)
+        targetLat = (isNarrowPortrait ? 0.30 : 0.46) * motionScale + sway;
+        targetVert = (isNarrowPortrait ? 0.22 : 0.28) * motionScale + craneWave;
+        targetZ = isNarrowPortrait ? 0.91 : 0.84;
+        targetZoomMul = baseZoomMul * 1.06;
       } else if (shotIdx === 1) {
-        // Intimate front close-up
-        targetLat = sway * 0.6;
-        targetVert = 0.07;
-        targetZ = 0.99;
-        targetZoomMul = isNarrowPortrait ? 1.07 : 1.1;
+        // Intimate front dolly close-up
+        targetLat = sway * 0.7;
+        targetVert = -0.05 * motionScale + craneWave * 0.5;
+        targetZ = 0.985;
+        targetZoomMul = baseZoomMul * (isNarrowPortrait ? 1.15 : 1.18);
       } else if (shotIdx === 2) {
-        // Sweeping 3/4 left angle
-        targetLat = (isNarrowPortrait ? -0.2 : -0.37) + sway;
-        targetVert = isNarrowPortrait ? 0.16 : 0.21;
-        targetZ = isNarrowPortrait ? 0.94 : 0.89;
-        targetZoomMul = 1.04;
+        // Sweeping 3/4 counter-orbit left
+        targetLat = (isNarrowPortrait ? -0.32 : -0.46) * motionScale + sway;
+        targetVert = (isNarrowPortrait ? 0.16 : 0.22) * motionScale - craneWave;
+        targetZ = isNarrowPortrait ? 0.91 : 0.84;
+        targetZoomMul = baseZoomMul * 1.04;
       } else {
-        // Elevated wide reveal
-        targetLat = (isNarrowPortrait ? 0.11 : 0.19) + sway;
-        targetVert = isNarrowPortrait ? 0.24 : 0.33;
-        targetZ = isNarrowPortrait ? 0.95 : 0.91;
-        targetZoomMul = 0.94;
+        // Elevated wide crane reveal
+        targetLat = (isNarrowPortrait ? 0.14 : 0.22) * motionScale + sway;
+        targetVert = (isNarrowPortrait ? 0.30 : 0.38) * motionScale + craneWave;
+        targetZ = isNarrowPortrait ? 0.92 : 0.87;
+        targetZoomMul = baseZoomMul * 0.88;
       }
-      targetFovOffset = -Math.min(1.35, this.audioEnergy * 1.15);
+      targetFovOffset = baseFovOffset - Math.min(2.2, this.audioEnergy * 1.75);
     }
 
-    const dampLambda = this.cinematicCamEnabled ? 1.45 : 4.2;
+    const dampLambda = this.cinematicCamEnabled ? 2.1 : 4.2;
     const safeDt = Math.min(0.05, Math.max(0.001, dt));
     this.cineLat = THREE.MathUtils.damp(this.cineLat, targetLat, dampLambda, safeDt);
     this.cineVert = THREE.MathUtils.damp(this.cineVert, targetVert, dampLambda, safeDt);
