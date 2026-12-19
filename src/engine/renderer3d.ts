@@ -126,6 +126,7 @@ interface BarMeshEntry {
   cantileverOffset: THREE.Group;
   body: THREE.Mesh;
   core: THREE.Mesh;
+  bulbHalo: THREE.Sprite;
   accentGroup: THREE.Group;
   ledMat: THREE.MeshPhysicalMaterial | null;
   faceplateMat: THREE.MeshPhysicalMaterial | null;
@@ -142,6 +143,7 @@ interface BarMeshEntry {
   toneId: string;
   silent: boolean;
   cachedLen: number;
+  cachedLaneZ: number;
   phase: number;
   lastLocalHitX: number;
 }
@@ -470,7 +472,7 @@ export class OrbitalRenderer3D {
   private isBrightWorld = false;
 
   // Lightweight pool of soft local lights for rich dynamic musical spill
-  private readonly LAMP_LIGHT_COUNT = 3;
+  private readonly LAMP_LIGHT_COUNT = 5;
   private lampLights: THREE.PointLight[] = [];
   private activeLampCandidates: ActiveLampLight[] = [];
   private overlayHadContent = true;
@@ -1262,13 +1264,9 @@ export class OrbitalRenderer3D {
     this.duetChannelOrder = [];
   }
 
-  private getLaneZOffset(trackChannel?: string): number {
-    if (!this.duetDepthSeparation || !trackChannel || this.duetChannelOrder.length < 2) {
-      return 0;
-    }
-    if (trackChannel === this.duetChannelOrder[0]) return 13;
-    if (trackChannel === this.duetChannelOrder[1]) return -13;
-    return 0;
+  private getLaneZOffset(_trackChannel?: string, explicitZPlane?: number): number {
+    // 100% locked to the object's real physical 3D zPlane (+25 front/outer, -25 back/inner, 0 single-plane)
+    return explicitZPlane ?? 0;
   }
 
   private isChannelHidden(trackChannel?: string): boolean {
@@ -1455,8 +1453,8 @@ export class OrbitalRenderer3D {
         ? 0
         : isDuetPortrait
           ? isStudioLook
-            ? -0.14
-            : 0.14
+            ? -0.23
+            : 0.23
           : isStudioLook
             ? isNarrowPortrait
               ? -0.24
@@ -1469,8 +1467,8 @@ export class OrbitalRenderer3D {
         ? 0.04
         : isDuetPortrait
           ? isStudioLook
-            ? -0.09
-            : 0.12
+            ? -0.10
+            : 0.13
           : isStudioLook
             ? isNarrowPortrait
               ? -0.14
@@ -1482,7 +1480,7 @@ export class OrbitalRenderer3D {
       this.cameraViewMode === "front"
         ? 0.998
         : isDuetPortrait
-          ? 0.975
+          ? 0.96
           : isStudioLook
             ? isNarrowPortrait
               ? 0.95
@@ -1492,8 +1490,8 @@ export class OrbitalRenderer3D {
               : 0.87;
     let targetZoomMul = isDuetPortrait
       ? isStudioLook
-        ? 1.42
-        : 1.38
+        ? 1.22
+        : 1.18
       : isStudioLook
         ? isNarrowPortrait
           ? 3.65
@@ -2101,11 +2099,13 @@ export class OrbitalRenderer3D {
     shape: BarShapeId,
     style: BarStyleId,
     isStructuralWall = false,
-    acousticKind?: AcousticInstrumentKind
+    acousticKind?: AcousticInstrumentKind,
+    duetHalfDepth = false
   ): THREE.BufferGeometry {
     const qLen = Math.round(halfLen * 2);
     const qThick = Math.round(halfThick * 2);
     const wallTag = isStructuralWall ? "W" : "K";
+    const depthTag = duetHalfDepth ? "D2" : "D1";
     const styleTag =
       shape === "instrument_auto" && style !== "studio_obsidian" && acousticKind
         ? `ac_${acousticKind}`
@@ -2114,7 +2114,7 @@ export class OrbitalRenderer3D {
           : shape === "slender_bar"
             ? style
             : "arch";
-    const key = `${qLen}_${qThick}_${depth}_${shape}_${styleTag}_${wallTag}`;
+    const key = `${qLen}_${qThick}_${depth}_${shape}_${styleTag}_${wallTag}_${depthTag}`;
     const existing = this.barGeoCache.get(key);
     if (existing) return existing;
 
@@ -2125,7 +2125,8 @@ export class OrbitalRenderer3D {
       shape,
       style,
       isStructuralWall,
-      acousticKind
+      acousticKind,
+      duetHalfDepth
     );
     this.barGeoCache.set(key, geo);
     return geo;
@@ -2135,14 +2136,15 @@ export class OrbitalRenderer3D {
     halfLen: number,
     halfThick: number,
     shape: BarShapeId,
-    isStructuralWall = false
+    isStructuralWall = false,
+    duetHalfDepth = false
   ): THREE.BufferGeometry {
     const qLen = Math.max(12, Math.round(halfLen * 2));
-    const dim = getBarShapeDimensions(halfThick, 17, shape, halfLen, isStructuralWall);
+    const dim = getBarShapeDimensions(halfThick, 17, shape, halfLen, isStructuralWall, false, duetHalfDepth);
     const coreW = Math.max(8, dim.widthX * 0.64);
-    const coreD = Math.max(16, dim.lengthZ * 0.72);
+    const coreD = Math.max(14, dim.lengthZ * 0.72);
     const midZ = (dim.frontZ + dim.backZ) * 0.5;
-    const key = `core_shelf_${qLen}_${shape}_${isStructuralWall ? "W" : "K"}`;
+    const key = `core_shelf_${qLen}_${shape}_${isStructuralWall ? "W" : "K"}_${duetHalfDepth ? "D2" : "D1"}`;
     const existing = this.coreGeoCache.get(key);
     if (existing) return existing;
     const geo = new THREE.BoxGeometry(coreW, 0.95, coreD);
@@ -2241,7 +2243,8 @@ export class OrbitalRenderer3D {
     depth: number,
     silent: boolean,
     isStructuralWall: boolean,
-    acousticKind: AcousticInstrumentKind = "piano_key"
+    acousticKind: AcousticInstrumentKind = "piano_key",
+    laneZ = 0
   ): void {
     this.disposeGroupSafely(entry.accentGroup);
     this.disposeGroupSafely(entry.wallSocketGroup);
@@ -2253,7 +2256,9 @@ export class OrbitalRenderer3D {
     const spec = BAR_STYLE_SPECS[barStyle];
     const collarMat = this.getCollarMaterialForTone(tone);
     const isStudioBlock = barStyle === "studio_obsidian" && !isStructuralWall;
-    const dim = getBarShapeDimensions(halfThick, depth, barShape, halfLen, isStructuralWall, isStudioBlock);
+    const duetHalfDepth = Math.abs(laneZ) > 1 && !isStructuralWall;
+    const localWallZ = BACKWALL_Z - laneZ;
+    const dim = getBarShapeDimensions(halfThick, depth, barShape, halfLen, isStructuralWall, isStudioBlock, duetHalfDepth);
     const ledMat = silent ? null : this.createBarLedDiffuserMat(tone);
     entry.ledMat = ledMat;
 
@@ -2320,15 +2325,16 @@ export class OrbitalRenderer3D {
       if (barShape === "instrument_auto" && barStyle !== "studio_obsidian" && acousticKind === "hammered_cymbal" && !isStructuralWall) {
         // Single slender center cymbal stem + angled arm back to spherical wall stud
         const stemY = -7.5;
+        const cymZ = duetHalfDepth ? 0 : 12;
         const stem = new THREE.Mesh(this.sharedBridgeGeo, this.studioPinMat);
         stem.scale.set(0.92, 9.2, 0.92);
-        stem.position.set(0, -3.5, 12);
+        stem.position.set(0, -3.5, cymZ);
         stem.castShadow = true;
         entry.accentGroup.add(stem);
 
-        const pinStartZ = BACKWALL_Z + 1.0;
-        const pinEndZ = 12.2;
-        const pinLen = Math.max(22, pinEndZ - pinStartZ);
+        const pinStartZ = localWallZ + 1.0;
+        const pinEndZ = cymZ + 0.2;
+        const pinLen = Math.max(12, pinEndZ - pinStartZ);
         const arm = new THREE.Mesh(this.sharedBridgeGeo, this.studioPinMat);
         arm.rotation.x = Math.PI * 0.5;
         arm.scale.set(0.95, pinLen, 0.95);
@@ -2389,9 +2395,9 @@ export class OrbitalRenderer3D {
       const pinOffsets = isStudioBlock
         ? [-Math.min(Math.max(8, dim.widthX * 0.30), 22), Math.min(Math.max(8, dim.widthX * 0.30), 22)]
         : [0];
-      const pinStartZ = BACKWALL_Z + 1.0;
+      const pinStartZ = localWallZ + 1.0;
       const pinEndZ = isStudioBlock ? dim.backZ + 2.5 : zRear + 1.0;
-      const pinLen = Math.max(18, pinEndZ - pinStartZ);
+      const pinLen = Math.max(10, pinEndZ - pinStartZ);
       const pinMidZ = (pinStartZ + pinEndZ) * 0.5;
       const pinY = isStudioBlock ? (dim.topY + dim.bottomY) * 0.5 : railY;
 
@@ -2433,9 +2439,9 @@ export class OrbitalRenderer3D {
     if (this.activeStyle.hardwareStyle === "twin_chrome") {
       const pinOffsetX = Math.min(Math.max(8, dim.widthX * 0.30), 22);
       const pinY = (dim.topY + dim.bottomY) * 0.5;
-      const pinStartZ = BACKWALL_Z - 14.0;
+      const pinStartZ = localWallZ - 4.0;
       const pinEndZ = dim.backZ + 2.5;
-      const pinLen = Math.max(18, pinEndZ - pinStartZ);
+      const pinLen = Math.max(10, pinEndZ - pinStartZ);
       const pinMidZ = (pinStartZ + pinEndZ) * 0.5;
 
       for (const side of [-1, 1]) {
@@ -2510,8 +2516,8 @@ export class OrbitalRenderer3D {
     entry.wallSocketGroup.add(ballJointHub);
 
     // 2. Substantial Machined Gunmetal Acoustic Boom Arm + Turned Brass End-Ferrule
-    const boomStartZ = BACKWALL_Z - 14.0;
-    const boomLen = Math.max(20, zEnd - boomStartZ);
+    const boomStartZ = localWallZ - 4.0;
+    const boomLen = Math.max(12, zEnd - boomStartZ);
     const supportBoom = new THREE.Mesh(this.sharedBridgeGeo, this.boomDarkMat);
     supportBoom.rotation.x = Math.PI * 0.5;
     supportBoom.scale.set(1.78, boomLen, 1.78);
@@ -2809,6 +2815,8 @@ export class OrbitalRenderer3D {
       const qLen = Math.round(len);
       const isStructuralWall = Boolean(bar.silent || (bar.locked && halfLen > 95));
       const acousticKind = pickAcousticInstrumentKind(bar);
+      const laneZ = this.getLaneZOffset(bar.trackChannel, bar.zPlane);
+      const duetHalfDepth = Math.abs(laneZ) > 1 && !isStructuralWall;
 
       if (!entry) {
         const group = new THREE.Group();
@@ -2817,7 +2825,7 @@ export class OrbitalRenderer3D {
           ? this.silentMaterial.clone()
           : this.createStyledBarMaterial(activeBarStyle, tone, barSeed, acousticKind);
         const body = new THREE.Mesh(
-          this.getBarGeometry(halfLen, halfThick, depth, activeBarShape, activeBarStyle, isStructuralWall, acousticKind),
+          this.getBarGeometry(halfLen, halfThick, depth, activeBarShape, activeBarStyle, isStructuralWall, acousticKind, duetHalfDepth),
           baseMat
         );
         body.castShadow = !isLite;
@@ -2832,10 +2840,24 @@ export class OrbitalRenderer3D {
           fog: false,
         });
         const core = new THREE.Mesh(
-          this.getCoreGeometry(halfLen, halfThick, activeBarShape, isStructuralWall),
+          this.getCoreGeometry(halfLen, halfThick, activeBarShape, isStructuralWall, duetHalfDepth),
           coreMat
         );
         core.visible = false;
+
+        const bulbHaloMat = new THREE.SpriteMaterial({
+          map: this.softDot,
+          color: tone.litHex,
+          transparent: true,
+          opacity: 0,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          depthTest: true,
+          fog: false,
+        });
+        const bulbHalo = new THREE.Sprite(bulbHaloMat);
+        bulbHalo.position.set(0, 0, depth * 0.45);
+        bulbHalo.visible = false;
 
         const accentGroup = new THREE.Group();
         const phase = hashPhase(bar.id);
@@ -2850,7 +2872,7 @@ export class OrbitalRenderer3D {
         cantileverOffset.position.set(0, -pivotY, -(BACKWALL_Z + 1.4));
         cantileverPivot.add(cantileverOffset);
 
-        cantileverOffset.add(body, core, accentGroup);
+        cantileverOffset.add(body, core, bulbHalo, accentGroup);
         group.add(wallSocketGroup, cantileverPivot);
         this.scene.add(group);
         entry = {
@@ -2860,6 +2882,7 @@ export class OrbitalRenderer3D {
           cantileverOffset,
           body,
           core,
+          bulbHalo,
           accentGroup,
           ledMat: null,
           faceplateMat: null,
@@ -2876,6 +2899,7 @@ export class OrbitalRenderer3D {
           toneId: tone.id,
           silent: !!bar.silent,
           cachedLen: -1,
+          cachedLaneZ: Number.NaN,
           phase,
           lastLocalHitX: 0,
         };
@@ -2888,6 +2912,7 @@ export class OrbitalRenderer3D {
 
       const needsRebuild =
         entry.cachedLen !== qLen ||
+        entry.cachedLaneZ !== laneZ ||
         entry.material !== bar.material ||
         entry.barStyle !== activeBarStyle ||
         entry.barShape !== activeBarShape ||
@@ -2904,13 +2929,15 @@ export class OrbitalRenderer3D {
           activeBarShape,
           activeBarStyle,
           isStructuralWall,
-          acousticKind
+          acousticKind,
+          duetHalfDepth
         );
         entry.core.geometry = this.getCoreGeometry(
           halfLen,
           halfThick,
           activeBarShape,
-          isStructuralWall
+          isStructuralWall,
+          duetHalfDepth
         );
 
         const nextMat = bar.silent
@@ -2930,10 +2957,12 @@ export class OrbitalRenderer3D {
           depth,
           !!bar.silent,
           isStructuralWall,
-          acousticKind
+          acousticKind,
+          laneZ
         );
 
         entry.cachedLen = qLen;
+        entry.cachedLaneZ = laneZ;
         entry.material = bar.material;
         entry.barStyle = activeBarStyle;
         entry.barShape = activeBarShape;
@@ -2988,35 +3017,68 @@ export class OrbitalRenderer3D {
         activeBarStyle === "studio_obsidian" && !isStructuralWall
       );
 
+      const isMutedBar = Boolean(
+        this.mutedChannels && bar.trackChannel && this.mutedChannels.has(bar.trackChannel)
+      );
       if (!bar.silent) {
-        const brightAtten = this.isBrightWorld ? 0.72 : 1.0;
-        const litBlend = (activeImpactStyle === "zen_whisper" ? bulbEase * 0.08 : bulbEase * 0.14) * brightAtten;
+        const brightScale = this.isBrightWorld ? 0.84 : 1.12;
+        const bulbFlash = Math.min(1.4, bulbEase * 1.05 + pulseEnv.contactPeak * 0.6);
+        // Resolve the bar's authentic self-illumination color so every instrument ONLY brightens
+        // in its own natural tone (never shifting into garish rainbow colors!)
+        let lampGlowHex = tone.litHex;
+        let lampCoreHex = tone.coreHex;
+
         if (activeBarStyle === "acoustic_sculpture") {
-          // Pure Daylight Acoustic Sculpture: natural unlit physical craft materials (zero neon glow)
-          bodyMat.emissive.setHex(0xfff4e0);
-          bodyMat.emissiveIntensity = isSel ? 0.24 : bulbEase * 0.08;
+          // Preserve 100% of each real instrument's authentic material color (ivory piano, rosewood
+          // marimba, satin silver vibraphone, hammered bronze cymbal) — NEVER overwrite bodyMat.color!
+          if (acousticKind === "piano_key") {
+            lampGlowHex = 0xfff5dc;
+            lampCoreHex = 0xfffcf2;
+          } else if (acousticKind === "rosewood_marimba") {
+            lampGlowHex = 0xffc67a;
+            lampCoreHex = 0xfff0d4;
+          } else if (acousticKind === "silver_vibraphone") {
+            lampGlowHex = 0xdff0ff;
+            lampCoreHex = 0xf4faff;
+          } else if (acousticKind === "hammered_cymbal") {
+            lampGlowHex = 0xffda86;
+            lampCoreHex = 0xfff5d6;
+          } else {
+            lampGlowHex = tone.litHex;
+            lampCoreHex = tone.coreHex;
+          }
+          this.tmpColorA.setHex(lampGlowHex);
+          this.tmpColorB.setHex(0xfffcf0);
+          bodyMat.emissive.copy(this.tmpColorA).lerp(this.tmpColorB, pulseEnv.contactPeak * 0.42);
+          bodyMat.emissiveIntensity = isSel
+            ? Math.max(0.28, bulbEase * 1.55 + pulseEnv.contactPeak * 0.95)
+            : bulbEase * 1.55 + pulseEnv.contactPeak * 0.95;
         } else if (activeBarStyle === "studio_obsidian") {
-          // Pure matte dark obsidian idle -> explosive neon emissive flash on impact (Cycles look)
+          // Matte obsidian idle -> cohesive glowing cyan-sky lightbulb burst on impact
           this.tmpColorA.setHex(0x161922);
           this.tmpColorB.setHex(tone.litHex);
-          bodyMat.color.copy(this.tmpColorA).lerp(this.tmpColorB, bulbEase * 0.52);
-          bodyMat.emissive.setHex(tone.emissiveHex);
+          bodyMat.color.copy(this.tmpColorA).lerp(this.tmpColorB, Math.min(0.62, bulbEase * 0.56));
+          this.tmpColorA.setHex(tone.emissiveHex);
+          this.tmpColorB.setHex(0xf2fdff);
+          bodyMat.emissive.copy(this.tmpColorA).lerp(this.tmpColorB, pulseEnv.contactPeak * 0.36);
           bodyMat.emissiveIntensity = isSel
-            ? Math.max(0.32, bulbEase * 1.45)
-            : bulbEase * 1.45;
+            ? Math.max(0.34, bulbEase * 2.35 + pulseEnv.contactPeak * 1.35)
+            : bulbEase * 2.35 + pulseEnv.contactPeak * 1.35;
           if (entry.faceplateMat) {
             entry.faceplateMat.emissiveIntensity =
-              0.14 + bulbEase * 3.4 + pulseEnv.contactPeak * 0.85;
+              0.15 + bulbEase * 3.8 + pulseEnv.contactPeak * 1.15;
           }
         } else {
+          // Keep each craft style's resting base material tone authentic — ONLY lift brightness slightly on impact
+          const subtleLift = Math.min(0.32, bulbEase * 0.22 + pulseEnv.contactPeak * 0.14);
           if (activeBarStyle === "artisan_marimba") {
             this.tmpColorA.setHex(this.isBrightWorld ? 0xfaf4ea : 0xffffff);
             this.tmpColorB.setHex(tone.litHex);
-            bodyMat.color.copy(this.tmpColorA).lerp(this.tmpColorB, litBlend * 0.45);
+            bodyMat.color.copy(this.tmpColorA).lerp(this.tmpColorB, subtleLift * 0.4);
           } else if (activeBarStyle === "sculpted_brass") {
             this.tmpColorA.setHex(tone.baseHex);
             this.tmpColorB.setHex(tone.litHex);
-            this.tmpColorA.lerp(this.tmpColorB, litBlend * 0.35);
+            this.tmpColorA.lerp(this.tmpColorB, subtleLift * 0.5);
             bodyMat.color.setRGB(
               Math.min(1, Math.max(0.22, this.tmpColorA.r)),
               Math.min(1, Math.max(0.22, this.tmpColorA.g)),
@@ -3026,18 +3088,18 @@ export class OrbitalRenderer3D {
           } else {
             this.tmpColorA.setHex(tone.baseHex);
             this.tmpColorB.setHex(tone.litHex);
-            bodyMat.color.copy(this.tmpColorA).lerp(this.tmpColorB, litBlend);
+            bodyMat.color.copy(this.tmpColorA).lerp(this.tmpColorB, subtleLift);
           }
 
           this.tmpColorA.setHex(tone.emissiveHex);
-          this.tmpColorB.setHex(tone.litHex);
-          bodyMat.emissive.copy(this.tmpColorA).lerp(this.tmpColorB, bulbEase * 0.04 + pulseEnv.contactPeak * 0.06);
+          this.tmpColorB.setHex(0xfffcf0);
+          bodyMat.emissive.copy(this.tmpColorA).lerp(this.tmpColorB, Math.min(0.45, pulseEnv.contactPeak * 0.36));
           const emissiveMul =
             (activeImpactStyle === "kintsugi_bloom"
-              ? 1.08
+              ? 2.15
               : activeImpactStyle === "zen_whisper"
-                ? 0.72
-                : 0.92) * brightAtten;
+                ? 1.55
+                : 1.85) * brightScale;
           const isJewelStyle =
             activeBarStyle === "murano_crystal" || activeBarStyle === "aurora_ribbon";
           const isCraftStyle =
@@ -3049,43 +3111,89 @@ export class OrbitalRenderer3D {
                 ? 0.02
                 : 0.0
             : isJewelStyle
-              ? 0.15
+              ? 0.14
               : isCraftStyle
-                ? 0.08
-                : 0.04;
+                ? 0.06
+                : 0.03;
+          const peakKick = pulseEnv.contactPeak * 1.05 * brightScale;
           bodyMat.emissiveIntensity = isSel
-            ? Math.max(0.36, restEmissive + bulbEase * emissiveMul)
-            : restEmissive + bulbEase * emissiveMul;
+            ? Math.max(0.36, restEmissive + bulbEase * emissiveMul + peakKick)
+            : restEmissive + bulbEase * emissiveMul + peakKick;
         }
 
         if (entry.ledMat) {
-          this.tmpColorA.setHex(tone.emissiveHex);
-          this.tmpColorB.setHex(tone.litHex);
-          entry.ledMat.emissive.copy(this.tmpColorA).lerp(this.tmpColorB, pulseEnv.contactPeak * 0.16);
+          this.tmpColorA.setHex(lampGlowHex);
+          this.tmpColorB.setHex(0xffffff);
+          entry.ledMat.emissive.copy(this.tmpColorA).lerp(this.tmpColorB, pulseEnv.contactPeak * 0.38);
           entry.ledMat.emissiveIntensity =
-            (this.isBrightWorld ? 0.42 : activeBarShape === "neon_plinth" ? 0.82 : 0.56) +
-            bulbEase * (activeBarShape === "neon_plinth" ? 1.5 : 1.15) * brightAtten;
+            (this.isBrightWorld ? 0.4 : activeBarShape === "neon_plinth" ? 0.78 : 0.52) +
+            bulbEase * 2.2 * brightScale +
+            pulseEnv.contactPeak * 1.15;
         }
 
-        if (this.mutedChannels && bar.trackChannel && this.mutedChannels.has(bar.trackChannel)) {
+        if (isMutedBar) {
           bodyMat.color.multiplyScalar(0.38);
           bodyMat.emissiveIntensity *= 0.14;
           if (entry.ledMat) {
             entry.ledMat.emissiveIntensity *= 0.12;
           }
+        } else if (bulbEase > 0.03) {
+          // Cast real soft lamp light matching the bar's own authentic tone
+          this.activeLampCandidates.push({
+            x: midX,
+            y: -midY,
+            color: lampGlowHex,
+            power: (this.isBrightWorld ? 2.8 : 5.2) * bulbEase + pulseEnv.contactPeak * 2.8,
+            radius: 250,
+          });
+        }
+
+        // Refined lightbulb halo blooming softly around the struck bar in its own tone
+        const haloMat = entry.bulbHalo.material as THREE.SpriteMaterial;
+        const haloOp = isMutedBar
+          ? 0
+          : bulbEase > 0.015
+            ? Math.min(0.74, bulbEase * (this.isBrightWorld ? 0.38 : 0.64) + pulseEnv.contactPeak * 0.24)
+            : 0;
+        if (haloOp > 0.01) {
+          entry.bulbHalo.visible = true;
+          this.tmpColorA.setHex(lampGlowHex);
+          this.tmpColorB.setHex(0xfffdf2);
+          haloMat.color.copy(this.tmpColorA).lerp(this.tmpColorB, pulseEnv.contactPeak * 0.3);
+          haloMat.opacity = haloOp;
+          const haloW = len * (1.55 + bulbFlash * 0.24) + 38;
+          const haloH = 44 + bulbFlash * 34;
+          entry.bulbHalo.scale.set(haloW, haloH, 1);
+          entry.bulbHalo.position.set(0, 0, depth * 0.55);
+        } else {
+          entry.bulbHalo.visible = false;
+        }
+
+        // Crisp inner filament glow core in the bar's own authentic tone
+        const coreMat = entry.core.material as THREE.MeshBasicMaterial;
+        const coreOp =
+          isMutedBar
+            ? 0
+            : bulbEase > 0.01
+              ? Math.min(0.84, bulbEase * (this.isBrightWorld ? 0.44 : 0.66) + pulseEnv.contactPeak * 0.32)
+              : 0;
+        if (coreOp > 0.01) {
+          this.tmpColorA.setHex(lampCoreHex);
+          this.tmpColorB.setHex(0xffffff);
+          coreMat.color.copy(this.tmpColorA).lerp(this.tmpColorB, pulseEnv.contactPeak * 0.4);
+          coreMat.opacity = coreOp;
+          entry.core.visible = true;
+        } else {
+          coreMat.opacity = 0;
+          entry.core.visible = false;
         }
       } else {
         bodyMat.emissive.setHex(0xc5a77c);
         bodyMat.emissiveIntensity = isSel ? 0.18 : 0;
+        entry.bulbHalo.visible = false;
+        (entry.core.material as THREE.MeshBasicMaterial).opacity = 0;
+        entry.core.visible = false;
       }
-
-      const coreMat = entry.core.material as THREE.MeshBasicMaterial;
-      const showCore = activeBarShape === "slender_bar" || activeBarShape === "crystal_prism";
-      const coreStrength = activeImpactStyle === "kintsugi_bloom" ? 0.58 : 0.48;
-      const coreOp =
-        !showCore || bar.silent ? 0 : bulbEase > 0.01 ? bulbEase * coreStrength * (this.isBrightWorld ? 0.45 : 0.85) : 0;
-      coreMat.opacity = coreOp;
-      entry.core.visible = coreOp > 0.01;
 
       if (entry.pendantA && entry.pendantB && !isLite) {
         const sway =
@@ -3118,18 +3226,19 @@ export class OrbitalRenderer3D {
       }
 
       // Stationary wall-socket anchor + hinged cantilevered boom & protruding shelf
-      const laneZ = this.getLaneZOffset(bar.trackChannel);
       const selOffsetZ = isSel ? 4 : 0;
       const totalZ = laneZ + selOffsetZ;
       const pivotY = -12.8;
+      const pivotWallZ = BACKWALL_Z - laneZ + 1.4;
       entry.group.position.set(midX, -midY, totalZ);
       entry.group.rotation.set(0, 0, -angle);
       entry.wallSocketGroup.position.set(0, 0, -totalZ);
+      entry.cantileverPivot.position.set(0, pivotY, pivotWallZ);
       entry.cantileverPivot.rotation.set(entry.recoil.pitchX * 0.34, 0, entry.recoil.tiltZ);
       entry.cantileverOffset.position.set(
         0,
         -pivotY + entry.recoil.dispY * 0.35 - flex * 0.25,
-        -(BACKWALL_Z + 1.4)
+        -pivotWallZ
       );
       entry.cantileverOffset.scale.set(1 + flexGlow * 0.015, 1 - flexGlow * 0.05, 1 + bulbEase * 0.02);
     }
@@ -3148,6 +3257,7 @@ export class OrbitalRenderer3D {
     this.scene.remove(entry.dropShadow);
     (entry.body.material as THREE.Material).dispose();
     (entry.core.material as THREE.Material).dispose();
+    (entry.bulbHalo.material as THREE.Material).dispose();
     (entry.dropShadow.material as THREE.Material).dispose();
     this.disposeGroupSafely(entry.wallSocketGroup);
     this.disposeGroupSafely(entry.accentGroup);
@@ -3303,7 +3413,8 @@ export class OrbitalRenderer3D {
       const pulse = bmp.pulse ?? 0;
       const bulb = pulse > 0 ? Math.pow(pulse, 0.72) : 0;
       const p = 1 + pulse * 0.08;
-      entry.group.position.set(bmp.x, -bmp.y, 0);
+      const bmpZ = this.getLaneZOffset(bmp.trackChannel, bmp.zPlane);
+      entry.group.position.set(bmp.x, -bmp.y, bmpZ);
       entry.collar.scale.set(p, p, 1 - pulse * 0.12);
       entry.dome.scale.set(p, p, 1 - pulse * 0.16);
       entry.ringTube.scale.set(p, p, 1);
@@ -3566,7 +3677,9 @@ export class OrbitalRenderer3D {
         core.position.z = 2.4;
 
         // Stepped CNC wall escutcheon + brass collar + substantial gunmetal stem anchoring back to BACKWALL_Z
-        const stemZStart = BACKWALL_Z - 16;
+        const initLaneZ = this.getLaneZOffset(em.trackChannel, em.zPlane);
+        const localWallZ = BACKWALL_Z - (2 + initLaneZ);
+        const stemZStart = localWallZ - 4;
         const stemLen = Math.max(8, Math.abs(stemZStart));
         const stem = new THREE.Mesh(this.sharedBridgeGeo, this.boomDarkMat);
         stem.rotation.x = Math.PI * 0.5;
@@ -3577,12 +3690,12 @@ export class OrbitalRenderer3D {
         const wallCollar = new THREE.Mesh(this.sharedCollarGeo, this.collarBrassMat);
         wallCollar.rotation.x = Math.PI * 0.5;
         wallCollar.scale.set(3.4, 3.6, 3.4);
-        wallCollar.position.set(0, 0, BACKWALL_Z + 1.4);
+        wallCollar.position.set(0, 0, localWallZ + 1.4);
 
         const flange = new THREE.Mesh(this.sharedWallFlangeGeo, this.boomDarkMat);
         flange.rotation.x = Math.PI * 0.5;
         flange.scale.set(6.4, 3.6, 6.4);
-        flange.position.set(0, 0, BACKWALL_Z - 1.9);
+        flange.position.set(0, 0, localWallZ - 1.9);
         flange.castShadow = true;
 
         group.add(flange, wallCollar, stem, bezel, face, spinRing, core);
@@ -3602,7 +3715,7 @@ export class OrbitalRenderer3D {
 
       const pulse = em.pulse ?? 0;
       const p = 1 + pulse * 0.08;
-      const laneZ = this.getLaneZOffset(em.trackChannel);
+      const laneZ = this.getLaneZOffset(em.trackChannel, em.zPlane);
       entry.group.position.set(em.x, -em.y, 2 + laneZ);
       entry.group.scale.set(p, p, 1);
       entry.spinRing.rotation.z -= dt * (0.95 + pulse * 3.8);
@@ -4016,7 +4129,7 @@ export class OrbitalRenderer3D {
 
       const ix = m.prevX + (m.x - m.prevX) * alpha;
       const iy = m.prevY + (m.y - m.prevY) * alpha;
-      const laneZ = this.getLaneZOffset(m.trackChannel);
+      const laneZ = this.getLaneZOffset(m.trackChannel, m.zPlane);
       entry.group.position.set(ix, -iy, 2.5 + laneZ);
       entry.trailMesh.position.z = laneZ;
       entry.trailDots.position.z = laneZ;
@@ -5341,7 +5454,7 @@ export class OrbitalRenderer3D {
       alive.add(rail.id);
       const rSpacing = Math.max(9, Math.min(14.5, rail.railSpacing || 12.8));
       const bSpacing = Math.max(12, Math.min(96, rail.bridgeSpacing || 22));
-      const laneZ = this.getLaneZOffset(rail.trackChannel);
+      const laneZ = this.getLaneZOffset(rail.trackChannel, rail.zPlane);
       const ballStyleTag = this.activeStyle.ballStyle === "glass_swirl" ? "swirl" : "std";
       const sig = `${hwId}_${ballStyleTag}_${laneZ}_${rail.variant}_${rail.armLength.toFixed(1)}_${rail.openingAngle.toFixed(1)}_${rail.curvature.toFixed(2)}_${rail.slopeBias.toFixed(2)}_${rSpacing.toFixed(1)}_${bSpacing.toFixed(0)}_${rail.flipped ? 1 : 0}`;
       let entry = this.railMeshes.get(rail.id);

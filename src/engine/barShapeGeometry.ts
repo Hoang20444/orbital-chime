@@ -255,7 +255,8 @@ export function getBarShapeDimensions(
   shape: BarShapeId,
   halfLen = 60,
   isStructuralWall = false,
-  isStudioBlock = false
+  isStudioBlock = false,
+  duetHalfDepth = false
 ): BarShapeDimensions {
   const ht = Math.max(1.65, Math.min(2.35, halfThick * 0.34));
   const clampedHalfLen = Math.max(18, halfLen);
@@ -345,9 +346,9 @@ export function getBarShapeDimensions(
   }
 
   const halfX = baseHalfX * widthMul;
-  const lengthZ = baseLengthZ * lengthMul;
-  // Place ball strike line (z = 0) ~34% from rear edge so the shelf juts boldly forward toward viewer
-  const backZ = -THREE.MathUtils.clamp(lengthZ * 0.34, 32, 44);
+  const lengthZ = duetHalfDepth ? 34 : baseLengthZ * lengthMul;
+  // In dual-plane duet mode, center compact half-depth bar at [-17, +17] so front (+25) and back (-25) planes never overlap
+  const backZ = duetHalfDepth ? -17 : -THREE.MathUtils.clamp(lengthZ * 0.34, 32, 44);
   const frontZ = backZ + lengthZ;
 
   return {
@@ -550,15 +551,16 @@ function extrudeStraightProfileAlongX(
 export function buildAcousticInstrumentGeometry(
   halfLen: number,
   _halfThick: number,
-  kind: AcousticInstrumentKind
+  kind: AcousticInstrumentKind,
+  duetHalfDepth = false
 ): THREE.BufferGeometry {
   const clampedHalfLen = Math.max(18, halfLen);
 
   if (kind === "boomwhacker_tube") {
     const outerR = THREE.MathUtils.clamp(8.4 + (clampedHalfLen - 22) * 0.04, 8.4, 11.2);
     const innerR = outerR * 0.72;
-    const lenZ = THREE.MathUtils.clamp(92 + (clampedHalfLen - 22) * 0.65, 92, 134);
-    const backZ = -THREE.MathUtils.clamp(lenZ * 0.34, 30, 42);
+    const lenZ = duetHalfDepth ? 34 : THREE.MathUtils.clamp(92 + (clampedHalfLen - 22) * 0.65, 92, 134);
+    const backZ = duetHalfDepth ? -17 : -THREE.MathUtils.clamp(lenZ * 0.34, 30, 42);
     const frontZ = backZ + lenZ;
     // Closed-wall hollow tube lathe profile revolved around Y, then rotated +90deg around X to point along +Z
     const pts: THREE.Vector2[] = [
@@ -581,7 +583,8 @@ export function buildAcousticInstrumentGeometry(
   }
 
   if (kind === "hammered_cymbal") {
-    const radius = THREE.MathUtils.clamp(21 + (clampedHalfLen - 22) * 0.12, 21, 29);
+    const baseRadius = THREE.MathUtils.clamp(21 + (clampedHalfLen - 22) * 0.12, 21, 29);
+    const radius = duetHalfDepth ? Math.min(16.5, baseRadius * 0.76) : baseRadius;
     const bellR = radius * 0.24;
     const thickness = 1.25;
     // Slight realistic cymbal dome + bell profile revolved around Y (flat XZ disc facing upward)
@@ -597,8 +600,8 @@ export function buildAcousticInstrumentGeometry(
       new THREE.Vector2(0.4, 2.1 - thickness),
     ];
     const geo = new THREE.LatheGeometry(pts, 36);
-    // Slight forward center offset toward +Z so cymbal clears the wall stud cleanly
-    geo.translate(0, 0.8, 12);
+    // Center cymbal cleanly at z=0 in dual-plane duet mode so front (+25) and back (-25) planes stay strictly disjoint
+    geo.translate(0, 0.8, duetHalfDepth ? 0 : 12);
     geo.computeVertexNormals();
     return geo;
   }
@@ -613,8 +616,9 @@ export function buildAcousticInstrumentGeometry(
           ? THREE.MathUtils.clamp(11.4 + (clampedHalfLen - 22) * 0.05, 11.4, 14.8)
           : THREE.MathUtils.clamp(11.8 + (clampedHalfLen - 22) * 0.055, 11.8, 15.2);
 
-  const lengthZ =
-    kind === "piano_key"
+  const lengthZ = duetHalfDepth
+    ? 34
+    : kind === "piano_key"
       ? THREE.MathUtils.clamp(108 + (clampedHalfLen - 22) * 0.58, 108, 144)
       : kind === "rosewood_marimba"
         ? THREE.MathUtils.clamp(102 + (clampedHalfLen - 22) * 0.56, 102, 138)
@@ -631,7 +635,7 @@ export function buildAcousticInstrumentGeometry(
           ? 2.05
           : 2.35;
 
-  const backZ = -THREE.MathUtils.clamp(lengthZ * 0.34, 32, 44);
+  const backZ = duetHalfDepth ? -17 : -THREE.MathUtils.clamp(lengthZ * 0.34, 32, 44);
   const frontZ = backZ + lengthZ;
   const dim: BarShapeDimensions = {
     halfX: baseHalfX,
@@ -669,13 +673,14 @@ export function buildBarShapeGeometry(
   shape: BarShapeId,
   style: BarStyleId,
   isStructuralWall = false,
-  acousticKind?: AcousticInstrumentKind
+  acousticKind?: AcousticInstrumentKind,
+  duetHalfDepth = false
 ): THREE.BufferGeometry {
   if (shape === "instrument_auto" && style !== "studio_obsidian" && !isStructuralWall && acousticKind) {
-    return buildAcousticInstrumentGeometry(halfLen, halfThick, acousticKind);
+    return buildAcousticInstrumentGeometry(halfLen, halfThick, acousticKind, duetHalfDepth);
   }
   const isStudioBlock = style === "studio_obsidian" && !isStructuralWall;
-  const dim = getBarShapeDimensions(halfThick, depth, shape, halfLen, isStructuralWall, isStudioBlock);
+  const dim = getBarShapeDimensions(halfThick, depth, shape, halfLen, isStructuralWall, isStudioBlock, duetHalfDepth);
   const bevelSize = isStudioBlock ? 0.95 : shape === "crystal_prism" ? 0.52 : shape === "piano_key" ? 0.34 : 0.42;
   const bevelThick = isStudioBlock ? 0.85 : shape === "crystal_prism" ? 0.48 : 0.36;
   return extrudeShelfPlankAlongY(dim, isStudioBlock ? "neon_plinth" : shape, bevelSize, bevelThick);

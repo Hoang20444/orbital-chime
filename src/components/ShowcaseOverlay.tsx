@@ -357,6 +357,37 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
             </button>
           </div>
 
+          {!isRecording && shortsFrameMode && (
+            <a
+              href="/exports/astronomia_edm_9x16.mp4"
+              download="Astronomia_EDM_Marble_9x16.mp4"
+              className="hw-btn"
+              style={{
+                padding: "6px 8px",
+                fontSize: 11,
+                fontWeight: 700,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 6,
+                textDecoration: "none",
+                background: "rgba(16, 185, 129, 0.16)",
+                borderColor: "rgba(52, 211, 153, 0.52)",
+                color: "#A7F3D0",
+              }}
+              title={
+                locale === "vi"
+                  ? "Tải sẵn video EDM Astronomia (Coffin Dance) 9:16 có nhạc để đăng TikTok / YouTube Shorts"
+                  : "Download ready-to-post 9:16 Astronomia EDM vertical video with audio"
+              }
+            >
+              <span>⬇</span>
+              <span>
+                {locale === "vi" ? "Tải Video EDM 9:16" : "Download EDM 9:16"}
+              </span>
+            </a>
+          )}
+
           {!isRecording && (
             <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
               <button

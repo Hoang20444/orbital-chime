@@ -76,7 +76,7 @@ export function resolveMarbleOnDualRail(
   rail: TransferRailPiece,
   geom: RailGeometry,
   dt: number,
-  wasRiding = false
+  _wasRiding = false
 ): { onRail: boolean; t: number; hitPoint?: Vec2 } {
   const pad = body.radius + geom.supportHeight + 16;
   if (
@@ -125,38 +125,18 @@ export function resolveMarbleOnDualRail(
             maxImpact = imp;
             hitPoint = proj.closest;
           }
-          // Zero bounce on the upper dual-rod saddle so marbles seat into the groove immediately
-          const restitution = 0;
+          // Smooth tangential seating for gentle entry, realistic glass-on-steel elastic rebound for steep vertical drops
+          const restitution = imp <= 105 ? 0 : Math.min(0.36, (imp - 105) * 0.0022);
           body.vx -= (1 + restitution) * vn * proj.upNormal.x;
           body.vy -= (1 + restitution) * vn * proj.upNormal.y;
         }
 
         // Dual-rod wedge rolling resistance proportional to contact normal geometry
         const wedge = solidR / Math.max(4, supportH);
-        const baseDamp = rail.boost < 0 ? 0.00052 : 0.00032;
+        const baseDamp = rail.boost < 0 ? 0.00058 : 0.00028;
         const damp = Math.max(0.9965, 1 - baseDamp * wedge);
         body.vx *= damp;
         body.vy *= damp;
-      } else if (
-        wasRiding &&
-        proj.t > 0.01 &&
-        proj.t < 0.99 &&
-        proj.signedUpDist >= supportH &&
-        proj.signedUpDist <= supportH + 9.5
-      ) {
-        // Smooth groove-tracking over convex crests (s / double_s / curved transitions):
-        // keep a seated marble hugging the dual-rod saddle instead of launching airborne mid-rail.
-        const vDotT = body.vx * proj.tangent.x + body.vy * proj.tangent.y;
-        const vn = body.vx * proj.upNormal.x + body.vy * proj.upNormal.y;
-        if (Math.abs(vDotT) > 20 && vn >= -20 && vn < 210) {
-          const pull = proj.signedUpDist - supportH;
-          body.x -= proj.upNormal.x * pull;
-          body.y -= proj.upNormal.y * pull;
-          const speed = Math.hypot(body.vx, body.vy);
-          const dir = vDotT >= 0 ? 1 : -1;
-          body.vx = proj.tangent.x * dir * speed;
-          body.vy = proj.tangent.y * dir * speed;
-        }
       } else if (
         proj.signedUpDist < -geom.rodRadius * 0.35 &&
         Math.abs(proj.signedUpDist) < solidR
@@ -167,7 +147,7 @@ export function resolveMarbleOnDualRail(
         body.y -= proj.upNormal.y * overlap;
         const vn = body.vx * proj.upNormal.x + body.vy * proj.upNormal.y;
         if (vn > 0) {
-          const restitution = 0.3;
+          const restitution = 0.34;
           body.vx -= (1 + restitution) * vn * proj.upNormal.x;
           body.vy -= (1 + restitution) * vn * proj.upNormal.y;
         }
@@ -183,7 +163,13 @@ export function resolveMarbleOnDualRail(
         body.y += ny * overlap;
         const vn = body.vx * nx + body.vy * ny;
         if (vn < 0) {
-          const restitution = proj.signedUpDist >= 0 ? 0 : 0.25;
+          const imp = -vn;
+          const restitution =
+            proj.signedUpDist >= 0
+              ? imp <= 105
+                ? 0
+                : Math.min(0.32, (imp - 105) * 0.002)
+              : 0.28;
           body.vx -= (1 + restitution) * vn * nx;
           body.vy -= (1 + restitution) * vn * ny;
         }
@@ -193,10 +179,10 @@ export function resolveMarbleOnDualRail(
 
   const finalProj = projectPointOntoRail(geom, body.x, body.y);
   const onRail =
-    finalProj.t > 0.01 &&
-    finalProj.t < 0.99 &&
+    finalProj.t > 0.008 &&
+    finalProj.t < 0.992 &&
     finalProj.signedUpDist >= supportH - 1.5 &&
-    finalProj.signedUpDist <= supportH + 3.2;
+    finalProj.signedUpDist <= supportH + 2.5;
 
   if (onRail) {
     const vDotT = body.vx * finalProj.tangent.x + body.vy * finalProj.tangent.y;
@@ -209,26 +195,16 @@ export function resolveMarbleOnDualRail(
         body.vy += finalProj.tangent.y * dir * accel;
       }
     } else if (rail.boost < 0) {
-      // Smooth tangential speed-governing brake: absorbs fast drop energy while preventing stalls
+      // Smooth downhill/basin eddy-brake: calms fast drops on entry/valley while leaving upward launch ramps slick
       const brakeMag = Math.min(0.65, -rail.boost);
-      const targetCruise = Math.max(168, 320 - brakeMag * 215);
-      const minRollFloor = 162;
-      if (vDotT > targetCruise) {
+      const targetCruise = Math.max(172, 330 - brakeMag * 210);
+      const isClimbing = finalProj.tangent.y < -0.15;
+      if (!isClimbing && vDotT > targetCruise) {
         const excess = vDotT - targetCruise;
-        const decel = Math.min(excess, excess * (3.2 + brakeMag * 5.8) * dt);
+        const decel = Math.min(excess, excess * (2.8 + brakeMag * 5.2) * dt);
         body.vx -= finalProj.tangent.x * decel;
         body.vy -= finalProj.tangent.y * decel;
-      } else if (vDotT < minRollFloor && vDotT > -55) {
-        // Gentle forward guide impulse so low-slope braking chutes & cradles never stall even at 0.7x gravity
-        const push = (minRollFloor - vDotT) * 3.4 * dt;
-        body.vx += finalProj.tangent.x * push;
-        body.vy += finalProj.tangent.y * push;
       }
-    } else if (vDotT < 135 && vDotT > -35) {
-      // Prevent stalling on wave crests / deep basins when boost === 0
-      const push = (135 - vDotT) * 3.2 * dt;
-      body.vx += finalProj.tangent.x * push;
-      body.vy += finalProj.tangent.y * push;
     }
   }
 
@@ -332,6 +308,7 @@ export function stepFixed(
           squash: 0,
           squashAngle: 0,
           trackChannel: em.trackChannel,
+          zPlane: em.zPlane ?? 0,
         });
       }
     }
@@ -395,12 +372,12 @@ export function stepFixed(
       m.x += m.vx * subDt;
       m.y += m.vy * subDt;
 
-      // 1. Circle-vs-Capsule collisions against musical bars
+      // 1. Circle-vs-Capsule collisions against musical bars (solid whenever 3D Z planes overlap)
+      const mZ = m.zPlane ?? 0;
+      const barHalfZ = 17.5;
       for (const bar of world.bars) {
         if (m.cueTargetId && m.cueTargetId !== bar.id) continue;
-        if (m.trackChannel && bar.trackChannel && m.trackChannel !== bar.trackChannel) {
-          continue;
-        }
+        if (Math.abs(mZ - (bar.zPlane ?? 0)) > m.radius + barHalfZ) continue;
         const spec = MATERIALS[bar.material];
         const baseRest = bar.customRestitution ?? spec.restitution;
         const restitution =
@@ -485,12 +462,10 @@ export function stepFixed(
         }
       }
 
-      // 2. Circle-vs-Circle collisions against Bumpers
+      // 2. Circle-vs-Circle collisions against Bumpers (solid whenever 3D Z planes overlap)
       for (const bumper of world.bumpers) {
         if (m.cueTargetId && m.cueTargetId !== bumper.id) continue;
-        if (m.trackChannel && bumper.trackChannel && m.trackChannel !== bumper.trackChannel) {
-          continue;
-        }
+        if (Math.abs(mZ - (bumper.zPlane ?? 0)) > m.radius + barHalfZ) continue;
         const minDist = m.radius + bumper.radius;
         const dx = m.x - bumper.x;
         const dy = m.y - bumper.y;
@@ -545,11 +520,9 @@ export function stepFixed(
         }
       }
 
-      // 2.5. Curved Dual-Support Rails (marble rolls smoothly ON TOP of both rails)
+      // 2.5. Curved Dual-Support Rails (solid whenever 3D Z planes overlap; rolls smoothly ON TOP of both rails)
       for (const { rail, geom } of railGeoms) {
-        if (m.trackChannel && rail.trackChannel && m.trackChannel !== rail.trackChannel) {
-          continue;
-        }
+        if (Math.abs(mZ - (rail.zPlane ?? 0)) > m.radius + barHalfZ) continue;
         const res = resolveMarbleOnDualRail(
           m,
           rail,
@@ -631,6 +604,7 @@ export function stepFixed(
               splitHistory: childHistory,
               squash: 0.4,
               squashAngle: angle + spread,
+              zPlane: mZ,
             });
           }
 
@@ -661,6 +635,57 @@ export function stepFixed(
           }
         }
       });
+    }
+
+    // 5. Solid elastic Marble-vs-Marble collisions (marbles can never pass through each other)
+    const mCount = world.marbles.length;
+    if (mCount >= 2) {
+      for (let i = 0; i < mCount; i++) {
+        const a = world.marbles[i];
+        for (let j = i + 1; j < mCount; j++) {
+          const b = world.marbles[j];
+          // Allow freshly prism-split siblings ~60ms to separate cleanly
+          if (
+            a.trackChannel === b.trackChannel &&
+            Math.abs(a.age - b.age) < 0.02 &&
+            a.age < 0.06
+          ) {
+            continue;
+          }
+          // Objects on separate 3D depth planes pass cleanly in front of / behind each other in 3D space
+          if (Math.abs((a.zPlane ?? 0) - (b.zPlane ?? 0)) > a.radius + b.radius) {
+            continue;
+          }
+          const minDist = a.radius + b.radius;
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const d2 = dx * dx + dy * dy;
+          if (d2 < minDist * minDist) {
+            const d = Math.sqrt(d2);
+            const nx = d > 1e-5 ? dx / d : 1;
+            const ny = d > 1e-5 ? dy / d : 0;
+            const overlap = (minDist - d) * 0.5;
+            a.x -= nx * overlap;
+            a.y -= ny * overlap;
+            b.x += nx * overlap;
+            b.y += ny * overlap;
+
+            const rvx = b.vx - a.vx;
+            const rvy = b.vy - a.vy;
+            const vn = rvx * nx + rvy * ny;
+            if (vn < 0) {
+              const e = 0.92;
+              const impulse = -(1 + e) * vn * 0.5;
+              a.vx -= impulse * nx;
+              a.vy -= impulse * ny;
+              b.vx += impulse * nx;
+              b.vy += impulse * ny;
+              clampSpeed(a);
+              clampSpeed(b);
+            }
+          }
+        }
+      }
     }
   }
 
