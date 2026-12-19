@@ -40,6 +40,8 @@ export interface TransferRailPiece {
   flipped?: boolean;
   locked?: boolean;
   trackChannel?: string;
+  /** Physical 3D Z-plane coordinate (0 = default single plane, +25 = front/outer duet plane, -25 = back/inner wall plane) */
+  zPlane?: number;
   // Transient visual state
   activeGlow?: number;
   pulseT?: number;
@@ -82,6 +84,7 @@ export interface BarPiece {
   customRestitution?: number;
   noteLabel?: string;
   trackChannel?: string;
+  zPlane?: number;
   silent?: boolean;
   // Transient visual oscillation & illumination state
   flexOffset?: number;
@@ -99,6 +102,7 @@ export interface BumperPiece {
   locked?: boolean;
   customRestitution?: number;
   trackChannel?: string;
+  zPlane?: number;
   silent?: boolean;
   pulse?: number;
 }
@@ -122,6 +126,7 @@ export interface Emitter {
   phaseOffset: number; // in beats
   locked?: boolean;
   trackChannel?: string;
+  zPlane?: number;
   nextEmitBeat: number;
   pulse?: number;
 }
@@ -153,6 +158,7 @@ export interface Marble {
   cueTargetId?: string;
   silentCue?: boolean;
   trackChannel?: string;
+  zPlane?: number;
   activeRailId?: string;
   activeRailT?: number;
 }

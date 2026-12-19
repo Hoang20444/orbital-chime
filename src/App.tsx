@@ -36,7 +36,10 @@ import {
   signInWithGoogle,
   signOutUser,
 } from "./firebase.ts";
-import { isVerifiedCreatorEmail } from "./data/creatorPersonalSongs.ts";
+import {
+  getCreatorPersonalSongById,
+  isVerifiedCreatorEmail,
+} from "./data/creatorPersonalSongs.ts";
 import {
   deleteUserSongCloud,
   ensureUserWorkspaceAndCreatorPack,
@@ -662,9 +665,21 @@ export const App: React.FC = () => {
         ? window.location.hash.slice(1)
         : window.location.search.slice(1);
       const params = new URLSearchParams(hashBody);
+      const isCaptureMode =
+        new URLSearchParams(window.location.search).get("capture") === "1";
       const songId = (params.get("song") ?? "").trim();
-      const song = MARBLE_SONGS.find((s) => s.id === songId);
+      const song =
+        MARBLE_SONGS.find((s) => s.id === songId) ??
+        (isCaptureMode ? getCreatorPersonalSongById(songId) : undefined);
       if (song) {
+        if (params.get("duet") === "1") {
+          heroLaneModeRef.current = "duet";
+          setHeroLaneMode("duet");
+        }
+        if (params.get("shorts") === "1") {
+          shortsFrameModeRef.current = true;
+          setShortsFrameMode(true);
+        }
         const w = sculptMarbleSong(song, {
           compactDuet: heroLaneModeRef.current === "duet",
         });
@@ -674,6 +689,8 @@ export const App: React.FC = () => {
         setActiveSongTimbre(undefined);
         setActiveSongId(song.id);
         setMode("songs");
+        songTotalTicksRef.current = computeSongOneLoopTicks(song.loopBeats, w.bpm);
+        songElapsedTicksRef.current = 0;
         const wfParam = params.get("worldfx");
         const songWf = wfParam === "1";
         setWorldPhysicsEnabled(songWf);
@@ -1622,8 +1639,16 @@ export const App: React.FC = () => {
     let avgFrameMs = 16.6;
     let slowDurationSec = 0;
 
+    const isCaptureMode =
+      new URLSearchParams(window.location.search).get("capture") === "1";
+    if (isCaptureMode) {
+      userForcedHighQualityRef.current = true;
+      backgroundThemeManager.setQuality("high");
+    }
+    let captureCompCanvas: HTMLCanvasElement | null = null;
+
     const scheduleNext = () => {
-      if (disposed || pausedByHidden) return;
+      if (disposed || pausedByHidden || isCaptureMode) return;
       const activeR3d = is3dRef.current ? renderer3dRef.current : null;
       if (activeR3d && activeR3d.isSoftwareGl) {
         cancelNextFrame = activeR3d.afterDraw(() => frameLoop(performance.now()));
@@ -1633,15 +1658,38 @@ export const App: React.FC = () => {
       }
     };
 
-    const frameLoop = (now: number) => {
-      if (disposed || pausedByHidden) return;
-      const frameDeltaMs = Math.min(120, Math.max(0, now - lastTime));
-      const rawDt = Math.min(1 / 30, frameDeltaMs / 1000);
+    type CaptureHitRecord = {
+      tick: number;
+      timeSec: number;
+      midi?: number;
+      drum?: string;
+      material: string;
+      instrument?: string;
+      trackChannel: string;
+      speed: number;
+      x: number;
+    };
+
+    const frameLoop = (now: number, forcedStepTicks?: number): CaptureHitRecord[] => {
+      const capturedHits: CaptureHitRecord[] = [];
+      if (disposed || pausedByHidden) return capturedHits;
+      const isForcedStep = forcedStepTicks !== undefined;
+      const frameDeltaMs = isForcedStep
+        ? forcedStepTicks * FIXED_DT * 1000
+        : Math.min(120, Math.max(0, now - lastTime));
+      const rawDt = isForcedStep
+        ? forcedStepTicks * FIXED_DT
+        : Math.min(1 / 30, frameDeltaMs / 1000);
       lastTime = now;
-      accumulator += rawDt * simSpeedRef.current;
+      if (isForcedStep) {
+        accumulator = forcedStepTicks * FIXED_DT + 1e-6;
+      } else {
+        accumulator += rawDt * simSpeedRef.current;
+      }
 
       // Adaptive FPS Watchdog: automatically switch to Lite graphics on weak PCs if FPS drops below ~27fps
       if (
+        !isCaptureMode &&
         isPlayingRef.current &&
         is3dRef.current &&
         graphicsQualityRef.current === "high" &&
@@ -1715,21 +1763,35 @@ export const App: React.FC = () => {
 
               if (stemVol > 0.001) {
                 renderer3dRef.current?.onBarCollision(ev.barId, ev.x, ev.y, ev.speed);
-                synthEngine.playBarHit(
-                  ev.material,
-                  ev.length,
-                  world.scaleId,
-                  ev.x,
-                  ev.speed,
-                  eventWhen,
-                  {
-                    fixedMidi: ev.fixedMidi,
-                    instrumentOverride: ev.instrumentOverride,
-                    drumOverride: ev.drumOverride,
-                    noteLabel: ev.noteLabel,
-                    volumeScale: stemVol,
-                  }
-                );
+                if (isForcedStep) {
+                  capturedHits.push({
+                    tick: songElapsedTicksRef.current,
+                    timeSec: songElapsedTicksRef.current * FIXED_DT,
+                    midi: ev.fixedMidi,
+                    drum: ev.drumOverride,
+                    material: ev.material,
+                    instrument: ev.instrumentOverride,
+                    trackChannel: chId,
+                    speed: ev.speed,
+                    x: ev.x,
+                  });
+                } else {
+                  synthEngine.playBarHit(
+                    ev.material,
+                    ev.length,
+                    world.scaleId,
+                    ev.x,
+                    ev.speed,
+                    eventWhen,
+                    {
+                      fixedMidi: ev.fixedMidi,
+                      instrumentOverride: ev.instrumentOverride,
+                      drumOverride: ev.drumOverride,
+                      noteLabel: ev.noteLabel,
+                      volumeScale: stemVol,
+                    }
+                  );
+                }
                 const pitch01 = Math.max(0, Math.min(1, 1 - (ev.length - 48) / 260));
                 recordWorldReactiveHit(
                   reactive,
@@ -2125,6 +2187,7 @@ export const App: React.FC = () => {
       }
 
       scheduleNext();
+      return capturedHits;
     };
 
     const onVisibilityChange = () => {
@@ -2142,13 +2205,82 @@ export const App: React.FC = () => {
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
 
-    if (!pausedByHidden) {
+    if (isCaptureMode) {
+      const wAny = window as unknown as Record<string, unknown>;
+      wAny.__orbitalCapture = {
+        stepAndGrabFrame: (
+          ticks: number,
+          outW = 720,
+          outH = 1280,
+          headline = "Orbital Chime",
+          subtitle = "Astronomia · EDM",
+          accentHex = "#58D5FF"
+        ) => {
+          const hits = frameLoop(performance.now(), ticks);
+          if (!captureCompCanvas || captureCompCanvas.width !== outW || captureCompCanvas.height !== outH) {
+            captureCompCanvas = document.createElement("canvas");
+            captureCompCanvas.width = outW;
+            captureCompCanvas.height = outH;
+          }
+          const cCtx = captureCompCanvas.getContext("2d");
+          let dataUrl = "";
+          if (cCtx) {
+            cCtx.fillStyle = "#0d1118";
+            cCtx.fillRect(0, 0, outW, outH);
+            const c3d = canvas3dRef.current;
+            const c2d = canvasRef.current;
+            if (c3d && c3d.style.display !== "none" && c3d.width > 0 && c3d.height > 0) {
+              cCtx.drawImage(c3d, 0, 0, outW, outH);
+            }
+            if (c2d && c2d.width > 0 && c2d.height > 0) {
+              cCtx.drawImage(c2d, 0, 0, outW, outH);
+            }
+            // Crisp vertical TikTok / YouTube Shorts header inside top-safe-zone
+            const topY = Math.round(outH * 0.145);
+            cCtx.save();
+            cCtx.textAlign = "center";
+            cCtx.textBaseline = "middle";
+            cCtx.shadowColor = "rgba(6, 10, 18, 0.78)";
+            cCtx.shadowBlur = 16;
+            cCtx.shadowOffsetY = 3;
+            if (headline) {
+              cCtx.font = `800 ${Math.round(outW * 0.058)}px "Inter", system-ui, sans-serif`;
+              cCtx.fillStyle = "#FFFFFF";
+              cCtx.fillText(headline, outW * 0.5, topY);
+            }
+            if (subtitle) {
+              cCtx.font = `800 ${Math.round(outW * 0.042)}px "Inter", system-ui, sans-serif`;
+              cCtx.fillStyle = accentHex;
+              cCtx.fillText(subtitle, outW * 0.5, topY + Math.round(outW * 0.068));
+            }
+            cCtx.restore();
+            dataUrl = captureCompCanvas.toDataURL("image/jpeg", 0.93);
+          }
+          return {
+            dataUrl,
+            hits,
+            tick: songElapsedTicksRef.current,
+            totalTicks: songTotalTicksRef.current,
+          };
+        },
+        getInfo: () => ({
+          songId: activeSongIdRef.current,
+          totalTicks: songTotalTicksRef.current,
+          bpm: worldRef.current.bpm,
+          is3d: is3dRef.current,
+          barsCount: worldRef.current.bars.length,
+        }),
+      };
+    } else if (!pausedByHidden) {
       const initialRaf = requestAnimationFrame(frameLoop);
       cancelNextFrame = () => cancelAnimationFrame(initialRaf);
     }
 
     return () => {
       disposed = true;
+      if (isCaptureMode) {
+        delete (window as unknown as Record<string, unknown>).__orbitalCapture;
+      }
       document.removeEventListener("visibilitychange", onVisibilityChange);
       cancelNextFrame?.();
       if (contextLostFallbackTimer !== null) {

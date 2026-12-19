@@ -71,13 +71,19 @@ export const RailInspectorPill: React.FC<RailInspectorPillProps> = ({
                           ? "Vòng hãm"
                           : "Cradle"
                         : locale === "vi"
-                          ? "Thẳng"
-                          : "Straight";
+                          ? "Thẳng ngang"
+                          : "Horizontal";
           return (
             <button
               key={v}
               type="button"
-              onClick={() => onUpdateRail({ variant: v })}
+              onClick={() =>
+                onUpdateRail(
+                  v === "straight"
+                    ? { variant: "straight", rotation: 0, slopeBias: 0.08 }
+                    : { variant: v }
+                )
+              }
               style={{
                 padding: "2px 7px",
                 borderRadius: 5,

@@ -123,11 +123,11 @@ export function buildRailGeometry(rail: TransferRailPiece): RailGeometry {
 
   switch (rail.variant) {
     case "straight": {
-      const steps = 20;
+      const steps = 28;
       const startX = -armLen;
-      const startY = -bias * armLen * 0.3;
+      const startY = -bias * armLen * 0.22;
       const endX = armLen;
-      const endY = bias * armLen * 0.3;
+      const endY = bias * armLen * 0.22;
       for (let i = 0; i <= steps; i++) {
         const u = i / steps;
         localPts.push({
@@ -138,16 +138,17 @@ export function buildRailGeometry(rail: TransferRailPiece): RailGeometry {
       break;
     }
     case "u": {
-      // Gravity-powered deep downward roller-coaster trough (∪ in +Y-down screen coordinates):
-      // steep high catch entry -> deep downward belly -> smooth sweeping upward-to-horizontal launch lip
+      // Gravity-powered sweeping downward roller-coaster trough (∪ in +Y-down screen coordinates):
+      // smooth 55°-62° entry ramp -> deep downward belly -> sweeping upward ski-jump launch lip
       const steps = 56;
-      const halfSpan = armLen * 0.76;
-      const depth = armLen * (0.5 + curv * 0.48);
+      const halfSpan = armLen * 0.86;
+      const depth = armLen * (0.56 + curv * 0.48);
       for (let i = 0; i <= steps; i++) {
         const u = i / steps;
         const x = -halfSpan + 2 * halfSpan * u;
-        const drop = (u - 0.5) * depth * (0.74 + bias * 0.5);
-        const belly = Math.sin(Math.PI * Math.pow(u, 0.8)) * depth * (0.64 + curv * 0.28);
+        const drop = (u - 0.5) * depth * (0.62 + bias * 0.45);
+        const uWarp = u + 0.16 * u * (1 - u);
+        const belly = Math.sin(Math.PI * uWarp) * depth * (0.68 + curv * 0.28);
         localPts.push({
           x,
           y: drop + belly - depth * 0.26,
@@ -157,16 +158,16 @@ export function buildRailGeometry(rail: TransferRailPiece): RailGeometry {
     }
     case "s":
     case "custom": {
-      // Swooping roller-coaster wave: steep plunge into deep downward valley -> smooth crest -> sweeping exit
+      // Swooping long roller-coaster wave: smooth downhill plunge -> deep downward valley -> graceful crest -> sweeping exit
       const steps = 56;
-      const halfSpan = armLen * 0.78;
-      const dropSpan = armLen * (0.62 + curv * 0.28);
-      const bellyAmp = armLen * (0.34 + curv * 0.32);
-      const waveAmp = armLen * (0.11 + curv * 0.14);
+      const halfSpan = armLen * 0.96;
+      const dropSpan = armLen * (0.64 + curv * 0.26);
+      const bellyAmp = armLen * (0.38 + curv * 0.32);
+      const waveAmp = armLen * (0.10 + curv * 0.12);
       for (let i = 0; i <= steps; i++) {
         const u = i / steps;
         const x = -halfSpan + 2 * halfSpan * u;
-        const drop = (u - 0.5) * dropSpan * (1 + bias * 0.5);
+        const drop = (u - 0.5) * dropSpan * (1 + bias * 0.48);
         const belly = Math.sin(Math.PI * u) * bellyAmp;
         const wave = Math.sin(2 * Math.PI * u) * waveAmp;
         localPts.push({
@@ -177,34 +178,34 @@ export function buildRailGeometry(rail: TransferRailPiece): RailGeometry {
       break;
     }
     case "chute": {
-      // Long gentle decelerating Glide Chute (Máng lướt êm):
-      // rounded tangential catch lip -> extended low-slope horizontal glide run -> soft downward exit lip
+      // Long gentle sweeping Glide Chute (Máng lướt êm):
+      // smooth finite-slope tangential catch lip -> extended sweeping glide run -> clean gentle upward release
       const steps = 64;
-      const halfSpan = armLen * 1.18;
-      const dropSpan = armLen * (0.44 + curv * 0.22);
+      const halfSpan = armLen * 1.24;
+      const dropSpan = armLen * (0.52 + curv * 0.22);
       const troughAmp = armLen * (0.24 + curv * 0.22);
       for (let i = 0; i <= steps; i++) {
         const u = i / steps;
         const x = -halfSpan + 2 * halfSpan * u;
-        // Ease-out drop concentrates descent near the entry catch, flattening into a calm mid-run glide
-        const easedDrop = (1 - Math.pow(1 - u, 1.55) - 0.5) * dropSpan * (1 + bias * 0.45);
-        const cradleBelly = Math.sin(Math.PI * Math.pow(u, 0.72)) * troughAmp;
-        const exitLip = Math.pow(Math.max(0, u - 0.72) / 0.28, 2) * armLen * 0.10;
+        // Ease-out drop concentrates descent near the entry catch, flattening into a smooth sweeping glide
+        const easedDrop = (1 - Math.pow(1 - u, 1.5) - 0.5) * dropSpan * (1 + bias * 0.45);
+        const uWarp = u + 0.20 * u * (1 - u);
+        const cradleBelly = Math.sin(Math.PI * uWarp) * troughAmp;
         localPts.push({
           x,
-          y: easedDrop + cradleBelly + exitLip - troughAmp * 0.36,
+          y: easedDrop + cradleBelly - troughAmp * 0.36,
         });
       }
       break;
     }
     case "double_s": {
       // Extended Twin-Wave Serpentine Ribbon (Sóng đôi):
-      // two smooth harmonic wave valleys cascading gently across wide musical rests
+      // two smooth harmonic wave valleys cascading gracefully across wide musical rests
       const steps = 72;
-      const halfSpan = armLen * 1.14;
-      const dropSpan = armLen * (0.62 + curv * 0.24);
+      const halfSpan = armLen * 1.24;
+      const dropSpan = armLen * (0.64 + curv * 0.24);
       const bellyAmp = armLen * (0.20 + curv * 0.18);
-      const twinWaveAmp = armLen * (0.06 + curv * 0.06);
+      const twinWaveAmp = armLen * (0.044 + curv * 0.044);
       for (let i = 0; i <= steps; i++) {
         const u = i / steps;
         const x = -halfSpan + 2 * halfSpan * u;
@@ -220,23 +221,22 @@ export function buildRailGeometry(rail: TransferRailPiece): RailGeometry {
       break;
     }
     case "cradle": {
-      // Deep Wrap-Around Decelerating Scoop (Vòng ôm giảm tốc):
-      // steep tangential catch -> deep wide energy-absorbing basin -> long gentle decelerating rise -> calm release lip
+      // Deep Wrap-Around Ski-Jump Scoop (Vòng ôm bật vọt):
+      // smooth finite-slope tangential catch -> deep concave basin -> upward-curving launch ramp
       const steps = 68;
-      const halfSpan = armLen * 0.88;
-      const depth = armLen * (0.56 + curv * 0.44);
+      const halfSpan = armLen * 1.02;
+      const depth = armLen * (0.60 + curv * 0.44);
       for (let i = 0; i <= steps; i++) {
         const u = i / steps;
-        // Subtle inward curl near entry and graceful horizontal sweep toward exit
         const xBase = -halfSpan + 2 * halfSpan * u;
-        const xCurl = -Math.sin(Math.PI * u) * armLen * 0.10 * curv;
-        const drop = (u - 0.5) * depth * (0.52 + bias * 0.45);
-        // Asymmetric deep basin biased toward first half so marble climbs gently in second half to bleed speed
-        const deepBasin = Math.sin(Math.PI * Math.pow(u, 0.66)) * depth * (0.72 + curv * 0.24);
-        const releaseCurl = Math.pow(Math.max(0, u - 0.76) / 0.24, 2) * depth * 0.14;
+        const xCurl = -Math.sin(Math.PI * u) * armLen * 0.06 * curv;
+        const drop = (u - 0.5) * depth * (0.62 + bias * 0.42);
+        // Deep concave basin sweeping smoothly UPWARD at the exit lip so marbles launch into an authentic parabolic arc
+        const uWarp = u + 0.22 * u * (1 - u);
+        const deepBasin = Math.sin(Math.PI * uWarp) * depth * (0.72 + curv * 0.22);
         localPts.push({
           x: xBase + xCurl,
-          y: drop + deepBasin + releaseCurl - depth * 0.30,
+          y: drop + deepBasin - depth * 0.30,
         });
       }
       break;

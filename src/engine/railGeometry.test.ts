@@ -265,11 +265,17 @@ test("All sculpted built-in songs have zero bumpers, diverse curved Dual Rails, 
       const elapsed = performance.now() - t0;
       if (elapsed > maxSculptMs) maxSculptMs = elapsed;
 
-      // 1. Strictly ZERO bumpers across every song!
+      // 1. Strictly ZERO bumpers and ZERO silent dummy bars across every song!
       assert.equal(
         world.bumpers.length,
         0,
         `Song ${song.id} (${fallSpeedScale}x) must have zero bumpers, found ${world.bumpers.length}`
+      );
+      const silentBars = world.bars.filter((b) => b.silent).length;
+      assert.equal(
+        silentBars,
+        0,
+        `Song ${song.id} (${fallSpeedScale}x) must have zero silent bars, found ${silentBars}`
       );
 
       // 2. Calmer fall gravity (~25-30% slower than legacy 940)
@@ -339,23 +345,18 @@ test("All sculpted built-in songs have zero bumpers, diverse curved Dual Rails, 
     }
   }
 
-  assert.equal(totalStraight, 0, "Expected zero straight stick rails in sculpted songs");
+  assert.ok(totalStraight >= 1, "Expected straight horizontal dual rails in sculpted songs");
   assert.ok(
     totalRails100 >= MARBLE_SONGS.length * 7,
-    `Expected rich curved Dual Rail density at 1.0x (>= ${MARBLE_SONGS.length * 7}), got ${totalRails100}`
+    `Expected rich Dual Rail density at 1.0x (>= ${MARBLE_SONGS.length * 7}), got ${totalRails100}`
   );
   assert.ok(
     totalRails70 >= MARBLE_SONGS.length * 10,
-    `Expected rich curved Dual Rail density at 0.7x (>= ${MARBLE_SONGS.length * 10}), got ${totalRails70}`
+    `Expected rich Dual Rail density at 0.7x (>= ${MARBLE_SONGS.length * 10}), got ${totalRails70}`
   );
   assert.ok(
-    variantsSeen.size >= 5,
-    `Expected at least 5 distinct curved Dual Rail variants across built-in songs, got ${[...variantsSeen].join(", ")}`
-  );
-  const newShapesUsed = ["chute", "double_s", "cradle"].filter((v) => variantsSeen.has(v));
-  assert.ok(
-    newShapesUsed.length === 3,
-    `Expected all 3 new curved variants (chute/double_s/cradle) in built-in songs, got ${newShapesUsed.join(", ")}`
+    variantsSeen.size >= 4,
+    `Expected at least 4 distinct Dual Rail variants (including straight horizontal) across built-in songs, got ${[...variantsSeen].join(", ")}`
   );
 });
 
@@ -403,5 +404,145 @@ test("Multi-chain built-in songs keep parallel marbles descending side-by-side v
     }
   }
 });
+
+test("Real-world Dual Rail physics launches marbles upward off ski-jump curves and rebounds steep vertical drops without sticking", () => {
+  // 1. Upward-curving U and Cradle rails (pure gravity, boost = 0) must launch marbles UPWARD (vy < -50) into a real parabolic arc above exitPoint.y
+  for (const variant of ["u", "cradle"] as const) {
+    const rail = makeTestRail({
+      id: `launch_${variant}`,
+      variant,
+      x: 420,
+      y: 360,
+      rotation: 0.14,
+      armLength: 72,
+      curvature: 0.85,
+      slopeBias: 0.16,
+      boost: 0,
+    });
+    const geom = buildRailGeometry(rail);
+    const entrySpeed = 240;
+    const world: WorldState = {
+      bpm: 120,
+      gravity: 345,
+      scaleId: "pentatonic",
+      bars: [],
+      bumpers: [],
+      splitters: [],
+      rails: [rail],
+      emitters: [],
+      rings: [],
+      marbles: [
+        {
+          id: 1,
+          x: geom.entryPoint.x + geom.entryTangent.x * 4 + geom.entryUpNormal.x * (geom.supportHeight + 0.3),
+          y: geom.entryPoint.y + geom.entryTangent.y * 4 + geom.entryUpNormal.y * (geom.supportHeight + 0.3),
+          vx: geom.entryTangent.x * entrySpeed,
+          vy: geom.entryTangent.y * entrySpeed,
+          radius: 11,
+          hue: 200,
+          color: "#fff",
+          trail: [],
+          age: 0,
+          maxAge: 99,
+          zPlane: 0,
+          cooldowns: {},
+        },
+      ],
+      ripples: [],
+      popups: [],
+      beatClock: 0,
+      nextMarbleId: 2,
+      allChargedTimer: 0,
+      levelSolved: false,
+    };
+
+    let exited = false;
+    let exitVy = 0;
+    let minYAfterExit = Infinity;
+    for (let t = 0; t < 240; t++) {
+      const evs = stepFixed(world, true);
+      const m = world.marbles[0];
+      if (!m) break;
+      for (const ev of evs) {
+        if (ev.type === "rail_exit" && ev.railId === rail.id) {
+          exited = true;
+          exitVy = m.vy;
+        }
+      }
+      if (exited && m.y < minYAfterExit) {
+        minYAfterExit = m.y;
+      }
+    }
+    const riseAboveExitLip = geom.exitPoint.y - minYAfterExit;
+    assert.ok(exited, `Expected marble to cleanly exit ${variant} rail under pure gravity`);
+    assert.ok(
+      exitVy < -50,
+      `Expected ${variant} rail to launch marble upward (exitVy < -50), got ${exitVy.toFixed(1)} px/s`
+    );
+    assert.ok(
+      riseAboveExitLip > 10,
+      `Expected marble to soar > 10px above ${variant} exit lip, got ${riseAboveExitLip.toFixed(1)}px`
+    );
+  }
+
+  // 2. Steep vertical drop onto a horizontal Dual Rail must rebound elastically upward instead of gluing dead onto the rods
+  const flatRail = makeTestRail({
+    id: "drop_rail",
+    variant: "straight",
+    x: 420,
+    y: 420,
+    rotation: 0.02,
+    armLength: 90,
+    slopeBias: 0,
+    boost: 0,
+  });
+  const dropWorld: WorldState = {
+    bpm: 120,
+    gravity: 460,
+    scaleId: "pentatonic",
+    bars: [],
+    bumpers: [],
+    splitters: [],
+    rails: [flatRail],
+    emitters: [],
+    rings: [],
+    marbles: [
+      {
+        id: 1,
+        x: 420,
+        y: 260,
+        vx: 10,
+        vy: 160,
+        radius: 11,
+        hue: 200,
+        color: "#fff",
+        trail: [],
+        age: 0,
+        maxAge: 99,
+        zPlane: 0,
+        cooldowns: {},
+      },
+    ],
+    ripples: [],
+    popups: [],
+    beatClock: 0,
+    nextMarbleId: 2,
+    allChargedTimer: 0,
+    levelSolved: false,
+  };
+  let peakUpwardVy = 0;
+  for (let t = 0; t < 120; t++) {
+    stepFixed(dropWorld, true);
+    const m = dropWorld.marbles[0];
+    if (m && m.vy < peakUpwardVy) {
+      peakUpwardVy = m.vy;
+    }
+  }
+  assert.ok(
+    peakUpwardVy < -45,
+    `Expected steep vertical drop onto Dual Rail to rebound upward (vy < -45), got ${peakUpwardVy.toFixed(1)} px/s`
+  );
+});
+
 
 

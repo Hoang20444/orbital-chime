@@ -143,8 +143,8 @@ export const MARBLE_SONGS: MarbleSongDef[] = [
         id: "bass",
         trackChannel: "bass",
         minX: 545,
-        startX: 625,
-        maxX: 1160,
+        startX: 820,
+        maxX: 1220,
         startY: 132,
         stepX: 140,
         dropPerHit: 48,
@@ -160,6 +160,8 @@ export const MARBLE_SONGS: MarbleSongDef[] = [
           m(10.0, 45, "bass"), // A2
           m(10.5, 52, "bass"), // E3
           m(11.0, 57, "bass"), // A3
+          m(13.0, 52, "bass"), // E3 dominant pickup harmony
+          m(14.5, 40, "bass"), // E2 cadence resolution into A2
           m(16.0, 45, "bass"), // A2
           m(16.5, 52, "bass"), // E3
           m(17.0, 57, "bass"), // A3

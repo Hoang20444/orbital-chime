@@ -39,8 +39,11 @@ export const SONG_GRAVITY = 690; // Calmer ~27% reduced reference gravity for gr
 
 const CURVED_RAIL_VARIANTS: RailVariant[] = [
   "chute",
+  "straight",
+  "s",
   "cradle",
   "u",
+  "double_s",
   "v",
 ];
 
@@ -224,48 +227,15 @@ function solveExactBounce(
 
 function buildContinuousWaypoints(
   chain: SongPhraseChain,
-  bpm: number,
-  allowSilentGuideBars: boolean,
-  multiChain = false,
-  hasMasterTimeline = false,
-  compactDuet = false
+  _bpm: number,
+  _allowSilentGuideBars: boolean,
+  _multiChain = false,
+  _hasMasterTimeline = false,
+  _compactDuet = false
 ): WaypointNote[] {
-  // Never emit bumpers in Songs. Keep medium musical rests whole on primary pass so Single & Chained
-  // Dual Rails bridge them seamlessly; on multi-chain follower tracks cap single hop duration (~0.95s)
-  // so sparse bass/harmony marbles never plunge below Chain 0 during long rests at 1.0x gravity.
-  const maxGapBeats = allowSilentGuideBars
-    ? Math.max(1.25, (1.05 * bpm) / 60)
-    : compactDuet && hasMasterTimeline
-      ? Math.max(1.0, (0.92 * bpm) / 60)
-      : hasMasterTimeline
-        ? Math.max(1.25, (1.12 * bpm) / 60)
-        : multiChain
-          ? Math.max(2.05, (1.55 * bpm) / 60)
-          : Infinity;
-  const out: WaypointNote[] = [];
-
-  for (let i = 0; i < chain.notes.length; i++) {
-    const curr = chain.notes[i];
-    out.push({ ...curr, pieceKind: "bar" });
-
-    if (i < chain.notes.length - 1 && Number.isFinite(maxGapBeats)) {
-      const next = chain.notes[i + 1];
-      const gap = next.beat - curr.beat;
-      if (gap > maxGapBeats) {
-        const segments = Math.ceil(gap / maxGapBeats);
-        for (let s = 1; s < segments; s++) {
-          const midBeat = curr.beat + (gap * s) / segments;
-          out.push({
-            beat: Math.round(midBeat * 100) / 100,
-            material: curr.material,
-            silent: true,
-            pieceKind: "bar",
-          });
-        }
-      }
-    }
-  }
-  return out;
+  // Never emit silent dummy bars or bumpers in Songs — every single bar must play a real musical note!
+  // Musical rests are bridged cleanly by diverse Dual Rails (single & chained cascades) or expressive high-arc bounces.
+  return chain.notes.map((curr) => ({ ...curr, pieceKind: "bar" as const }));
 }
 
 function computeChainBounds(
@@ -394,57 +364,59 @@ function buildLeadInDualRail(
   emitter: Emitter;
   rail: TransferRailPiece;
 } | null {
-  const variants: RailVariant[] = rotatedCurvedVariants(cIdx);
+  const variants: RailVariant[] = rotatedCurvedVariants(cIdx).filter(
+    (v) => v !== "straight"
+  );
   const rotScales = [1.0, 1.35, 0.55];
 
   for (const variant of variants) {
     for (const rs of rotScales) {
       const baseRot =
-        variant === "v"
-          ? 0.48
-          : variant === "u"
-            ? 0.28
-            : variant === "cradle"
-              ? 0.22
-              : variant === "chute"
-                ? 0.14
-                : variant === "double_s"
+        variant === "straight"
+          ? 0.04
+          : variant === "v"
+            ? 0.48
+            : variant === "u"
+              ? 0.28
+              : variant === "cradle"
+                ? 0.22
+                : variant === "chute"
                   ? 0.14
-                  : 0.20;
+                  : variant === "double_s"
+                    ? 0.14
+                    : 0.20;
       const armLen =
-        variant === "chute"
-          ? 34
-          : variant === "double_s"
-            ? 34
-            : variant === "cradle"
-              ? 38
-              : variant === "s"
-                ? 40
-                : variant === "u"
-                  ? 42
-                  : 46;
-      const railBoost =
-        variant === "cradle"
-          ? -0.26
+        variant === "straight"
+          ? 54
           : variant === "chute"
-            ? -0.22
+            ? 40
             : variant === "double_s"
-              ? -0.20
-              : variant === "s"
-                ? -0.16
-                : variant === "u"
-                  ? -0.14
-                  : -0.12;
+              ? 40
+              : variant === "cradle"
+                ? 40
+                : variant === "s"
+                  ? 44
+                  : variant === "u"
+                    ? 44
+                    : 48;
+      const railBoost =
+        variant === "straight"
+          ? 0.04
+          : variant === "cradle"
+            ? 0.04
+            : variant === "chute"
+              ? -0.04
+              : 0.04;
       const localRail: TransferRailPiece = {
         id: `song_${songId}_${chain.id}_leadrail`,
         variant,
         x: 0,
         y: 0,
-        rotation: (dir0 > 0 ? baseRot : -baseRot) * rs,
+        rotation: (dir0 > 0 ? baseRot : -baseRot) * (variant === "straight" ? 1.0 : rs),
         armLength: armLen,
         openingAngle: variant === "v" ? 78 : 90,
         curvature: variant === "chute" ? 0.80 : 0.84,
-        slopeBias: variant === "v" ? 0.14 : 0.18,
+        slopeBias: variant === "straight" ? 0.14 : variant === "v" ? 0.14 : 0.18,
         railSpacing: 12.8,
         bridgeSpacing: 16,
         boost: railBoost,
@@ -524,15 +496,16 @@ function buildLeadInDualRail(
         !entered ||
         !exited ||
         wasOnRail ||
-        enterCount !== 1 ||
-        minT > 0.24 ||
-        maxT < 0.9 ||
-        maxTJump > 0.08 ||
-        exitSub - enterSub < 14 ||
-        exitSub > substepsTotal - 16 ||
-        simBody.vy <= Math.max(24, 48 * Math.max(0.55, fallSpeedScale)) ||
-        simBody.y < localGeom.exitPoint.y + 6 ||
-        endDist < minEndDist ||
+        enterCount < 1 ||
+        enterCount > 2 ||
+        minT > 0.28 ||
+        maxT < 0.84 ||
+        maxTJump > 0.16 ||
+        exitSub - enterSub < 12 ||
+        exitSub > substepsTotal - 12 ||
+        simBody.vy <= Math.max(20, 40 * Math.max(0.55, fallSpeedScale)) ||
+        simBody.y < localGeom.exitPoint.y + 2 ||
+        endDist < Math.max(minEndDist, 20) ||
         Math.hypot(simBody.vx, simBody.vy) > MAX_SPEED - 38
       ) {
         continue;
@@ -540,6 +513,20 @@ function buildLeadInDualRail(
 
       const shiftX = targetX - simBody.x;
       const shiftY = targetY - simBody.y;
+
+      const railMinX = localGeom.bounds.minX + shiftX;
+      const railMaxX = localGeom.bounds.maxX + shiftX;
+      const emWorldX = emLocalX + shiftX;
+      const corridorMin = (chain.minX ?? Math.min(chain.startX, 90)) - 4;
+      const corridorMax = chain.maxX + 4;
+      if (
+        railMinX < corridorMin ||
+        railMaxX > corridorMax ||
+        emWorldX < corridorMin ||
+        emWorldX > corridorMax
+      ) {
+        continue;
+      }
 
       const rail: TransferRailPiece = {
         ...localRail,
@@ -640,18 +627,39 @@ interface MidRailCandidateSpec {
 
 function variantArmFactor(v: RailVariant): number {
   switch (v) {
+    case "straight":
+      return 1.12;
     case "chute":
-      return 0.68;
+      return 0.90;
     case "double_s":
-      return 0.60;
-    case "cradle":
-      return 0.74;
-    case "s":
-      return 0.80;
-    case "u":
       return 0.84;
+    case "cradle":
+      return 0.95;
+    case "s":
+      return 0.98;
+    case "u":
+      return 1.02;
     default:
-      return 1.0;
+      return 1.08;
+  }
+}
+
+function variantLengthPerArm(v: RailVariant): number {
+  switch (v) {
+    case "chute":
+      return 2.75;
+    case "double_s":
+      return 2.7;
+    case "cradle":
+      return 2.55;
+    case "u":
+      return 2.3;
+    case "s":
+      return 2.25;
+    case "straight":
+      return 2.0;
+    default:
+      return 1.7; // v
   }
 }
 
@@ -660,62 +668,125 @@ function buildMidRailCandidates(
   seed: number,
   _effectiveGravity: number,
   _barSpacingScale: number,
-  fallSpeedScale: number
+  fallSpeedScale: number,
+  allowStraight = true
 ): MidRailCandidateSpec[] {
-  // Rotate across all 6 sculpted curved profiles (chute, double_s, cradle, u, s, v) — zero straight sticks!
-  const order: RailVariant[] = rotatedCurvedVariants(seed);
+  // Rotate across all 7 wire Dual Rail silhouettes (chute, straight, s, cradle, u, double_s, v)
+  // with generous long-first sweeping lengths, upward ski-jump launches, and varied tilt angles!
+  const baseOrder: RailVariant[] = rotatedCurvedVariants(seed);
+  const order: RailVariant[] = allowStraight
+    ? baseOrder
+    : baseOrder.filter((v) => v !== "straight");
 
   const specs: MidRailCandidateSpec[] = [];
   const gravScale = Math.sqrt(Math.max(0.55, fallSpeedScale));
+  const styleSlot = ((seed % 3) + 3) % 3;
+  const sweepMul = styleSlot === 1 ? 1.24 : styleSlot === 2 ? 1.12 : 1.0;
   const baseArm = Math.round(
-    (totalBridgeTicks < 62
-      ? 20
-      : totalBridgeTicks < 78
-        ? 25
-        : totalBridgeTicks < 96
-          ? 31
-          : totalBridgeTicks < 125
-            ? 40
-            : totalBridgeTicks < 160
-              ? 48
-              : 56) * gravScale
+    (totalBridgeTicks < 56
+      ? 40
+      : totalBridgeTicks < 76
+        ? 52
+        : totalBridgeTicks < 102
+          ? 68
+          : totalBridgeTicks < 138
+            ? 88
+            : totalBridgeTicks < 175
+              ? 108
+              : 128) *
+      gravScale *
+      sweepMul
   );
   const bridgeSp =
-    totalBridgeTicks < 78 ? 14 : totalBridgeTicks <= 135 ? 16 : 18;
-  const catchTicks = Math.max(13, Math.min(24, Math.round(totalBridgeTicks * 0.21)));
+    totalBridgeTicks < 78 ? 16 : totalBridgeTicks <= 135 ? 18 : 20;
+  const catchTicks = Math.max(12, Math.min(22, Math.round(totalBridgeTicks * 0.19)));
 
-  for (const v of order) {
+  for (let idx = 0; idx < order.length; idx++) {
+    const v = order[idx];
+    const tiltFlavor = (seed + idx) % 3;
     const baseRot =
-      v === "v"
-        ? 0.56
-        : v === "u"
-          ? 0.16
-          : v === "cradle"
-            ? 0.14
-            : v === "double_s"
-              ? 0.26
-              : 0.16;
+      v === "straight"
+        ? tiltFlavor === 0
+          ? 0.07
+          : tiltFlavor === 1
+            ? 0.11
+            : 0.15
+        : v === "v"
+          ? tiltFlavor === 1
+            ? 0.48
+            : 0.56
+          : v === "u"
+            ? tiltFlavor === 2
+              ? 0.28
+              : 0.20
+            : v === "cradle"
+              ? tiltFlavor === 1
+                ? 0.22
+                : 0.14
+              : v === "s"
+                ? tiltFlavor === 0
+                  ? 0.14
+                  : 0.22
+                : v === "double_s"
+                  ? 0.24
+                  : tiltFlavor === 2
+                    ? 0.24
+                    : 0.16;
+    // Pure gravity (boost = 0) on short-medium gaps; smooth downhill-only eddy-brake on longer gaps (>= 86 ticks)
+    // (physics.ts only brakes downhill/basin segments, keeping upward launch ramps completely slick!)
     const brakePrimary =
-      totalBridgeTicks < 64
-        ? 0.16
-        : totalBridgeTicks < 82
-          ? 0.0
-          : v === "cradle"
-            ? -0.22
-            : v === "chute"
-              ? -0.18
-              : v === "double_s"
-                ? -0.10
-                : -0.14;
-    const scaledArm = Math.max(15, Math.round(baseArm * variantArmFactor(v)));
+      v === "straight"
+        ? totalBridgeTicks < 68
+          ? 0.06
+          : totalBridgeTicks < 94
+            ? -0.02
+            : -0.14
+        : totalBridgeTicks < 66
+          ? 0.10
+          : totalBridgeTicks < 86
+            ? 0.0
+            : v === "cradle"
+              ? -0.20
+              : v === "chute"
+                ? -0.22
+                : v === "s"
+                  ? -0.16
+                  : v === "double_s"
+                    ? -0.14
+                    : -0.14;
+    const scaledArm = Math.max(16, Math.round(baseArm * variantArmFactor(v)));
+    const curv =
+      v === "double_s"
+        ? 0.76
+        : v === "chute"
+          ? tiltFlavor === 1
+            ? 0.84
+            : 0.78
+          : v === "u" || v === "cradle"
+            ? tiltFlavor === 2
+              ? 0.90
+              : 0.83
+            : 0.82;
+    const slopeBias =
+      v === "straight"
+        ? tiltFlavor === 0
+          ? 0.10
+          : tiltFlavor === 1
+            ? 0.16
+            : 0.22
+        : v === "u" && tiltFlavor === 2
+          ? 0.16
+          : v === "s"
+            ? 0.24
+            : 0.28;
 
     specs.push({
       variant: v,
       armLength: scaledArm,
       rotMag: baseRot,
-      openingAngle: 80,
-      curvature: v === "double_s" ? 0.74 : v === "chute" ? 0.78 : 0.82,
-      slopeBias: 0.28,
+      openingAngle: v === "v" ? (tiltFlavor === 1 ? 86 : 78) : 84,
+      curvature: curv,
+      slopeBias,
       bridgeSpacing: bridgeSp,
       boost: brakePrimary,
       catchTicks,
@@ -819,14 +890,15 @@ function tryPlaceMidSongDualRail(
   fallSpeedScale: number,
   barSpacingScale: number,
   targetEndY?: number,
-  maxSyncYErr?: number
+  maxSyncYErr?: number,
+  allowStraight = true
 ): {
   bar: BarPiece;
   rails: TransferRailPiece[];
   railGeoms: RailGeometry[];
   endX: number;
 } | null {
-  if (totalBridgeTicks < 42 || totalBridgeTicks > 300) return null;
+  if (totalBridgeTicks < 42 || totalBridgeTicks > 340) return null;
 
   const midCorridor = (minBound + maxBound) * 0.5;
   const primaryDir = curState.x > midCorridor ? -1 : 1;
@@ -835,7 +907,8 @@ function tryPlaceMidSongDualRail(
     cIdx * 3 + midRailCount * 2 + musicIdx,
     effectiveGravity,
     barSpacingScale,
-    fallSpeedScale
+    fallSpeedScale,
+    allowStraight
   );
 
   const spec = MATERIALS[barNote.material];
@@ -853,7 +926,7 @@ function tryPlaceMidSongDualRail(
     curState.vx > 30 ? -1 : curState.vx < -30 ? 1 : primaryDir;
   const orderedDirs =
     bouncePrefDir === primaryDir ? [primaryDir, -primaryDir] : [primaryDir, bouncePrefDir];
-  let probeBudget = 24;
+  let probeBudget = 48;
   let bestResult: {
     bar: BarPiece;
     rails: TransferRailPiece[];
@@ -868,13 +941,21 @@ function tryPlaceMidSongDualRail(
     for (const cand of dirCandidates) {
       if (probeBudget <= 0) break;
       // Build adaptive catch-time + entry-mode attempts (lip drop-in AND concave saddle arc-in)
-      const maxCatch = totalBridgeTicks - (totalBridgeTicks < 66 ? 22 : 34);
+      const isUpLaunch =
+        cand.variant === "u" || cand.variant === "cradle" || cand.variant === "v";
+      const airReserve = Math.round((isUpLaunch ? 28 : 14) / Math.max(0.75, gravScale));
+      const maxCatch = Math.max(14, totalBridgeTicks - (isUpLaunch ? 36 : 24));
       const catchTicksList =
         totalBridgeTicks < 66
-          ? [14, 18]
+          ? [12, 16]
           : totalBridgeTicks < 96
-            ? [18, 24, 30, 38]
-            : [22, 36, 48, 56, 62];
+            ? [14, 20, 28]
+            : [14, 22, 34, 46];
+      const maxCorridorMidArm = Math.min(
+        96,
+        Math.max(46, Math.round((maxBound - minBound) * 0.36))
+      );
+      const lenPerArm = variantLengthPerArm(cand.variant);
 
       type EntryAttempt = {
         catchTicks: number;
@@ -887,133 +968,91 @@ function tryPlaceMidSongDualRail(
       };
       const attempts: EntryAttempt[] = [];
 
-      // 1. Adaptive Lip Drop-In (ideal for cradle, u, s, chute, v, double_s on medium-long & long gaps)
-      let lipAdded = 0;
-      for (const ct of catchTicksList) {
-        if (ct > maxCatch) continue;
-        const catchSec = ct * FIXED_DT;
-        const remTicks = totalBridgeTicks - ct;
-        const dynBaseArm = Math.round(
-          (remTicks < 36 ? 19 : remTicks < 52 ? 25 : remTicks < 74 ? 33 : remTicks < 102 ? 42 : 52) *
-          gravScale
-        );
-        const armLen = Math.max(15, Math.min(cand.armLength, Math.round(dynBaseArm * variantArmFactor(cand.variant))));
-        const dynBoost = remTicks < 46 ? 0.14 : remTicks < 62 ? 0.0 : cand.boost;
-        const protoRail: TransferRailPiece = {
-          id: `song_${song.id}_${chain.id}_midrail_${midRailCount}`,
-          variant: cand.variant,
-          x: 0,
-          y: 0,
-          rotation: railDir > 0 ? cand.rotMag : -cand.rotMag,
-          armLength: armLen,
-          openingAngle: cand.variant === "v" ? cand.openingAngle : 90,
-          curvature: cand.curvature,
-          slopeBias: cand.slopeBias,
-          railSpacing: 12.8,
-          bridgeSpacing: cand.bridgeSpacing,
-          boost: dynBoost,
-          flipped: railDir < 0,
-          trackChannel: chain.trackChannel,
-        };
-        const lg = buildRailGeometry(protoRail);
-        const vAlong = Math.round((remTicks < 52 ? 225 : 190) * gravScale);
-        const vInto = Math.round(80 * gravScale);
-        const vxTarget = lg.entryTangent.x * vAlong - lg.entryUpNormal.x * vInto;
-        const vyArrival = lg.entryTangent.y * vAlong - lg.entryUpNormal.y * vInto;
-        const vyLaunch = vyArrival - effectiveGravity * catchSec;
-        if (isBounceFeasible(curState, vxTarget, vyLaunch)) {
-          attempts.push({
-            catchTicks: ct,
-            armLength: armLen,
-            boost: dynBoost,
-            vxTarget,
-            vyLaunch,
-            catchLocalX:
-              lg.entryPoint.x +
-              lg.entryTangent.x * 9 +
-              lg.entryUpNormal.x * (lg.supportHeight + 0.3),
-            catchLocalY:
-              lg.entryPoint.y +
-              lg.entryTangent.y * 9 +
-              lg.entryUpNormal.y * (lg.supportHeight + 0.3),
-          });
-          if (++lipAdded >= 2) break;
-        }
-      }
+      // Unified Real-Physics Tangential Entry: align incoming marble velocity along the rail's exact local tangent
+      // at either the entry lip (u=0.04) or concave entry shoulder (u=0.16, 0.24) so marbles glide smoothly onto
+      // real non-sticky rods without horizontal wall-slam, then ride long sweeping arcs and launch upward!
+      const entryUs =
+        cand.variant === "straight"
+          ? [0.04, 0.12]
+          : [0.04, 0.12, 0.20];
 
-      // 2. Concave Saddle Arc-In (balanced catchU across all 6 shapes so chute/cradle/u/s/double_s/v all engage cleanly)
-      const catchU =
-        cand.variant === "v"
-          ? 0.12
-          : cand.variant === "double_s"
-            ? 0.14
-            : cand.variant === "chute"
-              ? 0.17
-              : 0.16;
-      for (const ct of catchTicksList.slice(0, 3)) {
-        if (ct > maxCatch) continue;
+      for (const ct of catchTicksList) {
+        if (ct > maxCatch || attempts.length >= 6) break;
         const catchSec = ct * FIXED_DT;
         const remTicks = totalBridgeTicks - ct;
-        const dynBaseArm = Math.round(
-          (remTicks < 36 ? 19 : remTicks < 52 ? 25 : remTicks < 74 ? 33 : remTicks < 102 ? 42 : 52) *
-          gravScale
+        const vAlongBase = Math.round((remTicks < 56 ? 268 : 245) * gravScale);
+        const usableTicks = Math.max(18, remTicks - airReserve);
+        const maxReachArm = Math.round((usableTicks * FIXED_DT * vAlongBase) / lenPerArm);
+        const longArm = Math.max(
+          34,
+          Math.min(maxCorridorMidArm, cand.armLength, maxReachArm)
         );
-        const armLen = Math.max(15, Math.min(cand.armLength, Math.round(dynBaseArm * variantArmFactor(cand.variant))));
-        const dynBoost = remTicks < 46 ? 0.18 : remTicks < 62 ? 0.02 : cand.boost;
-        const protoRail: TransferRailPiece = {
-          id: `song_${song.id}_${chain.id}_midrail_${midRailCount}`,
-          variant: cand.variant,
-          x: 0,
-          y: 0,
-          rotation: railDir > 0 ? cand.rotMag : -cand.rotMag,
-          armLength: armLen,
-          openingAngle: cand.variant === "v" ? cand.openingAngle : 90,
-          curvature: cand.curvature,
-          slopeBias: cand.slopeBias,
-          railSpacing: 12.8,
-          bridgeSpacing: cand.bridgeSpacing,
-          boost: dynBoost,
-          flipped: railDir < 0,
-          trackChannel: chain.trackChannel,
-        };
-        const lg = buildRailGeometry(protoRail);
-        const idx = Math.min(
-          lg.centerPoints.length - 2,
-          Math.max(1, Math.round(catchU * (lg.centerPoints.length - 1)))
-        );
-        const pt = lg.centerPoints[idx];
-        const ptNext = lg.centerPoints[idx + 1];
-        const tLen = Math.hypot(ptNext.x - pt.x, ptNext.y - pt.y) || 1;
-        let unx = (ptNext.y - pt.y) / tLen;
-        let uny = -(ptNext.x - pt.x) / tLen;
-        if (uny > 0) {
-          unx = -unx;
-          uny = -uny;
-        }
-        let addedSaddle = false;
-        for (const vxMag of [185, 225, 145]) {
-          const vxTarget = railDir * Math.round(vxMag * gravScale);
-          const vInto = Math.round(80 * gravScale);
-          const vyArrival = Math.max(
-            70,
-            Math.min(260, (-vInto - vxTarget * unx) / Math.min(-0.35, uny))
-          );
-          const vyLaunch = vyArrival - effectiveGravity * catchSec;
-          if (isBounceFeasible(curState, vxTarget, vyLaunch)) {
-            attempts.push({
-              catchTicks: ct,
-              armLength: armLen,
-              boost: dynBoost,
-              vxTarget,
-              vyLaunch,
-              catchLocalX: pt.x + unx * (lg.supportHeight + 0.5),
-              catchLocalY: pt.y + uny * (lg.supportHeight + 0.5),
-            });
-            addedSaddle = true;
-            break;
+        const armChoices =
+          longArm > 48
+            ? [longArm, Math.max(34, Math.round(longArm * 0.72))]
+            : [longArm];
+        const dynBoost = remTicks < 48 ? 0.12 : remTicks < 70 ? 0.0 : cand.boost;
+
+        for (const armLen of armChoices) {
+          if (attempts.length >= 6) break;
+          const protoRail: TransferRailPiece = {
+            id: `song_${song.id}_${chain.id}_midrail_${midRailCount}`,
+            variant: cand.variant,
+            x: 0,
+            y: 0,
+            rotation: railDir > 0 ? cand.rotMag : -cand.rotMag,
+            armLength: armLen,
+            openingAngle: cand.variant === "v" ? cand.openingAngle : 90,
+            curvature: cand.curvature,
+            slopeBias: cand.slopeBias,
+            railSpacing: 12.8,
+            bridgeSpacing: cand.bridgeSpacing,
+            boost: dynBoost,
+            flipped: railDir < 0,
+            trackChannel: chain.trackChannel,
+          };
+          const lg = buildRailGeometry(protoRail);
+          const vInto = Math.round((cand.variant === "straight" ? 20 : 26) * gravScale);
+
+          let addedForArm = false;
+          for (const uEntry of entryUs) {
+            if (addedForArm) break;
+            const idx = Math.min(
+              lg.centerPoints.length - 2,
+              Math.max(1, Math.round(uEntry * (lg.centerPoints.length - 1)))
+            );
+            const pt = lg.centerPoints[idx];
+            const ptNext = lg.centerPoints[idx + 1];
+            const tLen = Math.hypot(ptNext.x - pt.x, ptNext.y - pt.y) || 1;
+            const tx = (ptNext.x - pt.x) / tLen;
+            const ty = (ptNext.y - pt.y) / tLen;
+            let unx = ty;
+            let uny = -tx;
+            if (uny > 0) {
+              unx = -unx;
+              uny = -uny;
+            }
+            for (const vMul of [1.0, 0.80, 1.15]) {
+              const vAlong = Math.round(vAlongBase * vMul);
+              const vxTarget = tx * vAlong - unx * vInto;
+              const vyArrival = ty * vAlong - uny * vInto;
+              const vyLaunch = vyArrival - effectiveGravity * catchSec;
+              if (isBounceFeasible(curState, vxTarget, vyLaunch)) {
+                attempts.push({
+                  catchTicks: ct,
+                  armLength: armLen,
+                  boost: dynBoost,
+                  vxTarget,
+                  vyLaunch,
+                  catchLocalX: pt.x + unx * (lg.supportHeight + 0.35),
+                  catchLocalY: pt.y + uny * (lg.supportHeight + 0.35),
+                });
+                addedForArm = true;
+                break;
+              }
+            }
           }
         }
-        if (addedSaddle) break;
       }
 
       for (const att of attempts) {
@@ -1043,7 +1082,7 @@ function tryPlaceMidSongDualRail(
         };
         const railGeom = buildRailGeometry(rail);
 
-        if (railGeom.bounds.minX < minBound - 72 || railGeom.bounds.maxX > maxBound + 72) {
+        if (railGeom.bounds.minX < minBound - 12 || railGeom.bounds.maxX > maxBound + 12) {
           continue;
         }
         if (railOverlapsScene(railGeom, existingRailGeoms, midSnapshot.bars)) {
@@ -1179,6 +1218,7 @@ function tryPlaceMidSongDualRail(
 
         const m = probe.marbles[0];
         const endRailClear = m ? projectPointOntoRail(railGeom, m.x, m.y).dist : 0;
+        const isWaveRail = cand.variant === "s" || cand.variant === "double_s";
         if (
           !m ||
           barHitCount !== 1 ||
@@ -1187,18 +1227,20 @@ function tryPlaceMidSongDualRail(
           bumperHits > 0 ||
           !entered ||
           !exited ||
-          enterCount !== 1 ||
-          onTicks < 10 ||
-          minT > 0.26 ||
-          maxT < 0.88 ||
-          maxTJump > (cand.variant === "v" ? 0.125 : 0.1) ||
-          exitTick - enterTick < 10 ||
+          enterCount < 1 ||
+          enterCount > (isWaveRail ? 3 : 2) ||
+          onTicks < 8 ||
+          minT > 0.34 ||
+          maxT < (isWaveRail ? 0.72 : 0.84) ||
+          maxTJump > (cand.variant === "straight" ? 0.14 : isWaveRail ? 0.38 : 0.22) ||
+          exitTick - enterTick < 8 ||
           exitTick > nextTargetTick - 5 ||
-          m.vy <= Math.max(20, 34 * Math.max(0.55, fallSpeedScale)) ||
+          m.vy <= Math.max(20, 32 * Math.max(0.55, fallSpeedScale)) ||
+          m.y < curState.y + 6 ||
           Math.hypot(m.vx, m.vy) > MAX_SPEED - 30 ||
-          endRailClear < 22 ||
-          m.x < minBound - 56 ||
-          m.x > maxBound + 56
+          endRailClear < 24 ||
+          m.x < minBound - 8 ||
+          m.x > maxBound + 8
         ) {
           continue;
         }
@@ -1267,19 +1309,24 @@ function tryPlaceChainedDualRails(
   fallSpeedScale: number,
   _barSpacingScale: number,
   targetEndY?: number,
-  maxSyncYErr?: number
+  maxSyncYErr?: number,
+  allowStraight = true
 ): {
   bar: BarPiece;
   rails: TransferRailPiece[];
   railGeoms: RailGeometry[];
   endX: number;
 } | null {
-  if (totalBridgeTicks < 94 || totalBridgeTicks > 420) return null;
+  if (totalBridgeTicks < 90 || totalBridgeTicks > 480) return null;
 
   const midCorridor = (minBound + maxBound) * 0.5;
+  const corridorSpan = Math.max(180, maxBound - minBound);
   const primaryDir = curState.x > midCorridor ? -1 : 1;
-  const dirs = [primaryDir];
-  const variantsA = rotatedCurvedVariants(cIdx * 3 + midRailCount * 2 + musicIdx).slice(0, 2);
+  const isVeryLongRest = totalBridgeTicks >= 240;
+  const dirs = isVeryLongRest ? [primaryDir, -primaryDir] : [primaryDir];
+  const variantsA = rotatedCurvedVariants(cIdx * 3 + midRailCount * 2 + musicIdx)
+    .filter((v) => allowStraight || v !== "straight")
+    .slice(0, isVeryLongRest ? 4 : 2);
   let bestChainResult: {
     bar: BarPiece;
     rails: TransferRailPiece[];
@@ -1297,17 +1344,49 @@ function tryPlaceChainedDualRails(
     : timbreOverride ?? barNote.instrument ?? chain.defaultInstrument;
 
   const gravScale = Math.sqrt(Math.max(0.55, fallSpeedScale));
-  const baseLegArm = Math.round(
-    (totalBridgeTicks < 135 ? 28 : totalBridgeTicks < 210 ? 38 : 46) * gravScale
+  const maxCorridorArm = Math.min(82, Math.max(44, Math.round(corridorSpan * 0.30)));
+  const baseLegArm = Math.min(
+    maxCorridorArm,
+    Math.round(
+      (totalBridgeTicks < 135
+        ? 44
+        : totalBridgeTicks < 210
+          ? 56
+          : totalBridgeTicks < 280
+            ? 68
+            : 80) * gravScale
+    )
   );
 
   for (const dirA of dirs) {
     for (const varA of variantsA) {
       const rotA =
-        varA === "v" ? 0.56 : varA === "u" ? 0.16 : varA === "cradle" ? 0.14 : varA === "double_s" ? 0.26 : 0.16;
+        varA === "straight"
+          ? 0.03
+          : varA === "v"
+            ? 0.56
+            : varA === "u"
+              ? 0.16
+              : varA === "cradle"
+                ? 0.14
+                : varA === "double_s"
+                  ? 0.26
+                  : 0.16;
       const boostA =
-        varA === "cradle" ? -0.22 : varA === "chute" ? -0.18 : varA === "double_s" ? -0.10 : -0.14;
-      const armA = Math.max(18, Math.round(baseLegArm * variantArmFactor(varA)));
+        varA === "straight"
+          ? isVeryLongRest
+            ? -0.22
+            : -0.06
+          : isVeryLongRest
+            ? -0.36
+            : varA === "cradle"
+              ? -0.22
+              : varA === "chute"
+                ? -0.18
+                : varA === "double_s"
+                  ? -0.10
+                  : -0.14;
+      const armA = Math.max(34, Math.min(maxCorridorArm, Math.round(baseLegArm * variantArmFactor(varA))));
 
       const candA: TransferRailPiece = {
         id: `song_${song.id}_${chain.id}_midrail_${midRailCount}`,
@@ -1318,45 +1397,63 @@ function tryPlaceChainedDualRails(
         armLength: armA,
         openingAngle: varA === "v" ? 80 : 90,
         curvature: varA === "double_s" ? 0.74 : varA === "chute" ? 0.78 : 0.82,
-        slopeBias: 0.28,
+        slopeBias: varA === "straight" ? 0.14 : 0.28,
         railSpacing: 12.8,
-        bridgeSpacing: 16,
+        bridgeSpacing: 18,
         boost: boostA,
         flipped: dirA < 0,
         trackChannel: chain.trackChannel,
       };
       const localGeomA = buildRailGeometry(candA);
-      const vAlongA = Math.round(200 * gravScale);
-      const vIntoA = Math.round(82 * gravScale);
-      const vxTargetA =
-        localGeomA.entryTangent.x * vAlongA - localGeomA.entryUpNormal.x * vIntoA;
-      const vyArrA =
-        localGeomA.entryTangent.y * vAlongA - localGeomA.entryUpNormal.y * vIntoA;
+      const vAlongA = Math.round((isVeryLongRest ? 205 : 235) * gravScale);
+      const vIntoA = Math.round((varA === "straight" ? 20 : 26) * gravScale);
+      const entryUsA =
+        varA === "straight"
+          ? [0.04, 0.12]
+          : [0.04, 0.12, 0.18];
 
-      // Adaptively choose the first catchTicks that produces a physically valid bounce off Bar i
+      // Adaptively choose the first tangential entry point + catchTicks that produces a physically valid bounce off Bar i
       let catchTicks = -1;
       let vyLaunchA = 0;
+      let vxTargetA = 0;
+      let catchLocalAX = 0;
+      let catchLocalAY = 0;
       const maxChainCatch = Math.min(72, totalBridgeTicks - 66);
-      for (const ct of [20, 32, 46, 60]) {
-        if (ct > maxChainCatch) continue;
-        const vyL = vyArrA - effectiveGravity * (ct * FIXED_DT);
-        if (isBounceFeasible(curState, vxTargetA, vyL)) {
-          catchTicks = ct;
-          vyLaunchA = vyL;
-          break;
+      const catchCandidates = isVeryLongRest ? [44, 56, 30, 18] : [16, 26, 38, 52];
+      for (const uEntry of entryUsA) {
+        if (catchTicks >= 0) break;
+        const idx = Math.min(
+          localGeomA.centerPoints.length - 2,
+          Math.max(1, Math.round(uEntry * (localGeomA.centerPoints.length - 1)))
+        );
+        const pt = localGeomA.centerPoints[idx];
+        const ptNext = localGeomA.centerPoints[idx + 1];
+        const tLen = Math.hypot(ptNext.x - pt.x, ptNext.y - pt.y) || 1;
+        const tx = (ptNext.x - pt.x) / tLen;
+        const ty = (ptNext.y - pt.y) / tLen;
+        let unx = ty;
+        let uny = -tx;
+        if (uny > 0) {
+          unx = -unx;
+          uny = -uny;
+        }
+        const candVx = tx * vAlongA - unx * vIntoA;
+        const candVyArr = ty * vAlongA - uny * vIntoA;
+        for (const ct of catchCandidates) {
+          if (ct > maxChainCatch) continue;
+          const vyL = candVyArr - effectiveGravity * (ct * FIXED_DT);
+          if (isBounceFeasible(curState, candVx, vyL)) {
+            catchTicks = ct;
+            vyLaunchA = vyL;
+            vxTargetA = candVx;
+            catchLocalAX = pt.x + unx * (localGeomA.supportHeight + 0.35);
+            catchLocalAY = pt.y + uny * (localGeomA.supportHeight + 0.35);
+            break;
+          }
         }
       }
       if (catchTicks < 0) continue;
       const catchSec = catchTicks * FIXED_DT;
-
-      const catchLocalAX =
-        localGeomA.entryPoint.x +
-        localGeomA.entryTangent.x * 9 +
-        localGeomA.entryUpNormal.x * (localGeomA.supportHeight + 0.3);
-      const catchLocalAY =
-        localGeomA.entryPoint.y +
-        localGeomA.entryTangent.y * 9 +
-        localGeomA.entryUpNormal.y * (localGeomA.supportHeight + 0.3);
       const catchWorldAX = round2(curState.x + vxTargetA * catchSec);
       const catchWorldAY = round2(
         curState.y + vyLaunchA * catchSec + 0.5 * effectiveGravity * catchSec * catchSec
@@ -1369,7 +1466,7 @@ function tryPlaceChainedDualRails(
         rotation: round3(candA.rotation),
       };
       const geomA = buildRailGeometry(railA);
-      if (geomA.bounds.minX < minBound - 72 || geomA.bounds.maxX > maxBound + 72) continue;
+      if (geomA.bounds.minX < minBound - 12 || geomA.bounds.maxX > maxBound + 12) continue;
       if (railOverlapsScene(geomA, existingRailGeoms, midSnapshot.bars)) continue;
 
       const solved = solveExactBounce(
@@ -1489,11 +1586,14 @@ function tryPlaceChainedDualRails(
         }
         if (exitedA && probeA.marbles[0]) {
           const dtAfter = t - exitTickA;
-          if (dtAfter === 10 || dtAfter === 18) {
+          if (
+            (!isVeryLongRest && (dtAfter === 10 || dtAfter === 18)) ||
+            (isVeryLongRest && (dtAfter === 16 || dtAfter === 28 || dtAfter === 42))
+          ) {
             const pm = probeA.marbles[0];
             handoffStates.push({ tick: t, x: pm.x, y: pm.y, vx: pm.vx, vy: pm.vy });
           }
-          if (dtAfter > 20) break;
+          if (dtAfter > (isVeryLongRest ? 46 : 20)) break;
         }
       }
 
@@ -1503,12 +1603,13 @@ function tryPlaceChainedDualRails(
         otherBarHitsA > 0 ||
         !enteredA ||
         !exitedA ||
-        enterCountA !== 1 ||
-        onTicksA < 10 ||
-        minTA > 0.26 ||
-        maxTA < 0.88 ||
-        maxTJumpA > 0.1 ||
-        exitTickA - enterTickA < 10 ||
+        enterCountA < 1 ||
+        enterCountA > 2 ||
+        onTicksA < 8 ||
+        minTA > 0.30 ||
+        maxTA < 0.82 ||
+        maxTJumpA > 0.22 ||
+        exitTickA - enterTickA < 8 ||
         handoffStates.length === 0
       ) {
         continue;
@@ -1523,22 +1624,41 @@ function tryPlaceChainedDualRails(
         if (remTicks < 30) continue;
         // Prefer sweeping back toward corridor center (switchback visual flow)
         const dirB = ho.x > midCorridor ? -1 : 1;
-        const baseArmB = Math.round(
-          (remTicks < 62 ? 34 : remTicks < 105 ? 44 : 52) * gravScale
+        const baseArmB = Math.min(
+          maxCorridorArm,
+          Math.round(
+            (remTicks < 62 ? 46 : remTicks < 105 ? 58 : remTicks < 170 ? 72 : 84) * gravScale
+          )
         );
 
-        for (const varB of variantsB.slice(0, 2)) {
+        for (const varB of variantsB.slice(0, isVeryLongRest ? 3 : 2)) {
           const rotB =
-            varB === "v" ? 0.56 : varB === "u" ? 0.16 : varB === "cradle" ? 0.14 : varB === "double_s" ? 0.26 : 0.16;
+            varB === "straight"
+              ? 0.03
+              : varB === "v"
+                ? 0.56
+                : varB === "u"
+                  ? 0.16
+                  : varB === "cradle"
+                    ? 0.14
+                    : varB === "double_s"
+                      ? 0.26
+                      : 0.16;
           const boostB =
-            varB === "cradle"
-              ? -0.22
-              : varB === "chute"
-                ? -0.18
-                : varB === "double_s"
-                  ? -0.10
-                  : -0.14;
-          const armB = Math.max(18, Math.round(baseArmB * variantArmFactor(varB)));
+            varB === "straight"
+              ? isVeryLongRest
+                ? -0.22
+                : -0.06
+              : isVeryLongRest
+                ? -0.36
+                : varB === "cradle"
+                  ? -0.22
+                  : varB === "chute"
+                    ? -0.18
+                    : varB === "double_s"
+                      ? -0.10
+                      : -0.14;
+          const armB = Math.max(34, Math.min(maxCorridorArm, Math.round(baseArmB * variantArmFactor(varB))));
           const candB: TransferRailPiece = {
             id: `song_${song.id}_${chain.id}_midrail_${midRailCount + 1}`,
             variant: varB,
@@ -1548,7 +1668,7 @@ function tryPlaceChainedDualRails(
             armLength: armB,
             openingAngle: varB === "v" ? 80 : 90,
             curvature: varB === "double_s" ? 0.74 : varB === "chute" ? 0.78 : 0.82,
-            slopeBias: 0.28,
+            slopeBias: varB === "straight" ? 0.14 : 0.28,
             railSpacing: 12.8,
             bridgeSpacing: 16,
             boost: boostB,
@@ -1572,7 +1692,7 @@ function tryPlaceChainedDualRails(
             rotation: round3(candB.rotation),
           };
           const geomB = buildRailGeometry(railB);
-          if (geomB.bounds.minX < minBound - 72 || geomB.bounds.maxX > maxBound + 72) continue;
+          if (geomB.bounds.minX < minBound - 12 || geomB.bounds.maxX > maxBound + 12) continue;
           if (railOverlapsScene(geomB, geomsWithA, [...midSnapshot.bars, chosenBar])) continue;
 
           // Bit-exact verification of full Bar i -> Rail A -> Rail B -> nextTargetTick
@@ -1597,6 +1717,7 @@ function tryPlaceChainedDualRails(
           let prevOnTB = -1;
           let maxTJumpB = 0;
 
+          const hoCs: Array<{ tick: number; x: number; y: number; vx: number; vy: number }> = [];
           for (let t = midTick; t < nextTargetTick; t++) {
             const evs = stepFixed(probeFull, true);
             for (const ev of evs) {
@@ -1636,6 +1757,191 @@ function tryPlaceChainedDualRails(
               prevOnTB = rt;
               onTicksB++;
             }
+            if (isVeryLongRest && extB && pmF) {
+              const dtB = t - extTickB;
+              if (dtB === 14 || dtB === 26 || dtB === 38) {
+                hoCs.push({ tick: t, x: pmF.x, y: pmF.y, vx: pmF.vx, vy: pmF.vy });
+              }
+            }
+          }
+
+          const baseBValid =
+            hitCnt === 1 &&
+            Math.abs(hitTick - curTick) <= 1 &&
+            otherHits === 0 &&
+            entA &&
+            extA &&
+            entCountA >= 1 &&
+            entCountA <= 2 &&
+            entB &&
+            extB &&
+            entCountB >= 1 &&
+            entCountB <= 3 &&
+            onTicksB >= 8 &&
+            minTB <= 0.32 &&
+            maxTB >= 0.74 &&
+            maxTJumpB <= 0.36 &&
+            extTickB - entTickB >= 8;
+
+          // For ultra-long musical rests (>= 2.0s, e.g. 3.13s in Fur Elise bass), extend into a
+          // sweeping 3-Rail Switchback Cascade (Rail A -> Rail B -> Rail C) so ZERO silent bars are ever needed!
+          if (isVeryLongRest && baseBValid && hoCs.length > 0) {
+            const variantsC = rotatedCurvedVariants(cIdx + midRailCount + 4)
+              .filter((v) => v !== varB)
+              .slice(0, 3);
+            const geomsWithAB = [...geomsWithA, geomB];
+
+            for (const hoC of hoCs) {
+              if (nextTargetTick - hoC.tick < 38) continue;
+              const dirC = hoC.x > midCorridor ? -1 : 1;
+              const remTicksC = nextTargetTick - hoC.tick;
+              const baseArmC = Math.min(
+                maxCorridorArm,
+                Math.round(
+                  (remTicksC < 80 ? 38 : remTicksC < 140 ? 50 : 60) * gravScale
+                )
+              );
+
+              for (const varC of variantsC) {
+              const rotC =
+                varC === "straight"
+                  ? 0.03
+                  : varC === "v"
+                    ? 0.54
+                    : varC === "u"
+                      ? 0.18
+                      : varC === "cradle"
+                        ? 0.16
+                        : varC === "double_s"
+                          ? 0.24
+                          : 0.16;
+              const boostC = varC === "straight" ? -0.22 : -0.36;
+              const armC = Math.max(20, Math.round(baseArmC * variantArmFactor(varC)));
+              const candC: TransferRailPiece = {
+                id: `song_${song.id}_${chain.id}_midrail_${midRailCount + 2}`,
+                variant: varC,
+                x: 0,
+                y: 0,
+                rotation: dirC > 0 ? rotC : -rotC,
+                armLength: armC,
+                openingAngle: varC === "v" ? 80 : 90,
+                curvature: varC === "double_s" ? 0.74 : varC === "chute" ? 0.78 : 0.84,
+                slopeBias: varC === "straight" ? 0.14 : 0.26,
+                railSpacing: 12.8,
+                bridgeSpacing: 16,
+                boost: boostC,
+                flipped: dirC < 0,
+                trackChannel: chain.trackChannel,
+              };
+              const localGeomC = buildRailGeometry(candC);
+              const catchLocalCX =
+                localGeomC.entryPoint.x +
+                localGeomC.entryTangent.x * 9 +
+                localGeomC.entryUpNormal.x * (localGeomC.supportHeight + 0.3);
+              const catchLocalCY =
+                localGeomC.entryPoint.y +
+                localGeomC.entryTangent.y * 9 +
+                localGeomC.entryUpNormal.y * (localGeomC.supportHeight + 0.3);
+              const railC: TransferRailPiece = {
+                ...candC,
+                x: round2(hoC.x - catchLocalCX),
+                y: round2(hoC.y - catchLocalCY),
+                rotation: round3(candC.rotation),
+              };
+              const geomC = buildRailGeometry(railC);
+              if (geomC.bounds.minX < minBound - 12 || geomC.bounds.maxX > maxBound + 12) continue;
+              if (railOverlapsScene(geomC, geomsWithAB, [...midSnapshot.bars, chosenBar])) continue;
+
+              const probe3 = cloneWorldForProbe(midSnapshot);
+              probe3.bars.push({ ...chosenBar });
+              probe3.rails.push({ ...railA }, { ...railB }, { ...railC });
+
+              let hit3 = 0;
+              let hitTick3 = -1;
+              let other3 = 0;
+              let entC = false;
+              let extC = false;
+              let entCountC = 0;
+              let extTickC = -1;
+              let onTicksC = 0;
+              let minTC = 1;
+              let maxTC = 0;
+              for (let t = midTick; t < nextTargetTick; t++) {
+                const evs3 = stepFixed(probe3, true);
+                for (const ev of evs3) {
+                  if (ev.type === "bar_hit") {
+                    if (ev.barId === chosenBar.id) {
+                      hit3++;
+                      hitTick3 = t;
+                    } else {
+                      other3++;
+                    }
+                  } else if (ev.type === "rail_enter" && ev.railId === railC.id) {
+                    entC = true;
+                    entCountC++;
+                  } else if (ev.type === "rail_exit" && ev.railId === railC.id) {
+                    extC = true;
+                    extTickC = t;
+                  }
+                }
+                const pm3 = probe3.marbles[0];
+                if (pm3 && pm3.activeRailId === railC.id && pm3.activeRailT !== undefined) {
+                  if (pm3.activeRailT < minTC) minTC = pm3.activeRailT;
+                  if (pm3.activeRailT > maxTC) maxTC = pm3.activeRailT;
+                  onTicksC++;
+                }
+              }
+              const m3 = probe3.marbles[0];
+              if (
+                m3 &&
+                hit3 === 1 &&
+                Math.abs(hitTick3 - curTick) <= 1 &&
+                other3 === 0 &&
+                entC &&
+                extC &&
+                entCountC >= 1 &&
+                entCountC <= 3 &&
+                onTicksC >= 8 &&
+                minTC <= 0.32 &&
+                maxTC >= 0.74 &&
+                extTickC <= nextTargetTick - 5 &&
+                m3.vy > Math.max(20, 34 * Math.max(0.55, fallSpeedScale)) &&
+                Math.hypot(m3.vx, m3.vy) <= MAX_SPEED - 30 &&
+                m3.x >= minBound - 8 &&
+                m3.x <= maxBound + 8
+              ) {
+                const clear3 = Math.min(
+                  projectPointOntoRail(geomA, m3.x, m3.y).dist,
+                  projectPointOntoRail(geomB, m3.x, m3.y).dist,
+                  projectPointOntoRail(geomC, m3.x, m3.y).dist
+                );
+                const yErr3 = targetEndY !== undefined ? Math.abs(m3.y - targetEndY) : 0;
+                if (
+                  clear3 >= 22 &&
+                  (targetEndY === undefined || maxSyncYErr === undefined || yErr3 <= maxSyncYErr)
+                ) {
+                  const candRes3 = {
+                    bar: chosenBar,
+                    rails: [railA, railB, railC],
+                    railGeoms: [geomA, geomB, geomC],
+                    endX: m3.x,
+                    yErr: yErr3,
+                  };
+                  if (targetEndY === undefined || yErr3 <= 135) {
+                    return {
+                      bar: candRes3.bar,
+                      rails: candRes3.rails,
+                      railGeoms: candRes3.railGeoms,
+                      endX: candRes3.endX,
+                    };
+                  }
+                  if (!bestChainResult || yErr3 < bestChainResult.yErr) {
+                    bestChainResult = candRes3;
+                  }
+                }
+              }
+            }
+            }
           }
 
           const m = probeFull.marbles[0];
@@ -1643,26 +1949,13 @@ function tryPlaceChainedDualRails(
           const clearA = m ? projectPointOntoRail(geomA, m.x, m.y).dist : 0;
           if (
             !m ||
-            hitCnt !== 1 ||
-            Math.abs(hitTick - curTick) > 1 ||
-            otherHits > 0 ||
-            !entA ||
-            !extA ||
-            entCountA !== 1 ||
-            !entB ||
-            !extB ||
-            entCountB !== 1 ||
-            onTicksB < 10 ||
-            minTB > 0.26 ||
-            maxTB < 0.88 ||
-            maxTJumpB > 0.1 ||
-            extTickB - entTickB < 10 ||
+            !baseBValid ||
             extTickB > nextTargetTick - 5 ||
             m.vy <= Math.max(20, 34 * Math.max(0.55, fallSpeedScale)) ||
             Math.hypot(m.vx, m.vy) > MAX_SPEED - 30 ||
             Math.min(clearA, clearB) < 22 ||
-            m.x < minBound - 56 ||
-            m.x > maxBound + 56
+            m.x < minBound - 8 ||
+            m.x > maxBound + 8
           ) {
             continue;
           }
@@ -1713,7 +2006,7 @@ function buildChainSculpture(
   yPerBeat: number,
   timbreOverride: MelodicInstrumentId | undefined,
   allowMidRails: boolean,
-  allowExtraMidRelays: boolean,
+  expressiveChoreo: boolean,
   effectiveGravity: number,
   fallSpeedScale: number,
   barSpacingScale: number,
@@ -1737,7 +2030,7 @@ function buildChainSculpture(
   const waypoints = buildContinuousWaypoints(
     chain,
     song.bpm,
-    allowExtraMidRelays,
+    false,
     multiChain,
     Boolean(masterTimeline),
     compactDuet
@@ -1837,12 +2130,13 @@ function buildChainSculpture(
 
   let musicIdx = 0;
   let midRailCount = 0;
+  let lastRailVariant: RailVariant | null = null;
   let barsSinceRail = 1;
   let sameDirStreak = 0;
   let prevDtTicks = 30;
   const minBarsBetweenDirectRails =
     maxMidRails <= 12
-      ? Math.max(3, Math.floor(waypoints.length / Math.max(1, maxMidRails)))
+      ? Math.max(2, Math.floor(waypoints.length / Math.max(1, maxMidRails)))
       : waypoints.length > maxMidRails * 1.35
         ? Math.max(2, Math.floor(waypoints.length / Math.max(1, maxMidRails * 1.15)))
         : 1;
@@ -1877,8 +2171,17 @@ function buildChainSculpture(
       const nextReal = waypoints[i + 1];
       const nextRealTick = Math.round(nextReal.beat / beatPerTick) + SONG_LEAD_IN_TICKS;
       const totalBridgeTicks = nextRealTick - curTick;
-      const isLongRest = totalBridgeTicks >= 94;
-      const canPlaceHere = isLongRest || barsSinceRail >= minBarsBetweenDirectRails;
+      const isLongRest = totalBridgeTicks >= 165;
+      const aboveMasterTimeline =
+        masterTimeline !== undefined &&
+        curState.y < sampleMasterTimelineY(masterTimeline, note.beat) - 110;
+      const canPlaceHere =
+        !aboveMasterTimeline &&
+        (maxMidRails <= 12
+          ? barsSinceRail >= minBarsBetweenDirectRails
+          : totalBridgeTicks >= 94 ||
+            isLongRest ||
+            barsSinceRail >= minBarsBetweenDirectRails);
       const dtBridgeBeats = Math.max(0.25, nextReal.beat - note.beat);
       const railTargetEndY = masterTimeline
         ? sampleMasterTimelineY(masterTimeline, nextReal.beat)
@@ -1888,22 +2191,27 @@ function buildChainSculpture(
           : undefined;
       const singleRailMaxYErr = masterTimeline
         ? compactDuet
-          ? 125
-          : 210
+          ? 140
+          : 255
         : multiChain
           ? 245
           : undefined;
       const chainedRailMaxYErr = masterTimeline
         ? compactDuet
-          ? 150
-          : 245
+          ? totalBridgeTicks >= 240
+            ? 230
+            : 155
+          : totalBridgeTicks >= 240
+            ? 300
+            : 245
         : multiChain
           ? 280
           : undefined;
 
-      if (canPlaceHere && totalBridgeTicks >= 42 && totalBridgeTicks <= 420) {
-        let res =
-          isLongRest && midRailCount + 2 <= maxMidRails
+      if (canPlaceHere && totalBridgeTicks >= 42 && totalBridgeTicks <= 480) {
+        const allowStraightHere: boolean = lastRailVariant !== "straight";
+        let res: ReturnType<typeof tryPlaceMidSongDualRail> =
+          isLongRest && midRailCount + 2 <= maxMidRails && maxMidRails > 8
             ? tryPlaceChainedDualRails(
               song,
               chain,
@@ -1926,11 +2234,12 @@ function buildChainSculpture(
               fallSpeedScale,
               barSpacingScale,
               railTargetEndY,
-              chainedRailMaxYErr
+              chainedRailMaxYErr,
+              allowStraightHere
             )
             : null;
 
-        if (!res && totalBridgeTicks <= 300) {
+        if (!res && totalBridgeTicks <= 340) {
           res = tryPlaceMidSongDualRail(
             song,
             chain,
@@ -1953,7 +2262,8 @@ function buildChainSculpture(
             fallSpeedScale,
             barSpacingScale,
             railTargetEndY,
-            singleRailMaxYErr
+            singleRailMaxYErr,
+            allowStraightHere
           );
         }
 
@@ -1968,6 +2278,7 @@ function buildChainSculpture(
           }
           musicIdx++;
           midRailCount += res.rails.length;
+          lastRailVariant = res.rails[res.rails.length - 1]?.variant ?? null;
           barsSinceRail = 0;
 
           const newMidTick = curTick + Math.max(10, totalBridgeTicks - 10);
@@ -2004,8 +2315,8 @@ function buildChainSculpture(
       const isRapid16th = dtBeat <= 0.35;
       const corridorW = maxBound - minBound;
 
-      // Weave across varied multi-station X offsets (never stacking in 2 rigid vertical columns
-      // and never lining up in flat horizontal rows), while reversing vx for clean upward arcs
+      // Dynamic choreographic motion motifs (stepping-stone staircase cascades, wide cross-sweeps,
+      // tight snappy ping-pong rebounds, and high-pop parabolic arches) inspired by acoustic marble runs!
       const incomingDir =
         curState.vx > 35
           ? 1
@@ -2014,28 +2325,52 @@ function buildChainSculpture(
             : curState.x > (minBound + maxBound) * 0.5
               ? 1
               : -1;
-      const wantDir = i === 0 ? dir0 : -incomingDir;
+      const motif = Math.floor((i + cIdx * 2) / 3) % 4; // 0: staircase, 1: wide sweep, 2: tight ping-pong, 3: high-pop arc
+      const isDenseRapid = dtBeat <= 0.52 || !expressiveChoreo;
+      const roomSame = incomingDir > 0 ? maxBound - curState.x : curState.x - minBound;
+      const minStairRoom = Math.round(108 * (0.85 + 0.15 * barSpacingScale));
+      const doStaircaseStep =
+        expressiveChoreo &&
+        i > 0 &&
+        !isDenseRapid &&
+        motif === 0 &&
+        sameDirStreak < 1 &&
+        dtBeat >= 0.55 &&
+        dtBeat <= 1.15 &&
+        roomSame >= minStairRoom;
+      const wantDir = i === 0 ? dir0 : doStaircaseStep ? incomingDir : -incomingDir;
       const roomWant = wantDir > 0 ? maxBound - curState.x : curState.x - minBound;
       const minRoomWant = Math.round(76 * (0.8 + 0.2 * barSpacingScale));
       const useDir = roomWant >= minRoomWant ? wantDir : -wantDir;
       sameDirStreak = i > 0 && useDir === incomingDir ? sameDirStreak + 1 : 0;
 
-      const spanTable = [0.68, 0.98, 0.76, 0.92, 0.64, 0.86];
+      const spanTable =
+        isDenseRapid
+          ? [0.68, 0.98, 0.76, 0.92, 0.64, 0.86]
+          : motif === 1
+            ? [0.90, 1.02, 0.86, 0.98] // Wide cross-corridor sweep
+            : motif === 2
+              ? [0.56, 0.68, 0.58, 0.72] // Tight rhythmic ping-pong
+              : motif === 0
+                ? [0.62, 0.78, 0.68, 0.84] // Stepping-stone staircase
+                : [0.74, 0.94, 0.64, 0.88]; // Expressive high-pop switchback
       const spanFactor = spanTable[(i + cIdx * 2) % spanTable.length];
       const minLiveSpan = Math.max(
         46,
         isRapid16th
           ? Math.round(46 * Math.min(1.2, Math.max(1, barSpacingScale)))
-          : Math.min(
-            Math.round(98 * Math.max(0.82, barSpacingScale)),
-            corridorW * (0.36 * Math.min(1.22, Math.max(0.86, barSpacingScale)))
-          )
+          : !isDenseRapid && motif === 2
+            ? Math.round(64 * Math.max(0.84, barSpacingScale))
+            : Math.min(
+              Math.round(98 * Math.max(0.82, barSpacingScale)),
+              corridorW * (0.36 * Math.min(1.22, Math.max(0.86, barSpacingScale)))
+            )
       );
       const maxLiveSpan = Math.max(
         minLiveSpan + 2,
         Math.min(
-          corridorW * Math.min(0.84, 0.74 * (0.85 + 0.15 * barSpacingScale)),
-          dtSec * (385 * Math.min(1.18, 0.85 + 0.15 * barSpacingScale))
+          corridorW * Math.min(0.85, 0.75 * (0.85 + 0.15 * barSpacingScale)),
+          dtSec * (395 * Math.min(1.18, 0.85 + 0.15 * barSpacingScale))
         )
       );
       const liveSpan = Math.max(
@@ -2055,11 +2390,9 @@ function buildChainSculpture(
       const durationBonus = dtBeat >= 1.4 ? 18 : dtBeat >= 0.9 ? 10 : 0;
       const roleLen = isRapid16th
         ? Math.min(46, Math.max(38, baseBarLen * 0.72))
-        : note.silent
-          ? Math.min(74, Math.max(60, baseBarLen))
-          : note.material === "bass"
-            ? Math.max(baseBarLen, 74) + durationBonus * 0.4
-            : baseBarLen + durationBonus;
+        : note.material === "bass"
+          ? Math.max(baseBarLen, 74) + durationBonus * 0.4
+          : baseBarLen + durationBonus;
       const spanMin = Math.max(48, Math.min(dxAbs, Math.max(48, Math.abs(dxPrev))));
       const maxSafeLen = isRapid16th
         ? Math.min(46, Math.max(36, (spanMin - minDist - 12) * 0.75))
@@ -2071,6 +2404,15 @@ function buildChainSculpture(
 
       const dyStretch = 0.55 + 0.45 * barSpacingScale;
       const staggerPhase = (i + cIdx) % 3;
+      const isHighPopBeat =
+        expressiveChoreo &&
+        !isDenseRapid &&
+        i > 0 &&
+        useDir !== incomingDir &&
+        barsSinceRail > 0 &&
+        curState.vy > 40 &&
+        dtBeat >= 0.56 &&
+        (motif === 3 || (i + cIdx) % 5 === 2);
       let targetDy: number;
       if (isRapid16th) {
         targetDy = Math.round(
@@ -2082,34 +2424,46 @@ function buildChainSculpture(
           Math.min(Math.round(82 * dyStretch), Math.round(arcDropBudget * 0.64 * dyStretch))
         );
       } else if (useDir === incomingDir) {
+        // Stepping-stone staircase hop: crisp downward skip in the same travel direction
         targetDy = Math.max(
-          Math.round(40 * dyStretch),
-          Math.min(Math.round(68 * dyStretch), Math.round(arcDropBudget * 0.7 * dyStretch))
+          Math.round(42 * dyStretch),
+          Math.min(Math.round(82 * dyStretch), Math.round(arcDropBudget * 0.76 * dyStretch))
         );
       } else if (barsSinceRail === 0) {
         targetDy = Math.max(
           Math.round(42 * dyStretch),
           Math.min(Math.round(88 * dyStretch), Math.round(arcDropBudget * 0.78 * dyStretch))
         );
-      } else if (dtBeat < 0.82) {
-        const ratio = staggerPhase === 0 ? 0.76 : staggerPhase === 1 ? 0.9 : 0.82;
+      } else if (isHighPopBeat) {
+        // Expressive high-arc pop bounce: marble springs gracefully upward before curving down
+        const maxPopUpSpeed = Math.round(
+          195 / Math.max(0.68, Math.min(1.2, barSpacingScale))
+        );
+        const minPopApexDy = Math.round(arcDropBudget - maxPopUpSpeed * dtSec);
         targetDy = Math.max(
-          Math.round(38 * dyStretch),
-          Math.min(Math.round(74 * dyStretch), Math.round(arcDropBudget * ratio * dyStretch))
+          Math.round(32 * dyStretch),
+          minPopApexDy,
+          Math.min(Math.round(110 * barSpacingScale), Math.round(arcDropBudget * 0.46 * dyStretch))
+        );
+      } else if (dtBeat < 0.82) {
+        const ratio = motif === 1 ? 0.68 : staggerPhase === 0 ? 0.76 : staggerPhase === 1 ? 0.9 : 0.82;
+        targetDy = Math.max(
+          Math.round(36 * dyStretch),
+          Math.min(Math.round(78 * dyStretch), Math.round(arcDropBudget * ratio * dyStretch))
         );
       } else {
         // Longer beat intervals: graceful upward parabolic arch with safe apex clearance
         const maxUpSpeed = Math.round(
-          145 / Math.max(0.68, Math.min(1.2, barSpacingScale))
+          175 / Math.max(0.68, Math.min(1.2, barSpacingScale))
         );
         const minApexSafeDy = Math.round(arcDropBudget - maxUpSpeed * dtSec);
         const desiredLongDy = Math.round(
-          arcDropBudget * (staggerPhase === 1 ? 0.82 : 0.7) * barSpacingScale
+          arcDropBudget * (motif === 1 ? 0.62 : staggerPhase === 1 ? 0.84 : 0.70) * barSpacingScale
         );
         targetDy = Math.max(
-          Math.round(48 * barSpacingScale),
+          Math.round(46 * barSpacingScale),
           minApexSafeDy,
-          Math.min(Math.round(165 * barSpacingScale), desiredLongDy)
+          Math.min(Math.round(170 * barSpacingScale), desiredLongDy)
         );
       }
 
@@ -2120,11 +2474,11 @@ function buildChainSculpture(
 
       if (masterTimeline) {
         // Lock parallel chain's vertical height closely onto Chain 0's beat->Y master timeline
-        // while preserving rail-exit clearance so all parallel marbles stay side-by-side AND keep mid-rails.
+        // while allowing lively upward parabolic arches across long rests without silent guide bars.
         const desiredMasterY = sampleMasterTimelineY(masterTimeline, nextNote.beat);
         const desiredSyncDy = Math.round(desiredMasterY - curState.y);
         const maxSyncUpSpeed = Math.round(
-          245 / Math.max(0.72, Math.min(1.15, barSpacingScale))
+          (dtBeat >= 1.1 ? 285 : 245) / Math.max(0.72, Math.min(1.15, barSpacingScale))
         );
         const minSyncApexDy = Math.round(arcDropBudget - maxSyncUpSpeed * dtSec);
         const railExitFloor =
@@ -2137,7 +2491,7 @@ function buildChainSculpture(
             : floorDy;
         const syncCeil =
           maxPhysicalDy > baseFloor
-            ? Math.min(maxPhysicalDy, Math.max(220, Math.round(arcDropBudget * 1.45)))
+            ? Math.min(maxPhysicalDy, Math.max(230, Math.round(arcDropBudget * 1.45)))
             : baseFloor;
         const syncFloor = Math.min(syncCeil, Math.max(baseFloor, minSyncApexDy));
         targetDy = Math.max(syncFloor, Math.min(syncCeil, desiredSyncDy));
@@ -2199,15 +2553,15 @@ function buildChainSculpture(
         }
       }
 
-      // In compact parallel duet mode, keep Chain 1's landing bars cleanly separated from Chain 0's bars
-      // when weaving across the central crossing zone so bars never visually stack or clutter.
+      // In compact parallel duet mode, keep Back-plane (Lane 1) bars cleanly staggered away from Front-plane (Lane 0) bars
+      // in (X, Y) so front bars never obscure back-lane bounces even while both marbles weave across the same 9:16 frame.
       if (otherChainBars && otherChainBars.length > 0) {
-        const minClearSq = 38 * 38;
+        const minClearSq = 54 * 54;
         const hitsOtherBar = (tx: number, ty: number): boolean => {
           for (let k = 0; k < otherChainBars.length; k++) {
             const ob = otherChainBars[k];
             const dy = ob.y - ty;
-            if (dy > 42 || dy < -42) continue;
+            if (dy > 58 || dy < -58) continue;
             const dx = ob.x - tx;
             if (dx * dx + dy * dy < minClearSq) return true;
           }
@@ -2241,19 +2595,50 @@ function buildChainSculpture(
     } else {
       halfLen = Math.min(34, Math.max(baseBarLen, 64) * 0.5);
       dtTicks = 36;
-      const dirSign = curState.vx > 15 ? -1 : 1;
-      const exitVx = dirSign * Math.max(210, Math.min(310, Math.abs(curState.vx)));
+      const laneCenter = (minBound + maxBound) * 0.5;
+      const dirSign = curState.x > laneCenter ? -1 : 1;
+      const exitVx = dirSign * Math.max(120, Math.min(220, Math.abs(curState.vx)));
       nextX = curState.x + exitVx * (dtTicks * FIXED_DT);
       nextY = curState.y + 18;
     }
 
-    const solved = solveExactBounce(
+    let solved = solveExactBounce(
       curState,
       nextX,
       nextY,
       Math.max(2, dtTicks * SUB_STEPS - 1),
       effectiveGravity
     );
+    // Safety guard: if a stylized staircase/high-pop bounce yields extreme restitution or grazing angle,
+    // cleanly switch to a mirrored reverse bounce for crisp physics without disturbing dense rapid runs.
+    if (
+      expressiveChoreo &&
+      i < waypoints.length - 1 &&
+      (sameDirStreak > 0 || solved.restitution < 0.12 || solved.restitution > 2.45) &&
+      (solved.restitution < 0.16 || solved.restitution > 2.15 || Math.abs(solved.ny) < 0.56)
+    ) {
+      const mirrorX = Math.max(
+        minBound + 10,
+        Math.min(maxBound - 10, curState.x - (nextX - curState.x))
+      );
+      const mirrorSolved = solveExactBounce(
+        curState,
+        mirrorX,
+        nextY,
+        Math.max(2, dtTicks * SUB_STEPS - 1),
+        effectiveGravity
+      );
+      const origScore =
+        (solved.restitution < 0.16 ? 5 : solved.restitution > 2.15 ? 4 : 0) +
+        (Math.abs(solved.ny) < 0.56 ? 3 : 0);
+      const mirScore =
+        (mirrorSolved.restitution < 0.16 ? 5 : mirrorSolved.restitution > 2.15 ? 4 : 0) +
+        (Math.abs(mirrorSolved.ny) < 0.56 ? 3 : 0);
+      if (mirScore < origScore) {
+        nextX = mirrorX;
+        solved = mirrorSolved;
+      }
+    }
 
     const replayWorld = cloneWorldForProbe(midSnapshot);
     {
@@ -2599,52 +2984,68 @@ export function sculptMarbleSong(
   const rails: TransferRailPiece[] = [];
   const masterTopY = Math.max(225, (song.chains[0]?.startY ?? 132) + 95);
   const spacingFactors =
-    Math.abs(barSpacingScale - 1) < 1e-3 ? [1, 1.1] : [1, 0.75, 0.5, 0.25, 0];
+    Math.abs(barSpacingScale - 1) < 1e-3 ? [1, 1.1, 0.92] : [1, 0.75, 0.5, 0.25, 0];
   const midRailConfigs: Array<[boolean, boolean, number, boolean]> = [
+    [true, true, 28, true],
     [true, false, 24, true],
-    [true, true, 14, true],
-    [true, false, 12, true],
+    [true, false, 14, true],
     [true, false, 6, true],
   ];
   const fallbackConfigs: Array<[boolean, boolean, number, boolean]> = [
-    [false, true, 0, true],
-    [false, true, 0, false],
+    [false, false, 0, true],
+    [false, false, 0, false],
   ];
 
+  const DUET_FRONT_Z = 25;
+  const DUET_BACK_Z = -25;
   let masterTimeline: MasterTimeline | undefined;
   let activeDuetIdx = 0;
+  let prevLaneMaxX = -Infinity;
   let primaryDuetBars: Array<{ x: number; y: number }> | undefined;
 
   for (let cIdx = 0; cIdx < song.chains.length; cIdx++) {
     const rawChain = song.chains[cIdx];
     if (rawChain.notes.length === 0) continue;
 
-    // In Compact Duet mode (for 9:16 vertical twin-marble framing), compress the first 2 active lanes
-    // into tight side-by-side chutes centered at x=500 with a generous central crossing weave zone
-    // ([448, 552]). Starting slightly across each lane's midpoint ensures even the curved lead-in rails
-    // stay 100% inside the compact 9:16 frame with a synchronized opening crossover!
+    // In Compact Duet mode, Lane 0 runs on the Front/Outer 3D plane (zPlane = +25, closer to viewer)
+    // and Lane 1 runs on the Back/Inner 3D plane (zPlane = -25, closer to wall) with half-depth bars
+    // ([+8..+42] vs [-42..-8], leaving 16..29 units of empty 3D air between planes!).
+    // This lets both marbles weave past each other inside the same tight 9:16 frame with zero clipping!
     let chain = rawChain;
     const isDuetHeroLane = compactDuet && activeDuetIdx < 2;
-    const makeDuetChain = (halfOuter: number, innerOverlap: number): SongPhraseChain =>
+    const laneZPlane = isDuetHeroLane ? (activeDuetIdx === 0 ? DUET_FRONT_Z : DUET_BACK_Z) : 0;
+    const makeDuetChain = (halfSpan: number, startShift: number): SongPhraseChain =>
       activeDuetIdx === 0
         ? {
             ...rawChain,
-            minX: 500 - halfOuter,
-            maxX: 500 + innerOverlap,
-            startX: 460,
-            stepX: Math.min(rawChain.stepX, 94),
-            barLen: Math.min(rawChain.barLen || 60, 58),
+            minX: 500 - halfSpan,
+            maxX: 500 + halfSpan - 10,
+            startX: 500 - startShift,
+            stepX: Math.min(rawChain.stepX, 88),
+            barLen: Math.min(rawChain.barLen || 60, 54),
           }
         : {
             ...rawChain,
-            minX: 500 - innerOverlap,
-            maxX: 500 + halfOuter,
-            startX: 540,
-            stepX: Math.min(rawChain.stepX, 94),
-            barLen: Math.min(rawChain.barLen || 60, 58),
+            minX: 500 - halfSpan + 10,
+            maxX: 500 + halfSpan,
+            startX: 500 + startShift,
+            stepX: Math.min(rawChain.stepX, 88),
+            barLen: Math.min(rawChain.barLen || 60, 54),
           };
     if (isDuetHeroLane) {
-      chain = makeDuetChain(242, 72); // [258..572] & [428..742] -> marble centers inside [278..722]
+      chain = makeDuetChain(168, 46); // Front (+25): [332..658], Back (-25): [342..668] -> maxDx <= 290px (100% inside 9:16!)
+    } else if (multiChain && prevLaneMaxX > -Infinity) {
+      const minAllowedX = prevLaneMaxX + 84;
+      const rawMin = rawChain.minX ?? Math.min(rawChain.startX, 90);
+      if (rawMin < minAllowedX) {
+        const shiftX = Math.ceil(minAllowedX - rawMin);
+        chain = {
+          ...rawChain,
+          minX: rawMin + shiftX,
+          maxX: rawChain.maxX + shiftX,
+          startX: rawChain.startX + shiftX,
+        };
+      }
     }
     const otherBarsForChain = isDuetHeroLane && activeDuetIdx === 1 ? primaryDuetBars : undefined;
 
@@ -2656,7 +3057,7 @@ export function sculptMarbleSong(
       otherBars: ReadonlyArray<{ x: number; y: number }> | undefined
     ): ReturnType<typeof buildChainSculpture> | null => {
       let bestCand: ReturnType<typeof buildChainSculpture> | null = null;
-      let bestMidCount = -1;
+      let bestScore = -1;
       for (const factor of factors) {
         const chainSpacing =
           Math.abs(barSpacingScale - 1) < 1e-3
@@ -2694,14 +3095,28 @@ export function sculptMarbleSong(
             const verifyRes = verifySingleChainSculpture(song, cand, effectiveGravity);
             if (verifyRes.ok) {
               if (!midRails) return cand;
-              const midCount = cand.rails.filter((r) =>
+              const midRailList = cand.rails.filter((r) =>
                 r.id.includes("_midrail_")
-              ).length;
-              if (midCount >= 2) {
+              );
+              const midCount = midRailList.length;
+              let deepPct = 0;
+              if (midCount > 0 && cand.bars.length > 1) {
+                let minBarY = Infinity;
+                let maxBarY = -Infinity;
+                for (const b of cand.bars) {
+                  const by = (b.ay + b.by) * 0.5;
+                  if (by < minBarY) minBarY = by;
+                  if (by > maxBarY) maxBarY = by;
+                }
+                const maxRailY = Math.max(...midRailList.map((r) => r.y));
+                deepPct = (maxRailY - minBarY) / Math.max(1, maxBarY - minBarY);
+              }
+              if (midCount >= 2 && deepPct >= 0.65) {
                 return cand;
               }
-              if (midCount > bestMidCount) {
-                bestMidCount = midCount;
+              const score = (deepPct >= 0.65 ? 1000 : 0) + deepPct * 100 + midCount * 3;
+              if (score > bestScore) {
+                bestScore = score;
                 bestCand = cand;
               }
               break;
@@ -2720,11 +3135,12 @@ export function sculptMarbleSong(
     if (!chosen) {
       chosen = runConfigPass(chain, fallbackConfigs, [spacingFactors[0], 0.9, 1.1], otherBarsForChain);
     }
-    // If a rapid dense lane needed a tiny bit more breathing room in compact duet, relax corridor slightly
-    // while still staying tightly centered around x=500 so 0 notes are ever dropped.
+    // If a rapid dense lane needed a bit more breathing room in compact duet, expand slightly while keeping
+    // both lanes compactly centered around x=500 on their separate front (+25) and back (-25) 3D planes.
     if (!chosen && isDuetHeroLane) {
-      const relaxedChain = makeDuetChain(280, 96); // [220..596] & [404..780]
+      const relaxedChain = makeDuetChain(196, 52); // Front (+25): [304..686], Back (-25): [314..696]
       chosen =
+        runConfigPass(relaxedChain, midRailConfigs, [1, 1.1], otherBarsForChain) ??
         runConfigPass(relaxedChain, midRailConfigs, [1, 1.1], undefined) ??
         runConfigPass(relaxedChain, fallbackConfigs, [1, 0.9, 1.15], undefined);
       if (chosen) chain = relaxedChain;
@@ -2765,6 +3181,13 @@ export function sculptMarbleSong(
         y: (b.ay + b.by) * 0.5,
       }));
     }
+    // Stamp physical 3D zPlane (+25 front/outer, -25 back/inner, 0 single-plane) onto all lane pieces
+    chosen.emitter.zPlane = laneZPlane;
+    for (const b of chosen.bars) b.zPlane = laneZPlane;
+    for (const bmp of chosen.bumpers) bmp.zPlane = laneZPlane;
+    for (const r of chosen.rails) r.zPlane = laneZPlane;
+
+    prevLaneMaxX = Math.max(prevLaneMaxX, chain.maxX);
     activeDuetIdx++;
 
     emitters.push(chosen.emitter);
