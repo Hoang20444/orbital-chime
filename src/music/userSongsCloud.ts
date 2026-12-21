@@ -304,16 +304,40 @@ export async function ensureUserWorkspaceAndCreatorPack(user: User): Promise<voi
       const existingIds = new Set(existingListSnap.docs.map((d) => d.id));
       const allCreatorDrafts = buildCreatorPersonalSongDrafts();
       for (const seedId of autoSeedIds) {
-        if (existingIds.has(seedId)) continue;
         const draft = allCreatorDrafts.find((d) => d.id === seedId);
         if (!draft) continue;
         const fields = buildValidatedSongFields(draft, uid, "creator_vault");
         const seedRef = doc(db, "users", uid, "songs", seedId);
-        await setDoc(seedRef, {
-          ...fields,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
+        if (!existingIds.has(seedId)) {
+          await setDoc(seedRef, {
+            ...fields,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        } else if (seedId === "creator_forget_pogo") {
+          // One-time upgrade for Forget — Pogo to the prominent 107 BPM synthLead vocal-lyric arrangement
+          const existingDoc = existingListSnap.docs.find((d) => d.id === seedId);
+          const sData = existingDoc?.data();
+          if (
+            sData?.source === "creator_vault" &&
+            (sData?.bpm !== 107 || sData?.leadVoice !== "synthLead")
+          ) {
+            await updateDoc(seedRef, {
+              title: fields.title,
+              bpm: fields.bpm,
+              loopBeats: fields.loopBeats,
+              gridStep: fields.gridStep,
+              leadVoice: fields.leadVoice,
+              bassVoice: fields.bassVoice,
+              melodyNotes: fields.melodyNotes,
+              harmonyNotes: fields.harmonyNotes,
+              bassNotes: fields.bassNotes,
+              drumNotes: fields.drumNotes,
+              source: fields.source,
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
       }
     } catch (error) {
       // Non-fatal: never block workspace load if seeding fails
