@@ -33,6 +33,10 @@ import type {
   NoteTriggerOptions,
 } from "./instruments/types.ts";
 import type { WorldVoiceId } from "../theme/worldMechanics.ts";
+import type {
+  LoadedOriginalAudio,
+  OriginalAudioMode,
+} from "../music/originalAudioStore.ts";
 import { SampleManager } from "./SampleManager.ts";
 import { midiToFreq, SCALES } from "./scales.ts";
 import { StudioSampleBank, type VoiceLoadStatus } from "./StudioSampleBank.ts";
@@ -76,6 +80,14 @@ export class InstrumentManager {
   private delayAmount = 0.9;
   private lowCpuMode = false;
   private samplesPreloaded = false;
+
+  // Original audio backing track state (routed directly into masterProcessor.input)
+  private backingTrack: LoadedOriginalAudio | null = null;
+  private backingSource: AudioBufferSourceNode | null = null;
+  private backingGain: GainNode | null = null;
+  private backingAnchorCtxTime = 0;
+  private backingAnchorTrackSec = 0;
+  private backingPlaybackRate = 1;
 
   public unlock(): AudioContext | null {
     const ctx = this.contextManager.unlock();
@@ -578,5 +590,196 @@ export class InstrumentManager {
     osc.stop(t + 0.025);
 
     this.voiceManager.allocateVoice(ctx, t, t + 0.025, g, [osc, g], [osc]);
+  }
+
+  public setBackingTrack(track: LoadedOriginalAudio | null): void {
+    const sameTrack =
+      track !== null &&
+      this.backingTrack !== null &&
+      track.songId === this.backingTrack.songId &&
+      track.buffer === this.backingTrack.buffer &&
+      Math.abs(track.startOffsetSec - this.backingTrack.startOffsetSec) < 0.005 &&
+      Math.abs(track.durationSec - this.backingTrack.durationSec) < 0.005;
+
+    if (!sameTrack) {
+      this.stopBackingTrack();
+    }
+    this.backingTrack = track ? { ...track } : null;
+    if (!this.backingTrack || this.backingTrack.mode === "synth_only") {
+      this.stopBackingTrack();
+    } else if (this.backingGain) {
+      const ctx = this.contextManager.getContext();
+      if (ctx) {
+        const target = this.backingTrack.mode === "original_only" ? 0.94 : 0.88;
+        this.backingGain.gain.setTargetAtTime(target, ctx.currentTime, 0.02);
+      }
+    }
+  }
+
+  public getBackingTrack(): LoadedOriginalAudio | null {
+    return this.backingTrack;
+  }
+
+  public setBackingTrackMode(mode: OriginalAudioMode): void {
+    if (!this.backingTrack) return;
+    this.backingTrack = { ...this.backingTrack, mode };
+    if (mode === "synth_only") {
+      this.stopBackingTrack();
+    } else if (this.backingGain) {
+      const ctx = this.contextManager.getContext();
+      if (ctx) {
+        const target = mode === "original_only" ? 0.94 : 0.88;
+        this.backingGain.gain.setTargetAtTime(target, ctx.currentTime, 0.02);
+      }
+    }
+  }
+
+  public stopBackingTrack(): void {
+    const src = this.backingSource;
+    const gain = this.backingGain;
+    this.backingSource = null;
+    this.backingGain = null;
+    if (src) {
+      src.onended = null;
+      try {
+        src.stop();
+      } catch {
+        // Ignore already-stopped source
+      }
+      try {
+        src.disconnect();
+      } catch {
+        // Ignore disconnect error
+      }
+    }
+    if (gain) {
+      try {
+        gain.disconnect();
+      } catch {
+        // Ignore disconnect error
+      }
+    }
+  }
+
+  /**
+   * Synchronizes the original audio backing track with the 120Hz marble physics timeline.
+   * Schedules beat-0 entry right after the marble lead-in drop and guards against tab-switch drift.
+   */
+  public syncBackingTrack(params: {
+    isPlaying: boolean;
+    songElapsedSec: number;
+    leadInSec: number;
+    simSpeed: number;
+    forceRestart?: boolean;
+  }): void {
+    const track = this.backingTrack;
+    if (!track || track.mode === "synth_only" || !params.isPlaying) {
+      if (this.backingSource) {
+        this.stopBackingTrack();
+      }
+      return;
+    }
+
+    const ctx = this.contextManager.getContext();
+    if (!ctx || ctx.state !== "running" || !this.masterProcessor) {
+      return;
+    }
+
+    const safeRate = Math.max(0.25, Math.min(2.5, params.simSpeed || 1));
+    const maxPlayDur = Math.min(
+      Math.max(0.2, track.durationSec),
+      Math.max(0, track.buffer.duration - track.startOffsetSec)
+    );
+    if (maxPlayDur <= 0.05) {
+      this.stopBackingTrack();
+      return;
+    }
+
+    const expectedTrackSec = params.songElapsedSec - params.leadInSec;
+    if (expectedTrackSec >= maxPlayDur - 0.02) {
+      if (this.backingSource) {
+        this.stopBackingTrack();
+      }
+      return;
+    }
+
+    if (this.backingSource && !params.forceRestart) {
+      const actualTrackSec =
+        this.backingAnchorTrackSec +
+        (ctx.currentTime - this.backingAnchorCtxTime) * this.backingPlaybackRate;
+
+      if (Math.abs(this.backingPlaybackRate - safeRate) > 0.008) {
+        // Re-anchor smoothly when playback speed changes
+        if (actualTrackSec >= 0) {
+          this.backingAnchorTrackSec = actualTrackSec;
+          this.backingAnchorCtxTime = ctx.currentTime;
+          this.backingPlaybackRate = safeRate;
+          this.backingSource.playbackRate.setValueAtTime(safeRate, ctx.currentTime);
+        } else {
+          // Still waiting during lead-in — reschedule with updated speed
+          this.stopBackingTrack();
+        }
+      }
+
+      if (this.backingSource) {
+        const drift = Math.abs(actualTrackSec - expectedTrackSec);
+        if (drift <= 0.095) {
+          return;
+        }
+      }
+    }
+
+    // Start or resync AudioBufferSourceNode through MasterProcessor (also feeds Shorts recording!)
+    this.stopBackingTrack();
+    const src = ctx.createBufferSource();
+    src.buffer = track.buffer;
+    src.playbackRate.setValueAtTime(safeRate, ctx.currentTime);
+
+    const gain = ctx.createGain();
+    const targetGain = track.mode === "original_only" ? 0.94 : 0.88;
+    src.connect(gain);
+    gain.connect(this.masterProcessor.input);
+
+    src.onended = () => {
+      if (this.backingSource === src) {
+        this.backingSource = null;
+        this.backingGain = null;
+      }
+    };
+
+    if (expectedTrackSec < 0) {
+      const waitAudioSec = Math.max(0, -expectedTrackSec / safeRate);
+      const startWhen = ctx.currentTime + waitAudioSec;
+      const playRealDur = maxPlayDur / safeRate;
+      const endWhen = startWhen + playRealDur;
+      gain.gain.setValueAtTime(0.0001, startWhen);
+      gain.gain.linearRampToValueAtTime(targetGain, startWhen + 0.012);
+      if (playRealDur > 0.06) {
+        gain.gain.setValueAtTime(targetGain, Math.max(startWhen + 0.02, endWhen - 0.03));
+        gain.gain.linearRampToValueAtTime(0.0001, endWhen);
+      }
+      src.start(startWhen, track.startOffsetSec, maxPlayDur);
+      this.backingAnchorCtxTime = startWhen;
+      this.backingAnchorTrackSec = 0;
+    } else {
+      const offset = track.startOffsetSec + expectedTrackSec;
+      const remaining = Math.max(0.04, maxPlayDur - expectedTrackSec);
+      const startWhen = ctx.currentTime;
+      const playRealDur = remaining / safeRate;
+      const endWhen = startWhen + playRealDur;
+      gain.gain.setValueAtTime(0.0001, startWhen);
+      gain.gain.linearRampToValueAtTime(targetGain, startWhen + 0.012);
+      if (playRealDur > 0.06) {
+        gain.gain.setValueAtTime(targetGain, Math.max(startWhen + 0.02, endWhen - 0.03));
+        gain.gain.linearRampToValueAtTime(0.0001, endWhen);
+      }
+      src.start(startWhen, offset, remaining);
+      this.backingAnchorCtxTime = startWhen;
+      this.backingAnchorTrackSec = expectedTrackSec;
+    }
+
+    this.backingPlaybackRate = safeRate;
+    this.backingSource = src;
+    this.backingGain = gain;
   }
 }

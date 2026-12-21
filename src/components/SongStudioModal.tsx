@@ -27,6 +27,11 @@ import {
   autoPickMidiTrackRoles,
   midiToCustomSongDraft,
 } from "../music/midi/MidiToMarbleSong.ts";
+import {
+  saveOriginalAudioLocal,
+  type LoadedOriginalAudio,
+  type OriginalAudioMode,
+} from "../music/originalAudioStore.ts";
 
 interface SongStudioModalProps {
   locale: Locale;
@@ -38,7 +43,8 @@ interface SongStudioModalProps {
   onBuildSongWorld: (
     world: WorldState,
     song: MarbleSongDef,
-    draft: CustomSongDraft
+    draft: CustomSongDraft,
+    originalAudio?: LoadedOriginalAudio | null
   ) => void;
 }
 
@@ -100,6 +106,9 @@ const BLACK_PITCH_CLASSES = new Set([1, 3, 6, 8, 10]);
 
 interface DecodedAudioState {
   buffer: AudioBuffer;
+  rawBytes: ArrayBuffer;
+  fileName: string;
+  mimeType: string;
   mono: Float32Array;
   peaks: number[];
   durationSec: number;
@@ -151,6 +160,8 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
   const [clipPlaying, setClipPlaying] = useState(false);
   const [extractedPlaying, setExtractedPlaying] = useState(false);
   const [importPlayBeat, setImportPlayBeat] = useState<number | null>(null);
+  const [originalAudioMode, setOriginalAudioMode] =
+    useState<OriginalAudioMode>("original_only");
   const clipSourceRef = useRef<AudioBufferSourceNode | null>(null);
   const clipRafRef = useRef<number | null>(null);
 
@@ -571,6 +582,9 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
           : 0;
       setDecodedAudio({
         buffer: audioBuffer,
+        rawBytes: rawBuf,
+        fileName: file.name,
+        mimeType: file.type || "audio/mpeg",
         mono,
         peaks,
         durationSec: audioBuffer.duration,
@@ -585,6 +599,7 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
       setIncDrumsMode("auto");
       setIncHarmony(true);
       setBassVoiceTouched(false);
+      setOriginalAudioMode("original_only");
     } catch (err) {
       setImportError(
         locale === "vi"
@@ -685,20 +700,55 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
     stopAllImportPlayback();
     synthEngine.unlock();
     onSaveDraft(targetDraft);
+
+    let attachedOriginal: LoadedOriginalAudio | null = null;
+    if (decodedAudio && audioAnalysis) {
+      const startOffsetSec = Math.min(
+        Math.max(0, decodedAudio.durationSec - 0.5),
+        audioStartSec + audioAnalysis.alignedOffsetSec
+      );
+      const durationSec = Math.min(
+        Math.max(1, (targetDraft.loopBeats * 60) / Math.max(40, targetDraft.bpm)),
+        Math.max(0.5, decodedAudio.durationSec - startOffsetSec)
+      );
+      attachedOriginal = {
+        songId: targetDraft.id,
+        fileName: decodedAudio.fileName,
+        buffer: decodedAudio.buffer,
+        startOffsetSec,
+        durationSec,
+        bpm: targetDraft.bpm,
+        mode: originalAudioMode,
+      };
+      void saveOriginalAudioLocal(
+        {
+          songId: targetDraft.id,
+          fileName: decodedAudio.fileName,
+          mimeType: decodedAudio.mimeType,
+          audioBytes: decodedAudio.rawBytes,
+          startOffsetSec,
+          durationSec,
+          bpm: targetDraft.bpm,
+          mode: originalAudioMode,
+        },
+        decodedAudio.buffer
+      );
+    }
+
     const songDef = draftToMarbleSongDef(targetDraft);
     const { immediate, promise } = sculptMarbleSongAsync(songDef, {
       timbreOverride: targetDraft.leadVoice,
       compactDuet,
     });
     if (immediate) {
-      onBuildSongWorld(immediate, songDef, targetDraft);
+      onBuildSongWorld(immediate, songDef, targetDraft, attachedOriginal);
       onClose();
       return;
     }
     onClose();
     void promise.then((world) => {
       if (world) {
-        onBuildSongWorld(world, songDef, targetDraft);
+        onBuildSongWorld(world, songDef, targetDraft, attachedOriginal);
       }
     });
   };
@@ -1298,7 +1348,7 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
             <input
               ref={fileInputRef}
               type="file"
-              accept="audio/*,.mp3,.wav,.ogg,.m4a,.mid,.midi"
+              accept="audio/*,video/mp4,video/webm,.mp3,.wav,.ogg,.m4a,.mp4,.webm,.mid,.midi"
               style={{ display: "none" }}
               onChange={(e) => {
                 const file = e.target.files?.[0];
@@ -1335,13 +1385,13 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                           locale === "vi" ? "phách" : "beats"
                         })`
                       : locale === "vi"
-                        ? "Kéo thả file MP3 / WAV vào đây hoặc bấm để chọn bài hát"
-                        : "Drop any MP3 / WAV song here or click to browse"}
+                        ? "Kéo thả file MP3 / WAV / M4A / MP4 vào đây hoặc bấm để chọn bài"
+                        : "Drop any MP3 / WAV / M4A / MP4 song here or click to browse"}
               </div>
               <div style={{ fontSize: 11.5, color: "var(--slate)", marginTop: 4 }}>
                 {locale === "vi"
-                  ? "Tự động phân tích BPM, tông nhạc, giai điệu, bass & trống để dựng thành thanh bi lăn vật lý (cũng hỗ trợ .mid)"
-                  : "Detects BPM, musical key, melody, bass & drums right in your browser (also accepts .mid)"}
+                  ? "Phát trực tiếp nhạc gốc khớp nhịp bi nảy trên thanh bar — tự lưu cục bộ trên trình duyệt (cũng hỗ trợ .mid)"
+                  : "Plays your original track synced to bouncing marble bars — stored locally in-browser (also accepts .mid)"}
               </div>
             </div>
 
@@ -1396,6 +1446,91 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
 
               return (
                 <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                  {/* Playback Audio Mode Selector (Default: Original Audio Only) */}
+                  <div
+                    style={{
+                      padding: "10px 12px",
+                      borderRadius: 12,
+                      backgroundColor: "#1B1B1F",
+                      border: "1px solid rgba(223, 193, 141, 0.35)",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 7,
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        flexWrap: "wrap",
+                        gap: 8,
+                      }}
+                    >
+                      <span style={{ fontSize: 12, fontWeight: 700, color: "#EFE0C2" }}>
+                        {locale === "vi"
+                          ? "Chế độ phát âm thanh khi chạy bi"
+                          : "Playback Audio Mode"}
+                      </span>
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                        {(
+                          [
+                            {
+                              id: "original_only" as OriginalAudioMode,
+                              vi: "Chỉ nhạc gốc",
+                              en: "Original Only",
+                            },
+                            {
+                              id: "original_asmr" as OriginalAudioMode,
+                              vi: "Nhạc gốc + gõ nhẹ",
+                              en: "Original + Soft Tap",
+                            },
+                            {
+                              id: "synth_only" as OriginalAudioMode,
+                              vi: "Chỉ nhạc cụ game",
+                              en: "Game Synth Only",
+                            },
+                          ] as const
+                        ).map((opt) => {
+                          const active = originalAudioMode === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              className="hw-btn"
+                              onClick={() => setOriginalAudioMode(opt.id)}
+                              style={{
+                                padding: "4px 10px",
+                                fontSize: 11.5,
+                                fontWeight: active ? 700 : 500,
+                                backgroundColor: active ? "#DFC18D" : "#121216",
+                                color: active ? "#111113" : "var(--ink-soft)",
+                                borderColor: active
+                                  ? "#EFE0C2"
+                                  : "rgba(255, 255, 255, 0.14)",
+                              }}
+                            >
+                              {locale === "vi" ? opt.vi : opt.en}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    <div style={{ fontSize: 11, color: "var(--slate)" }}>
+                      {originalAudioMode === "original_only"
+                        ? locale === "vi"
+                          ? "Phát 100% file nhạc gốc khớp nhịp bi nảy phát sáng trên thanh bar — nút Quay 9:16 tự thu kèm nhạc gốc (chỉ lưu cục bộ trong trình duyệt)."
+                          : "Plays 100% original audio locked to bouncing bars & glow — 9:16 Shorts recording captures the original music automatically (stored locally only)."
+                        : originalAudioMode === "original_asmr"
+                          ? locale === "vi"
+                            ? "Phát nhạc gốc kèm tiếng chạm thanh bar nhẹ (~20% ASMR) đúng theo từng nhịp nảy."
+                            : "Plays original audio blended with a subtle ~20% acoustic marble tap on each bar hit."
+                          : locale === "vi"
+                            ? "Chỉ dùng các nhạc cụ trong game để đánh lại các nốt trích xuất (không phát file gốc)."
+                            : "Uses in-game instruments only to play the extracted notes (original track muted)."}
+                    </div>
+                  </div>
+
                   {/* Waveform Scrubber + Climax Markers + A/B Controls */}
                   <div
                     style={{

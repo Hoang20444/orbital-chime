@@ -315,12 +315,15 @@ export async function ensureUserWorkspaceAndCreatorPack(user: User): Promise<voi
             updatedAt: serverTimestamp(),
           });
         } else if (seedId === "creator_forget_pogo") {
-          // One-time upgrade for Forget — Pogo to the prominent 107 BPM synthLead vocal-lyric arrangement
+          // One-time upgrade for Forget — Pogo to the 108 BPM / 28-beat Original Audio synced rail choreography
           const existingDoc = existingListSnap.docs.find((d) => d.id === seedId);
           const sData = existingDoc?.data();
           if (
             sData?.source === "creator_vault" &&
-            (sData?.bpm !== 107 || sData?.leadVoice !== "synthLead")
+            (sData?.bpm !== 108 ||
+              sData?.loopBeats !== 28 ||
+              !Array.isArray(sData?.bassNotes) ||
+              sData.bassNotes.length < 40)
           ) {
             await updateDoc(seedRef, {
               title: fields.title,

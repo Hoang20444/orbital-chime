@@ -55,7 +55,7 @@ export function computeViewport(
   const availW = Math.max(200, cssWidth - padX * 2);
   const availH = Math.max(200, cssHeight - topMargin - bottomMargin);
   const baseScale = Math.min(availW / STAGE_W, availH / STAGE_H);
-  const zoom = camera ? Math.max(0.45, Math.min(3.5, camera.zoom)) : 1;
+  const zoom = camera ? Math.max(0.28, Math.min(5.5, camera.zoom)) : 1;
   const scale = baseScale * zoom;
   const focusX = camera?.focusX ?? STAGE_W * 0.5;
   const focusY = camera?.focusY ?? STAGE_H * 0.5;

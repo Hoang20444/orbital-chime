@@ -59,7 +59,17 @@ import { SANDBOX_PRESETS } from "./data/presets.ts";
 import {
   computeSongOneLoopTicks,
   sculptMarbleSong,
+  SONG_LEAD_IN_TICKS,
 } from "./music/MarbleSongSculptor.ts";
+import {
+  deleteOriginalAudioLocal,
+  getBundledOriginalAudioMode,
+  getCachedOriginalAudio,
+  loadOriginalAudioLocal,
+  updateOriginalAudioModeLocal,
+  type LoadedOriginalAudio,
+  type OriginalAudioMode,
+} from "./music/originalAudioStore.ts";
 import {
   cancelActiveSongSculpt,
   sculptMarbleSongAsync,
@@ -237,6 +247,11 @@ export const App: React.FC = () => {
   >(undefined);
   const activeSongTimbreRef = useRef<MelodicInstrumentId | undefined>(undefined);
   activeSongTimbreRef.current = activeSongTimbre;
+  const [activeBackingMode, setActiveBackingMode] =
+    useState<OriginalAudioMode | null>(null);
+  const activeBackingModeRef = useRef<OriginalAudioMode | null>(null);
+  activeBackingModeRef.current = activeBackingMode;
+  const backingRestartFlagRef = useRef<boolean>(false);
   const [authUser, setAuthUser] = useState<User | null>(null);
   const authUserRef = useRef<User | null>(null);
   authUserRef.current = authUser;
@@ -315,7 +330,7 @@ export const App: React.FC = () => {
   const [scaleId, setScaleId] = useState<ScaleId>(DEFAULT_SONG.scaleId);
   const [bpm, setBpm] = useState(DEFAULT_SONG.bpm);
   const [followBall, setFollowBall] = useState(true);
-  const [autoFollowCycle, setAutoFollowCycle] = useState(true);
+  const [autoFollowCycle, setAutoFollowCycle] = useState(false);
   const [cinematicCam, setCinematicCam] = useState(false);
   const [cinemaMode, setCinemaMode] = useState(false);
   const [heroLaneMode, setHeroLaneMode] = useState<"solo" | "duet" | "full">(() => {
@@ -485,6 +500,10 @@ export const App: React.FC = () => {
     focusX: initialFocusX,
     focusY: initialFocusY,
   });
+  const userZoomOverrideRef = useRef<boolean>(false);
+  const lastAutoZoomPctRef = useRef<number>(
+    Math.round(getSongAutoZoom(isMobile, initialDuetPortrait) * 100)
+  );
   const followBallRef = useRef(followBall);
   const autoFollowCycleRef = useRef(autoFollowCycle);
   autoFollowCycleRef.current = autoFollowCycle;
@@ -697,6 +716,21 @@ export const App: React.FC = () => {
         setActiveSongTimbre(undefined);
         setActiveSongId(song.id);
         setMode("songs");
+        const bootBundledMode = getBundledOriginalAudioMode(song.id);
+        activeBackingModeRef.current = bootBundledMode;
+        setActiveBackingMode(bootBundledMode);
+        void loadOriginalAudioLocal(
+          song.id,
+          synthEngine.manager.contextManager.getContext()
+        ).then((loaded) => {
+          if (!loaded || activeSongIdRef.current !== song.id || modeRef.current !== "songs") {
+            return;
+          }
+          synthEngine.setBackingTrack(loaded);
+          activeBackingModeRef.current = loaded.mode;
+          setActiveBackingMode(loaded.mode);
+          backingRestartFlagRef.current = true;
+        });
         songTotalTicksRef.current = computeSongOneLoopTicks(song.loopBeats, w.bpm);
         songElapsedTicksRef.current = 0;
         const wfParam = params.get("worldfx");
@@ -749,7 +783,7 @@ export const App: React.FC = () => {
         }
         setIsPlaying(true);
         setFollowBall(!hasManualView);
-        setAutoFollowCycle(!hasManualView);
+        setAutoFollowCycle(false);
         followedMarbleIdRef.current = null;
         setShowTip(false);
         syncUi();
@@ -828,6 +862,9 @@ export const App: React.FC = () => {
     (id: string) => {
       sculptReqIdRef.current++;
       cancelActiveSongSculpt();
+      synthEngine.setBackingTrack(null);
+      activeBackingModeRef.current = null;
+      setActiveBackingMode(null);
       setActiveSongId(null);
       activeSongIdRef.current = null;
       const preset =
@@ -852,12 +889,57 @@ export const App: React.FC = () => {
     [syncUi]
   );
 
+  const attachBackingTrackForSong = useCallback(
+    (songId: string, preloaded?: LoadedOriginalAudio | null) => {
+      if (preloaded && preloaded.songId === songId) {
+        synthEngine.setBackingTrack(preloaded);
+        activeBackingModeRef.current = preloaded.mode;
+        setActiveBackingMode(preloaded.mode);
+        backingRestartFlagRef.current = true;
+        return;
+      }
+
+      const cached = getCachedOriginalAudio(songId);
+      if (cached) {
+        synthEngine.setBackingTrack(cached);
+        activeBackingModeRef.current = cached.mode;
+        setActiveBackingMode(cached.mode);
+        backingRestartFlagRef.current = true;
+        return;
+      }
+
+      const bundledMode = getBundledOriginalAudioMode(songId);
+      synthEngine.setBackingTrack(null);
+      activeBackingModeRef.current = bundledMode;
+      setActiveBackingMode(bundledMode);
+
+      void loadOriginalAudioLocal(
+        songId,
+        synthEngine.manager.contextManager.getContext()
+      ).then((loaded) => {
+        if (
+          !loaded ||
+          activeSongIdRef.current !== songId ||
+          modeRef.current !== "songs"
+        ) {
+          return;
+        }
+        synthEngine.setBackingTrack(loaded);
+        activeBackingModeRef.current = loaded.mode;
+        setActiveBackingMode(loaded.mode);
+        backingRestartFlagRef.current = true;
+      });
+    },
+    []
+  );
+
   const handleLoadSongWorld = useCallback(
     (
       newWorld: WorldState,
       songId: string,
       timbre?: MelodicInstrumentId,
-      autoPlay = true
+      autoPlay = true,
+      preloadedOriginalAudio?: LoadedOriginalAudio | null
     ) => {
       sculptReqIdRef.current++;
       rhythmEngine.stop();
@@ -872,6 +954,7 @@ export const App: React.FC = () => {
       activeSongTimbreRef.current = timbre;
       setActiveSongTimbre(timbre);
       setActiveSongId(songId);
+      attachBackingTrackForSong(songId, preloadedOriginalAudio);
       // Preload studio-recorded sample banks for all melodic voices used in this song
       const usedVoices = new Set<MelodicInstrumentId>();
       if (timbre) usedVoices.add(timbre);
@@ -886,7 +969,7 @@ export const App: React.FC = () => {
       setBpm(newWorld.bpm);
       setIsPlaying(autoPlay);
       setFollowBall(true);
-      setAutoFollowCycle(true);
+      setAutoFollowCycle(false);
       followedMarbleIdRef.current = null;
       autoFollowTimerRef.current = 0;
       autoFollowLaneIdxRef.current = 0;
@@ -911,18 +994,39 @@ export const App: React.FC = () => {
         songTimeTextRef.current.textContent = `0:00 / ${tm}:${String(ts).padStart(2, "0")}`;
       }
       const ems = newWorld.emitters;
-      const isDuetNow = heroLaneModeRef.current === "duet" && ems.length >= 2;
+      const laneModeNow = heroLaneModeRef.current;
+      const takeEms =
+        laneModeNow === "solo"
+          ? ems.slice(0, 1)
+          : laneModeNow === "duet"
+            ? ems.slice(0, Math.min(2, ems.length))
+            : ems;
+      const isDuetNow = laneModeNow === "duet" && ems.length >= 2;
       const isPortraitNow = shortsFrameModeRef.current || isMobileRef.current;
       const targetZoom = getSongAutoZoom(isMobileRef.current, isDuetNow && isPortraitNow);
-      const songFocusX = ems.length > 0 ? ems[0].x : STAGE_W * 0.5;
-      const songFocusY = ems.length > 0 ? ems[0].y + 115 : 220;
+      let songFocusX = STAGE_W * 0.5;
+      let songFocusY = 220;
+      if (takeEms.length > 0) {
+        let minEx = Infinity;
+        let maxEx = -Infinity;
+        let sumEy = 0;
+        for (const e of takeEms) {
+          if (e.x < minEx) minEx = e.x;
+          if (e.x > maxEx) maxEx = e.x;
+          sumEy += e.y;
+        }
+        songFocusX = (minEx + maxEx) * 0.5;
+        songFocusY = sumEy / takeEms.length + 115;
+      }
+      userZoomOverrideRef.current = false;
       cameraRef.current = { zoom: targetZoom, focusX: songFocusX, focusY: songFocusY };
-      setZoomPct(Math.round(targetZoom * 100));
+      lastAutoZoomPctRef.current = Math.round(targetZoom * 100);
+      setZoomPct(lastAutoZoomPctRef.current);
       setSelectedId(null);
       setShowTip(false);
       syncUi();
     },
-    [syncUi]
+    [attachBackingTrackForSong, syncUi]
   );
 
   const loadSongById = useCallback(
@@ -1000,6 +1104,8 @@ export const App: React.FC = () => {
         autoFollowLaneIdxRef.current = 0;
         songElapsedTicksRef.current = 0;
         songTotalTicksRef.current = computeSongOneLoopTicks(songDef.loopBeats, rebuilt.bpm);
+        synthEngine.stopBackingTrack();
+        backingRestartFlagRef.current = true;
         setWorldPhysicsEnabled(false);
         worldPhysicsEnabledRef.current = false;
         const ems = rebuilt.emitters;
@@ -1044,15 +1150,18 @@ export const App: React.FC = () => {
     if ((prev === "duet") !== (heroLaneMode === "duet") && modeRef.current === "songs" && activeSongIdRef.current) {
       resculptActiveSong();
     }
+    userZoomOverrideRef.current = false;
     if (heroLaneMode === "duet" && (shortsFrameModeRef.current || isMobileRef.current) && followBallRef.current) {
       const duetZoom = getSongAutoZoom(isMobileRef.current, true);
       cameraRef.current.zoom = duetZoom;
-      setZoomPct(Math.round(duetZoom * 100));
+      lastAutoZoomPctRef.current = Math.round(duetZoom * 100);
+      setZoomPct(lastAutoZoomPctRef.current);
     }
   }, [heroLaneMode, resculptActiveSong]);
 
-  // Calibrate auto zoom smoothly when entering 9:16 Shorts frame in Duet mode
+  // Calibrate auto zoom smoothly when toggling 9:16 Shorts frame (while unlocking manual zoom afterwards)
   useEffect(() => {
+    userZoomOverrideRef.current = false;
     if (
       shortsFrameMode &&
       modeRef.current === "songs" &&
@@ -1060,10 +1169,9 @@ export const App: React.FC = () => {
       followBallRef.current
     ) {
       const duetZoom = getSongAutoZoom(isMobileRef.current, true);
-      if (cameraRef.current.zoom > duetZoom + 0.02 || cameraRef.current.zoom < 1.1) {
-        cameraRef.current.zoom = duetZoom;
-        setZoomPct(Math.round(duetZoom * 100));
-      }
+      cameraRef.current.zoom = duetZoom;
+      lastAutoZoomPctRef.current = Math.round(duetZoom * 100);
+      setZoomPct(lastAutoZoomPctRef.current);
     }
   }, [shortsFrameMode]);
 
@@ -1216,6 +1324,7 @@ export const App: React.FC = () => {
 
   const handleDeletePersonalSong = useCallback(
     (id: string) => {
+      void deleteOriginalAudioLocal(id);
       const user = authUserRef.current;
       if (user && user.emailVerified) {
         const remaining = customSongsRef.current.filter((s) => s.id !== id);
@@ -1483,8 +1592,11 @@ export const App: React.FC = () => {
       worldRef.current.rings.forEach((r) => {
         r.charge = 0;
       });
+      songElapsedTicksRef.current = 0;
+      synthEngine.stopBackingTrack();
     } else {
       setShowTip(false);
+      backingRestartFlagRef.current = true;
     }
     setIsPlaying(next);
   }, []);
@@ -1650,13 +1762,35 @@ export const App: React.FC = () => {
       } else if (e.key === "Escape") {
         if (cinemaModeRef.current) setCinemaMode(false);
         setStemMixerOpen(false);
+      } else if (e.key === "=" || e.key === "+") {
+        userZoomOverrideRef.current = true;
+        const nextZoom = Math.max(0.28, Math.min(5.0, cameraRef.current.zoom * 1.18));
+        cameraRef.current.zoom = nextZoom;
+        const pct = Math.round(nextZoom * 100);
+        lastAutoZoomPctRef.current = pct;
+        setZoomPct(pct);
+      } else if (e.key === "-" || e.key === "_") {
+        userZoomOverrideRef.current = true;
+        const nextZoom = Math.max(0.28, Math.min(5.0, cameraRef.current.zoom / 1.18));
+        cameraRef.current.zoom = nextZoom;
+        const pct = Math.round(nextZoom * 100);
+        lastAutoZoomPctRef.current = pct;
+        setZoomPct(pct);
       } else if (e.key === "0") {
-        setFollowBall(false);
-        setAutoFollowCycle(false);
-        setCinematicCam(false);
-        followedMarbleIdRef.current = null;
-        cameraRef.current = { zoom: 1, focusX: STAGE_W * 0.5, focusY: STAGE_H * 0.5 };
-        setZoomPct(100);
+        userZoomOverrideRef.current = false;
+        if (modeRef.current === "songs") {
+          setFollowBall(true);
+          setAutoFollowCycle(false);
+          followedMarbleIdRef.current = null;
+        } else {
+          setFollowBall(false);
+          setAutoFollowCycle(false);
+          setCinematicCam(false);
+          followedMarbleIdRef.current = null;
+          cameraRef.current = { zoom: 1, focusX: STAGE_W * 0.5, focusY: STAGE_H * 0.5 };
+          lastAutoZoomPctRef.current = 100;
+          setZoomPct(100);
+        }
       } else if (e.key === "Tab" && followBallRef.current) {
         const marbles = worldRef.current.marbles;
         if (marbles.length > 1 || followedMarbleIdRef.current !== null) {
@@ -1775,6 +1909,7 @@ export const App: React.FC = () => {
 
       const baseAudioTime = synthEngine.getCurrentTime();
       let tickStep = 0;
+      let loopedBackToZero = false;
 
       while (accumulator >= FIXED_DT) {
         const events = stepFixed(world, isPlayingRef.current, {
@@ -1797,17 +1932,23 @@ export const App: React.FC = () => {
             ) {
               autoNextTriggeringRef.current = true;
               songElapsedTicksRef.current = 0;
+              synthEngine.stopBackingTrack();
               window.setTimeout(() => {
                 advanceAutoNextRef.current();
               }, 0);
             } else {
               songElapsedTicksRef.current = songElapsedTicksRef.current % totalTicks;
+              loopedBackToZero = true;
             }
           }
         }
 
         const currentStems = stemStatesRef.current;
         const anyStemSolo = Object.values(currentStems).some((s) => s.solo);
+        const backingModeNow =
+          modeRef.current === "songs" ? activeBackingModeRef.current : null;
+        const isOriginalOnlyAudio = backingModeNow === "original_only";
+        const isOriginalAsmrAudio = backingModeNow === "original_asmr";
 
         for (const ev of events) {
           if (ev.type === "bar_hit") {
@@ -1833,7 +1974,10 @@ export const App: React.FC = () => {
                     speed: ev.speed,
                     x: ev.x,
                   });
-                } else {
+                } else if (!isOriginalOnlyAudio) {
+                  const effectiveVol = isOriginalAsmrAudio
+                    ? stemVol * 0.22
+                    : stemVol;
                   synthEngine.playBarHit(
                     ev.material,
                     ev.length,
@@ -1846,7 +1990,7 @@ export const App: React.FC = () => {
                       instrumentOverride: ev.instrumentOverride,
                       drumOverride: ev.drumOverride,
                       noteLabel: ev.noteLabel,
-                      volumeScale: stemVol,
+                      volumeScale: effectiveVol,
                     }
                   );
                 }
@@ -1859,6 +2003,8 @@ export const App: React.FC = () => {
                   Math.min(1, ev.speed / 440)
                 );
                 if (
+                  !isOriginalOnlyAudio &&
+                  !isOriginalAsmrAudio &&
                   !ev.drumOverride &&
                   !activeSongTimbreRef.current &&
                   !ev.instrumentOverride
@@ -1879,7 +2025,9 @@ export const App: React.FC = () => {
             }
           } else if (ev.type === "bumper_hit") {
             if (!ev.silentCue) {
-              synthEngine.playBumperHit(ev.x, ev.speed, eventWhen);
+              if (!isOriginalOnlyAudio) {
+                synthEngine.playBumperHit(ev.x, ev.speed, eventWhen);
+              }
               recordWorldReactiveHit(
                 reactive,
                 ev.x,
@@ -1898,7 +2046,9 @@ export const App: React.FC = () => {
               doubleRing: true,
             });
           } else if (ev.type === "splitter_hit") {
-            synthEngine.playSplitterChime(ev.x, eventWhen);
+            if (!isOriginalOnlyAudio) {
+              synthEngine.playSplitterChime(ev.x, eventWhen);
+            }
             recordWorldReactiveHit(reactive, ev.x, ev.y, 0.85, 0.68);
             world.ripples.push({
               x: ev.x,
@@ -1938,6 +2088,21 @@ export const App: React.FC = () => {
             });
           }
         }
+      }
+
+      if (!isForcedStep) {
+        const forceRestart = backingRestartFlagRef.current || loopedBackToZero;
+        backingRestartFlagRef.current = false;
+        synthEngine.syncBackingTrack({
+          isPlaying:
+            isPlayingRef.current &&
+            modeRef.current === "songs" &&
+            activeSongIdRef.current !== null,
+          songElapsedSec: songElapsedTicksRef.current * FIXED_DT,
+          leadInSec: SONG_LEAD_IN_TICKS * FIXED_DT,
+          simSpeed: simSpeedRef.current,
+          forceRestart,
+        });
       }
 
       const canvas = canvasRef.current;
@@ -2003,62 +2168,145 @@ export const App: React.FC = () => {
               focusChannelSet.size === 2;
 
             const orderedWave = [...waveMarbles].sort((a, b) => a.id - b.id);
-            let target: typeof waveMarbles[number] | null = null;
+            let singleTarget: typeof waveMarbles[number] | null = null;
+            let useEnsembleRowFrame = false;
 
             if (autoFollowCycleRef.current) {
               const switchSec = Math.max(
                 6.0,
                 Math.min(8.0, (12 * 60) / Math.max(60, world.bpm || 110))
               );
-              target =
+              singleTarget =
                 followedMarbleIdRef.current !== null
                   ? orderedWave.find((m) => m.id === followedMarbleIdRef.current) ?? null
                   : null;
 
-              if (!target && orderedWave.length > 0) {
+              if (!singleTarget && orderedWave.length > 0) {
                 const idx = isDuetSongActive
                   ? 0
                   : autoFollowLaneIdxRef.current % orderedWave.length;
-                target = orderedWave[idx];
-                followedMarbleIdRef.current = target.id;
+                singleTarget = orderedWave[idx];
+                followedMarbleIdRef.current = singleTarget.id;
                 autoFollowTimerRef.current = 0;
               } else if (
-                target &&
+                singleTarget &&
                 !isDuetSongActive &&
                 orderedWave.length > 1 &&
                 isPlayingRef.current
               ) {
                 autoFollowTimerRef.current += rawDt;
                 if (autoFollowTimerRef.current >= switchSec) {
-                  const curIdx = orderedWave.findIndex((m) => m.id === target!.id);
+                  const curIdx = orderedWave.findIndex((m) => m.id === singleTarget!.id);
                   const nextIdx = (curIdx + 1) % orderedWave.length;
-                  target = orderedWave[nextIdx];
-                  followedMarbleIdRef.current = target.id;
+                  singleTarget = orderedWave[nextIdx];
+                  followedMarbleIdRef.current = singleTarget.id;
                   autoFollowLaneIdxRef.current = nextIdx;
                   autoFollowTimerRef.current = 0;
                 }
               }
-            } else {
+            } else if (followedMarbleIdRef.current !== null) {
               const lockedTarget =
-                followedMarbleIdRef.current !== null
-                  ? marbles.find((m) => m.id === followedMarbleIdRef.current) ?? null
-                  : null;
-              if (followedMarbleIdRef.current !== null && !lockedTarget) {
+                marbles.find((m) => m.id === followedMarbleIdRef.current) ?? null;
+              if (!lockedTarget) {
                 followedMarbleIdRef.current = null;
+                useEnsembleRowFrame = true;
+              } else {
+                singleTarget = lockedTarget;
               }
-              target = lockedTarget ?? orderedWave[0] ?? null;
-              if (target && followedMarbleIdRef.current === null) {
-                followedMarbleIdRef.current = target.id;
-              }
+            } else {
+              // Default Ensemble Parallel Row mode: keep ALL active parallel marbles
+              // visible side-by-side on the same horizontal row in one single screen!
+              useEnsembleRowFrame = true;
             }
 
-            if (target) {
-              // Strictly center the camera directly on the 1 followed marble (no midpoint drift)
-              const tx = target.prevX + (target.x - target.prevX) * alpha;
+            if (useEnsembleRowFrame && orderedWave.length > 0) {
+              let minX = Infinity;
+              let maxX = -Infinity;
+              let sumY = 0;
+              let sumVy = 0;
+              for (const m of orderedWave) {
+                const mx = m.prevX + (m.x - m.prevX) * alpha;
+                const my = m.prevY + (m.y - m.prevY) * alpha;
+                if (mx < minX) minX = mx;
+                if (mx > maxX) maxX = mx;
+                sumY += my;
+                sumVy += m.vy;
+              }
+              const avgY = sumY / orderedWave.length;
+              const avgVy = sumVy / orderedWave.length;
+
+              // Include active emitters in horizontal corridor bounds so camera zoom
+              // stays rock-steady instead of pumping in/out as balls zigzag left/right
+              let corridorMinX = minX;
+              let corridorMaxX = maxX;
+              for (const em of world.emitters) {
+                if (focusChannelSet && em.trackChannel && !focusChannelSet.has(em.trackChannel)) {
+                  continue;
+                }
+                if (em.x < corridorMinX) corridorMinX = em.x;
+                if (em.x > corridorMaxX) corridorMaxX = em.x;
+              }
+
+              const liveMidX = (minX + maxX) * 0.5;
+              const corridorMidX = (corridorMinX + corridorMaxX) * 0.5;
+              const tx = orderedWave.length > 1
+                ? liveMidX * 0.65 + corridorMidX * 0.35
+                : liveMidX;
+              const ty = avgY + Math.max(-10, Math.min(20, avgVy * 0.04));
+              const kx = 1 - Math.exp(-6.0 * rawDt);
+              const ky = 1 - Math.exp(-8.5 * rawDt);
+              cam.focusX += (tx - cam.focusX) * kx;
+              cam.focusY += (ty - cam.focusY) * ky;
+
+              // Auto-fit zoom when 2+ parallel marbles are active ONLY if the user hasn't manually zoomed.
+              // Once the user scrolls/pinches/clicks +/- to zoom closer (in 16:9 or 9:16), respect their zoom!
+              if (
+                !userZoomOverrideRef.current &&
+                orderedWave.length >= 2 &&
+                rect.width > 0 &&
+                rect.height > 0
+              ) {
+                const padWorldX = orderedWave.length >= 3 ? 72 : 86;
+                const requiredWorldW = Math.max(
+                  300,
+                  Math.max(maxX - minX, corridorMaxX - corridorMinX) + padWorldX * 2
+                );
+                const availW = Math.max(200, rect.width - (rect.width < 720 ? 16 : 24));
+                const availH = Math.max(200, rect.height - topMargin - bottomMargin);
+                const isShortsCrop = shortsFrameModeRef.current && !isMobileRef.current;
+                let fitZoom: number;
+                if (is3dRef.current) {
+                  const canvasAspect = rect.width / Math.max(1, rect.height);
+                  const aspectScale =
+                    canvasAspect < 1.18 ? Math.max(0.34, canvasAspect / 1.18) : 1;
+                  const effectiveAspect = isShortsCrop
+                    ? Math.min(canvasAspect, 9 / 16)
+                    : canvasAspect;
+                  const visibleWAtZoom1 = (STAGE_H * 1.32 * effectiveAspect) / aspectScale;
+                  fitZoom = visibleWAtZoom1 / requiredWorldW;
+                } else {
+                  const baseScale = Math.min(availW / STAGE_W, availH / STAGE_H);
+                  const effectiveFrameW = isShortsCrop
+                    ? Math.min(availW, Math.round(rect.height * (9 / 16)))
+                    : availW;
+                  fitZoom = effectiveFrameW / (baseScale * requiredWorldW);
+                }
+                const targetFitZoom = Math.max(0.32, Math.min(2.25, fitZoom));
+                const kz = 1 - Math.exp(-4.2 * rawDt);
+                cam.zoom += (targetFitZoom - cam.zoom) * kz;
+                const roundedPct = Math.round(cam.zoom * 100);
+                if (Math.abs(roundedPct - lastAutoZoomPctRef.current) >= 2) {
+                  lastAutoZoomPctRef.current = roundedPct;
+                  setZoomPct(roundedPct);
+                }
+              }
+            } else if (singleTarget) {
+              // Single-marble focus (Auto-cycle or manually clicked ball)
+              const tx = singleTarget.prevX + (singleTarget.x - singleTarget.prevX) * alpha;
               const ty =
-                target.prevY +
-                (target.y - target.prevY) * alpha +
-                Math.max(-10, Math.min(20, target.vy * 0.04));
+                singleTarget.prevY +
+                (singleTarget.y - singleTarget.prevY) * alpha +
+                Math.max(-10, Math.min(20, singleTarget.vy * 0.04));
               const kx = 1 - Math.exp(-7.5 * rawDt);
               const ky = 1 - Math.exp(-8.5 * rawDt);
               cam.focusX += (tx - cam.focusX) * kx;
@@ -2067,9 +2315,24 @@ export const App: React.FC = () => {
           } else {
             followedMarbleIdRef.current = null;
             autoFollowTimerRef.current = 0;
-            const ems = world.emitters;
-            const fallbackX = ems.length > 0 ? ems[0].x : STAGE_W * 0.5;
-            const fallbackY = ems.length > 0 ? ems[0].y + 115 : STAGE_H * 0.5;
+            const activeEms = focusChannelSet
+              ? world.emitters.filter((e) => !e.trackChannel || focusChannelSet!.has(e.trackChannel))
+              : world.emitters;
+            const ems = activeEms.length > 0 ? activeEms : world.emitters;
+            let fallbackX = STAGE_W * 0.5;
+            let fallbackY = STAGE_H * 0.5;
+            if (ems.length > 0) {
+              let minEx = Infinity;
+              let maxEx = -Infinity;
+              let sumEy = 0;
+              for (const e of ems) {
+                if (e.x < minEx) minEx = e.x;
+                if (e.x > maxEx) maxEx = e.x;
+                sumEy += e.y;
+              }
+              fallbackX = (minEx + maxEx) * 0.5;
+              fallbackY = sumEy / ems.length + 115;
+            }
             const k = 1 - Math.exp(-6.0 * rawDt);
             cam.focusX += (fallbackX - cam.focusX) * k;
             cam.focusY += (fallbackY - cam.focusY) * k;
@@ -2462,7 +2725,7 @@ export const App: React.FC = () => {
           startFocusY: cameraRef.current.focusY,
         };
         dragRef.current = { kind: "none" };
-        if (followBallRef.current) setFollowBall(false);
+        userZoomOverrideRef.current = true;
         return;
       }
     }
@@ -2669,14 +2932,19 @@ export const App: React.FC = () => {
         const midY = (pts[0].y + pts[1].y) * 0.5;
         const ps = pinchStateRef.current;
         const nextZoom = Math.max(
-          0.38,
-          Math.min(2.6, ps.startZoom * (dist / ps.startDist))
+          0.28,
+          Math.min(5.0, ps.startZoom * (dist / ps.startDist))
         );
+        userZoomOverrideRef.current = true;
         cameraRef.current.zoom = nextZoom;
-        const s = vpRef.current.scale || 1;
-        cameraRef.current.focusX = ps.startFocusX - (midX - ps.startMidX) / s;
-        cameraRef.current.focusY = ps.startFocusY - (midY - ps.startMidY) / s;
-        setZoomPct(Math.round(nextZoom * 100));
+        if (!followBallRef.current) {
+          const s = vpRef.current.scale || 1;
+          cameraRef.current.focusX = ps.startFocusX - (midX - ps.startMidX) / s;
+          cameraRef.current.focusY = ps.startFocusY - (midY - ps.startMidY) / s;
+        }
+        const pct = Math.round(nextZoom * 100);
+        lastAutoZoomPctRef.current = pct;
+        setZoomPct(pct);
         return;
       }
     }
@@ -2855,7 +3123,17 @@ export const App: React.FC = () => {
     );
   }, [selectedId, mode]);
 
-  const handleCanvasWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
+  const stepManualZoom = (factor: number) => {
+    const cam = cameraRef.current;
+    const nextZoom = Math.max(0.28, Math.min(5.0, cam.zoom * factor));
+    userZoomOverrideRef.current = true;
+    cam.zoom = nextZoom;
+    const pct = Math.round(nextZoom * 100);
+    lastAutoZoomPctRef.current = pct;
+    setZoomPct(pct);
+  };
+
+  const handleCanvasWheel = (e: React.WheelEvent<HTMLElement>) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
@@ -2864,8 +3142,9 @@ export const App: React.FC = () => {
 
     const vp = vpRef.current;
     const cam = cameraRef.current;
-    const factor = Math.exp(-e.deltaY * 0.0011);
-    const nextZoom = Math.max(0.55, Math.min(3.0, cam.zoom * factor));
+    const factor = Math.exp(-e.deltaY * 0.00115);
+    const nextZoom = Math.max(0.28, Math.min(5.0, cam.zoom * factor));
+    userZoomOverrideRef.current = true;
 
     if (!followBallRef.current) {
       const wx = (localX - vp.offsetX) / vp.scale;
@@ -2882,7 +3161,9 @@ export const App: React.FC = () => {
       cam.focusY = (centerY - nextOffsetY) / nextScale;
     }
     cam.zoom = nextZoom;
-    setZoomPct(Math.round(nextZoom * 100));
+    const pct = Math.round(nextZoom * 100);
+    lastAutoZoomPctRef.current = pct;
+    setZoomPct(pct);
   };
 
   const activeMechanic = getWorldMechanic(activeWorldId);
@@ -2976,6 +3257,11 @@ export const App: React.FC = () => {
       data-active-world={activeWorldId}
       data-bar-style={activeBarStyle}
       data-world-fx={worldPhysicsEnabled ? "on" : "off"}
+      onWheel={(e) => {
+        if (shortsFrameMode && e.target === e.currentTarget) {
+          handleCanvasWheel(e);
+        }
+      }}
       style={{
         position: "relative",
         width: "100%",
@@ -3078,11 +3364,14 @@ export const App: React.FC = () => {
         }}
         zoomPct={zoomPct}
         onResetZoom={() => {
+          userZoomOverrideRef.current = false;
           const defaultZoom =
             mode === "songs"
-              ? autoFollowCycle
-                ? getSongAutoZoom(isMobileRef.current)
-                : 0.72
+              ? getSongAutoZoom(
+                  isMobileRef.current,
+                  heroLaneModeRef.current === "duet" &&
+                    (shortsFrameModeRef.current || isMobileRef.current)
+                )
               : 1;
           const ems = worldRef.current.emitters;
           const fx =
@@ -3103,7 +3392,9 @@ export const App: React.FC = () => {
                   : 220
                 : STAGE_H * 0.5,
           };
-          setZoomPct(Math.round(defaultZoom * 100));
+          const pct = Math.round(defaultZoom * 100);
+          lastAutoZoomPctRef.current = pct;
+          setZoomPct(pct);
         }}
         motionPanelOpen={motionPanelOpen}
         onToggleMotionPanel={() => {
@@ -3211,9 +3502,9 @@ export const App: React.FC = () => {
           onSaveDraft={(draft) => {
             persistPersonalSong(draft, "custom");
           }}
-          onBuildSongWorld={(world, _song, draft) => {
+          onBuildSongWorld={(world, _song, draft, originalAudio) => {
             persistPersonalSong(draft, "custom");
-            handleLoadSongWorld(world, draft.id, draft.leadVoice);
+            handleLoadSongWorld(world, draft.id, draft.leadVoice, true, originalAudio);
           }}
         />
       )}
@@ -3651,27 +3942,81 @@ export const App: React.FC = () => {
           {simSpeed === 1 ? "1.0x" : `${simSpeed}x`}
         </button>
 
-        <button
-          type="button"
-          onClick={() => {
-            setFollowBall(false);
-            setAutoFollowCycle(false);
-            followedMarbleIdRef.current = null;
-            cameraRef.current = { zoom: 1, focusX: STAGE_W * 0.5, focusY: STAGE_H * 0.5 };
-            setZoomPct(100);
-          }}
-          className="hw-btn"
-          style={{
-            padding: "4px 8px",
-            fontSize: 11.5,
-            fontFamily: "var(--font-mono)",
-            fontWeight: 600,
-            color: zoomPct !== 100 ? "#DFC18D" : "var(--slate)",
-          }}
-          title={locale === "vi" ? "Cuộn chuột để zoom · Bấm để đặt lại 100% (Phím 0)" : "Scroll to zoom · Click to reset 100% (Key 0)"}
-        >
-          {zoomPct}%
-        </button>
+        <div style={{ display: "inline-flex", alignItems: "center", gap: 2 }}>
+          <button
+            type="button"
+            onClick={() => {
+              synthEngine.unlock();
+              synthEngine.playUiTick();
+              stepManualZoom(1 / 1.18);
+            }}
+            className="hw-btn"
+            style={{
+              padding: "4px 6px",
+              fontSize: 12,
+              fontFamily: "var(--font-mono)",
+              fontWeight: 700,
+              color: "var(--ink)",
+            }}
+            title={locale === "vi" ? "Thu nhỏ (Phím -)" : "Zoom out (Key -)"}
+            aria-label={locale === "vi" ? "Thu nhỏ" : "Zoom out"}
+          >
+            −
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              userZoomOverrideRef.current = false;
+              if (mode === "songs") {
+                setFollowBall(true);
+                setAutoFollowCycle(false);
+                followedMarbleIdRef.current = null;
+              } else {
+                setFollowBall(false);
+                setAutoFollowCycle(false);
+                followedMarbleIdRef.current = null;
+                cameraRef.current = { zoom: 1, focusX: STAGE_W * 0.5, focusY: STAGE_H * 0.5 };
+                lastAutoZoomPctRef.current = 100;
+                setZoomPct(100);
+              }
+            }}
+            className="hw-btn"
+            style={{
+              padding: "4px 7px",
+              fontSize: 11.5,
+              fontFamily: "var(--font-mono)",
+              fontWeight: 600,
+              color: userZoomOverrideRef.current ? "#DFC18D" : "var(--slate)",
+            }}
+            title={
+              locale === "vi"
+                ? "Cuộn chuột hoặc bấm +/- để zoom tới 500% · Bấm để đặt lại tự động vừa khung (Phím 0)"
+                : "Scroll or click +/- to zoom up to 500% · Click to reset auto-fit (Key 0)"
+            }
+          >
+            {zoomPct}%
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              synthEngine.unlock();
+              synthEngine.playUiTick();
+              stepManualZoom(1.18);
+            }}
+            className="hw-btn"
+            style={{
+              padding: "4px 6px",
+              fontSize: 12,
+              fontFamily: "var(--font-mono)",
+              fontWeight: 700,
+              color: "var(--ink)",
+            }}
+            title={locale === "vi" ? "Phóng to gần hơn (Phím +)" : "Zoom in closer (Key +)"}
+            aria-label={locale === "vi" ? "Phóng to" : "Zoom in"}
+          >
+            +
+          </button>
+        </div>
 
         {activeSongId !== null && (
           <button
@@ -3740,6 +4085,61 @@ export const App: React.FC = () => {
                 : locale === "vi"
                   ? "Full"
                   : "Full"}
+          </button>
+        )}
+
+        {mode === "songs" && activeBackingMode !== null && (
+          <button
+            type="button"
+            onClick={() => {
+              synthEngine.unlock();
+              synthEngine.playUiTick();
+              const order: OriginalAudioMode[] = [
+                "original_only",
+                "original_asmr",
+                "synth_only",
+              ];
+              const nextMode =
+                order[(order.indexOf(activeBackingMode) + 1) % order.length];
+              activeBackingModeRef.current = nextMode;
+              setActiveBackingMode(nextMode);
+              synthEngine.setBackingTrackMode(nextMode);
+              if (nextMode !== "synth_only") {
+                backingRestartFlagRef.current = true;
+              }
+              if (activeSongIdRef.current) {
+                void updateOriginalAudioModeLocal(activeSongIdRef.current, nextMode);
+              }
+            }}
+            className={`hw-btn ${activeBackingMode !== "synth_only" ? "is-selected" : ""}`}
+            style={{
+              padding: "4px 8px",
+              fontSize: 11,
+              fontWeight: 600,
+              color:
+                activeBackingMode === "original_only"
+                  ? "#F3D39B"
+                  : activeBackingMode === "original_asmr"
+                    ? "#9AE6B4"
+                    : undefined,
+            }}
+            title={
+              locale === "vi"
+                ? "Đổi chế độ tiếng cho bài nhập gốc: Chỉ nhạc gốc -> Nhạc gốc + gõ nhẹ -> Chỉ nhạc cụ game"
+                : "Cycle audio mode for imported track: Original Only -> Original + Soft Tap -> Game Synth"
+            }
+          >
+            {activeBackingMode === "original_only"
+              ? locale === "vi"
+                ? "Nhạc gốc"
+                : "Orig Audio"
+              : activeBackingMode === "original_asmr"
+                ? locale === "vi"
+                  ? "Gốc + Gõ"
+                  : "Orig + Tap"
+                : locale === "vi"
+                  ? "Nhạc game"
+                  : "Game Synth"}
           </button>
         )}
 

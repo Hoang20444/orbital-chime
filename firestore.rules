@@ -241,7 +241,7 @@ service cloud.firestore {
         allow get: if isVerifiedOwner(userId)
           && isValidId(userId)
           && isValidId(songId)
-          && existing().ownerId == request.auth.uid;
+          && (resource == null || existing().ownerId == request.auth.uid);
 
         allow list: if isVerifiedOwner(userId)
           && isValidId(userId)

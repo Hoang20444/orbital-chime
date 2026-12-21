@@ -1275,7 +1275,7 @@ function tryPlaceMidSongDualRail(
           endX: m.x,
           yErr,
         };
-        if (targetEndY === undefined || yErr <= 95) {
+        if (targetEndY === undefined || yErr <= 42) {
           return {
             bar: candResult.bar,
             rails: candResult.rails,
@@ -1945,7 +1945,7 @@ function tryPlaceChainedDualRails(
                     endX: m3.x,
                     yErr: yErr3,
                   };
-                  if (targetEndY === undefined || yErr3 <= 135) {
+                  if (targetEndY === undefined || yErr3 <= 48) {
                     return {
                       bar: candRes3.bar,
                       rails: candRes3.rails,
@@ -1989,7 +1989,7 @@ function tryPlaceChainedDualRails(
             endX: m.x,
             yErr,
           };
-          if (targetEndY === undefined || yErr <= 115) {
+          if (targetEndY === undefined || yErr <= 42) {
             return {
               bar: candRes.bar,
               rails: candRes.rails,
@@ -2192,7 +2192,7 @@ function buildChainSculpture(
       const isLongRest = totalBridgeTicks >= 165;
       const aboveMasterTimeline =
         masterTimeline !== undefined &&
-        curState.y < sampleMasterTimelineY(masterTimeline, note.beat) - 110;
+        curState.y < sampleMasterTimelineY(masterTimeline, note.beat) - 68;
       const canPlaceHere =
         !aboveMasterTimeline &&
         (maxMidRails <= 12
@@ -2205,25 +2205,21 @@ function buildChainSculpture(
         ? sampleMasterTimelineY(masterTimeline, nextReal.beat)
         : multiChain
           ? curState.y +
-          dtBridgeBeats * Math.max(44, yPerBeat * 1.45 * Math.sqrt(Math.max(0.55, fallSpeedScale)))
+          dtBridgeBeats * Math.max(44, yPerBeat * 1.18 * Math.sqrt(Math.max(0.55, fallSpeedScale)))
           : undefined;
       const singleRailMaxYErr = masterTimeline
         ? compactDuet
-          ? 140
-          : 255
+          ? 74
+          : 82
         : multiChain
-          ? 245
+          ? 105
           : undefined;
       const chainedRailMaxYErr = masterTimeline
-        ? compactDuet
-          ? totalBridgeTicks >= 240
-            ? 230
-            : 155
-          : totalBridgeTicks >= 240
-            ? 300
-            : 245
+        ? totalBridgeTicks >= 240
+          ? 112
+          : 84
         : multiChain
-          ? 280
+          ? 125
           : undefined;
 
       if (canPlaceHere && totalBridgeTicks >= 42 && totalBridgeTicks <= 480) {
@@ -2323,13 +2319,51 @@ function buildChainSculpture(
     let halfLen = baseBarLen * 0.5;
 
     if (i < waypoints.length - 1) {
-      const nextNote = waypoints[i + 1];
-      const nextTargetTick = Math.round(nextNote.beat / beatPerTick) + SONG_LEAD_IN_TICKS;
+      let nextNote = waypoints[i + 1];
+      let nextTargetTick = Math.round(nextNote.beat / beatPerTick) + SONG_LEAD_IN_TICKS;
       dtTicks = Math.max(8, nextTargetTick - curTick);
 
-      const dtSec = dtTicks * FIXED_DT;
-      const arcDropBudget = 0.5 * effectiveGravity * dtSec * dtSec;
-      const dtBeat = nextNote.beat - note.beat;
+      let dtSec = dtTicks * FIXED_DT;
+      let arcDropBudget = 0.5 * effectiveGravity * dtSec * dtSec;
+      let dtBeat = nextNote.beat - note.beat;
+
+      // Parallel-row safeguard: if a secondary chain has an unbridged long rest (> 1.45s) where
+      // Newtonian free fall would force the marble to either soar high above or plummet far below
+      // Chain 0's horizontal row, insert evenly spaced silent bounce steps so all marbles stay side-by-side!
+      if (masterTimeline && dtSec > 1.42) {
+        const targetNextY = sampleMasterTimelineY(masterTimeline, nextNote.beat);
+        const reqDrop = targetNextY - curState.y;
+        const maxSafeSingleHopDrop = Math.max(260, 315 * dtSec);
+        if (arcDropBudget - reqDrop > maxSafeSingleHopDrop) {
+          const segs = Math.max(2, Math.ceil(dtSec / 0.98));
+          const inserts: WaypointNote[] = [];
+          const insertXs: number[] = [];
+          const midLaneX = (minBound + maxBound) * 0.5;
+          for (let s = 1; s < segs; s++) {
+            const frac = s / segs;
+            inserts.push({
+              ...note,
+              beat: round4(note.beat + dtBeat * frac),
+              silent: true,
+              pieceKind: "bar",
+            });
+            insertXs.push(
+              round2(
+                midLaneX + (s % 2 === 1 ? 1 : -1) * Math.min(72, (maxBound - minBound) * 0.24)
+              )
+            );
+          }
+          waypoints.splice(i + 1, 0, ...inserts);
+          xs.splice(i + 1, 0, ...insertXs);
+          nextNote = waypoints[i + 1];
+          nextTargetTick = Math.round(nextNote.beat / beatPerTick) + SONG_LEAD_IN_TICKS;
+          dtTicks = Math.max(8, nextTargetTick - curTick);
+          dtSec = dtTicks * FIXED_DT;
+          arcDropBudget = 0.5 * effectiveGravity * dtSec * dtSec;
+          dtBeat = nextNote.beat - note.beat;
+        }
+      }
+
       const isRapid16th = dtBeat <= 0.35;
       const corridorW = maxBound - minBound;
 
@@ -2492,16 +2526,16 @@ function buildChainSculpture(
 
       if (masterTimeline) {
         // Lock parallel chain's vertical height closely onto Chain 0's beat->Y master timeline
-        // while allowing lively upward parabolic arches across long rests without silent guide bars.
+        // while staying strictly within physically feasible bounce bounds (no upside-down bars or upper-bar clips).
         const desiredMasterY = sampleMasterTimelineY(masterTimeline, nextNote.beat);
         const desiredSyncDy = Math.round(desiredMasterY - curState.y);
         const maxSyncUpSpeed = Math.round(
-          (dtBeat >= 1.1 ? 285 : 245) / Math.max(0.72, Math.min(1.15, barSpacingScale))
+          (dtBeat >= 1.0 ? 315 : 265) / Math.max(0.75, Math.min(1.15, barSpacingScale))
         );
         const minSyncApexDy = Math.round(arcDropBudget - maxSyncUpSpeed * dtSec);
         const railExitFloor =
           barsSinceRail === 0 && dtBeat >= 0.7
-            ? Math.round(38 * Math.min(1, barSpacingScale))
+            ? Math.round(36 * Math.min(1, barSpacingScale))
             : floorDy;
         const baseFloor =
           maxPhysicalDy > floorDy
@@ -2509,7 +2543,7 @@ function buildChainSculpture(
             : floorDy;
         const syncCeil =
           maxPhysicalDy > baseFloor
-            ? Math.min(maxPhysicalDy, Math.max(230, Math.round(arcDropBudget * 1.45)))
+            ? Math.min(maxPhysicalDy, Math.max(240, Math.round(arcDropBudget * 1.55)))
             : baseFloor;
         const syncFloor = Math.min(syncCeil, Math.max(baseFloor, minSyncApexDy));
         targetDy = Math.max(syncFloor, Math.min(syncCeil, desiredSyncDy));

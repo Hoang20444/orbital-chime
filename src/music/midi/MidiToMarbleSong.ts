@@ -206,22 +206,6 @@ export function convertDraftToMarbleSong(draft: CustomSongDraft): MarbleSongDef 
   }
 
   const activeGroups: GroupEntry[] = [];
-  if (bassGroups.length > 0) {
-    activeGroups.push({
-      id: "bass",
-      kind: "bass",
-      notes: bassGroups[0],
-      defaultInstrument: draft.bassVoice,
-    });
-  }
-  if (harmonyGroups.length > 0) {
-    activeGroups.push({
-      id: "harmony",
-      kind: "harmony",
-      notes: harmonyGroups[0],
-      defaultInstrument: harmonyVoice,
-    });
-  }
   melGroups.slice(0, 2).forEach((g, idx) => {
     activeGroups.push({
       id: idx === 0 ? "melody" : `melody_${idx}`,
@@ -230,12 +214,28 @@ export function convertDraftToMarbleSong(draft: CustomSongDraft): MarbleSongDef 
       defaultInstrument: draft.leadVoice,
     });
   });
+  if (bassGroups.length > 0) {
+    activeGroups.push({
+      id: "bass",
+      kind: "bass",
+      notes: bassGroups[0],
+      defaultInstrument: draft.bassVoice,
+    });
+  }
   if (drumGroups.length > 0) {
     activeGroups.push({
       id: "perc",
       kind: "drum",
       notes: drumGroups[0],
       defaultInstrument: "bass",
+    });
+  }
+  if (harmonyGroups.length > 0) {
+    activeGroups.push({
+      id: "harmony",
+      kind: "harmony",
+      notes: harmonyGroups[0],
+      defaultInstrument: harmonyVoice,
     });
   } else if (harmonyGroups.length > 1 && activeGroups.length < 5) {
     // On fast solo-piano tracks with no drums, allow a 2nd harmony dancer ball!
@@ -262,16 +262,18 @@ export function convertDraftToMarbleSong(draft: CustomSongDraft): MarbleSongDef 
     });
   }
 
-  // Separate non-overlapping vertical gravity-zigzag lanes per musical role
+  // Separate non-overlapping vertical gravity-zigzag lanes packed cleanly around x=500
+  // so all parallel marbles always stay clearly visible side-by-side on one row in one screen
   const laneCount = Math.max(1, activeGroups.length);
-  const laneGap = laneCount >= 4 ? 64 : 72;
-  const totalW = laneCount >= 4 ? 1760 : 1520;
-  const startOriginX = laneCount >= 4 ? -280 : -250;
+  const laneGap = laneCount >= 4 ? 36 : laneCount === 3 ? 44 : 48;
+  const totalW =
+    laneCount >= 4 ? 1040 : laneCount === 3 ? 860 : laneCount === 2 ? 620 : 420;
+  const startOriginX = Math.round(500 - totalW * 0.5);
   const laneW = (totalW - laneGap * (laneCount - 1)) / laneCount;
   const chains: SongPhraseChain[] = activeGroups.map((g, idx) => {
     const minX = Math.round(startOriginX + idx * (laneW + laneGap));
     const maxX = Math.round(minX + laneW);
-    const startX = Math.round(minX + Math.min(72, laneW * 0.18));
+    const startX = Math.round(minX + Math.min(64, laneW * 0.22));
     return {
       id: g.id,
       trackChannel: `lane_${g.id}`,
@@ -279,9 +281,9 @@ export function convertDraftToMarbleSong(draft: CustomSongDraft): MarbleSongDef 
       startX,
       maxX,
       startY: 132,
-      stepX: Math.round(Math.min(136, Math.max(104, laneW * 0.34))),
+      stepX: Math.round(Math.min(118, Math.max(84, laneW * 0.36))),
       dropPerHit: 46,
-      barLen: g.kind === "bass" ? 72 : g.kind === "harmony" ? 58 : 62,
+      barLen: g.kind === "bass" ? 66 : g.kind === "harmony" ? 56 : 60,
       defaultInstrument: g.defaultInstrument,
       notes: g.notes,
     };

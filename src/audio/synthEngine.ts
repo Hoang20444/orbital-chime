@@ -1,4 +1,8 @@
 import type { MaterialType, ScaleId } from "../engine/types.ts";
+import type {
+  LoadedOriginalAudio,
+  OriginalAudioMode,
+} from "../music/originalAudioStore.ts";
 import type { BackgroundThemeId } from "../theme/backgroundThemes.ts";
 import { planWorldMusicalAccents } from "../theme/worldMechanics.ts";
 import { InstrumentManager, type AudioStats } from "./InstrumentManager.ts";
@@ -252,6 +256,32 @@ class SynthEngineFacade {
   public auditionDrum(drum: DrumId, velocity: number): void {
     this.unlock();
     this.manager.playDrum(drum, { velocity });
+  }
+
+  public setBackingTrack(track: LoadedOriginalAudio | null): void {
+    this.manager.setBackingTrack(track);
+  }
+
+  public getBackingTrack(): LoadedOriginalAudio | null {
+    return this.manager.getBackingTrack();
+  }
+
+  public setBackingTrackMode(mode: OriginalAudioMode): void {
+    this.manager.setBackingTrackMode(mode);
+  }
+
+  public stopBackingTrack(): void {
+    this.manager.stopBackingTrack();
+  }
+
+  public syncBackingTrack(params: {
+    isPlaying: boolean;
+    songElapsedSec: number;
+    leadInSec: number;
+    simSpeed: number;
+    forceRestart?: boolean;
+  }): void {
+    this.manager.syncBackingTrack(params);
   }
 }
 
