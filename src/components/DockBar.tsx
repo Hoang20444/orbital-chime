@@ -22,12 +22,12 @@ interface DockBarProps {
   shareCopied: boolean;
   showTip: boolean;
   followBall: boolean;
-  onToggleFollowBall: () => void;
-  autoFollowCycle: boolean;
-  onToggleAutoFollow: () => void;
+  followMode: "center" | "single";
+  onSetFollowMode: (mode: "center" | "single") => void;
   canCycleMarble: boolean;
-  isLockedSingleMarble: boolean;
   onCycleMarble: () => void;
+  loopSong: boolean;
+  onToggleLoopSong: () => void;
   onOpenGallery: () => void;
   activeBgAccentHex: string;
   onOpenStyleModal: () => void;
@@ -279,12 +279,12 @@ export const DockBar: React.FC<DockBarProps> = ({
   shareCopied,
   showTip,
   followBall,
-  onToggleFollowBall,
-  autoFollowCycle,
-  onToggleAutoFollow,
+  followMode,
+  onSetFollowMode,
   canCycleMarble,
-  isLockedSingleMarble,
   onCycleMarble,
+  loopSong,
+  onToggleLoopSong,
   onOpenGallery,
   activeBgAccentHex,
   onOpenStyleModal,
@@ -334,57 +334,42 @@ export const DockBar: React.FC<DockBarProps> = ({
             <div className="mobile-dock-scroll" style={{ justifyContent: "flex-end", gap: 4 }}>
               <button
                 type="button"
-                onClick={onToggleFollowBall}
-                className={`hw-btn ${followBall ? "is-selected" : ""}`}
+                onClick={() => onSetFollowMode("center")}
+                className={`hw-btn ${followBall && followMode === "center" ? "is-selected" : ""}`}
                 style={{
                   padding: "0 8px",
                   height: 40,
                   fontSize: 11.5,
                   fontWeight: 600,
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 4,
                   whiteSpace: "nowrap",
+                  color: followBall && followMode === "center" ? "#E8CFA4" : undefined,
                 }}
               >
-                <span
-                  style={{
-                    width: 6,
-                    height: 6,
-                    borderRadius: "50%",
-                    backgroundColor: followBall ? "#D5BE97" : "var(--slate)",
-                  }}
-                />
-                <span>{locale === "vi" ? "Theo bóng" : "Follow"}</span>
+                {locale === "vi" ? "Căn giữa" : "Center"}
               </button>
 
-              {followBall && canCycleMarble && (
-                <button
-                  type="button"
-                  onClick={onToggleAutoFollow}
-                  className={`hw-btn ${autoFollowCycle ? "is-selected" : ""}`}
-                  style={{
-                    padding: "0 8px",
-                    height: 40,
-                    fontSize: 11.5,
-                    fontWeight: 600,
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 4,
-                    whiteSpace: "nowrap",
-                    color: autoFollowCycle ? "#E8CFA4" : undefined,
-                  }}
-                >
-                  <span>{locale === "vi" ? "Luân phiên" : "Auto"}</span>
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => onSetFollowMode("single")}
+                className={`hw-btn ${followBall && followMode === "single" ? "is-selected" : ""}`}
+                style={{
+                  padding: "0 8px",
+                  height: 40,
+                  fontSize: 11.5,
+                  fontWeight: 600,
+                  whiteSpace: "nowrap",
+                  color: followBall && followMode === "single" ? "#E8CFA4" : undefined,
+                }}
+              >
+                {locale === "vi" ? "1 Bóng" : "1 Ball"}
+              </button>
 
-              {followBall && canCycleMarble && (
+              {followBall && followMode === "single" && canCycleMarble && (
                 <button
                   type="button"
                   onClick={onCycleMarble}
-                  className={`hw-btn ${!autoFollowCycle && isLockedSingleMarble ? "is-selected" : ""}`}
-                  aria-label={locale === "vi" ? "Đổi bóng theo dõi" : "Cycle tracked marble"}
+                  className="hw-btn"
+                  aria-label={locale === "vi" ? "Đổi bóng theo dõi" : "Switch tracked marble"}
                   style={{
                     width: 34,
                     height: 40,
@@ -395,6 +380,30 @@ export const DockBar: React.FC<DockBarProps> = ({
                   }}
                 >
                   ↻
+                </button>
+              )}
+
+              {mode === "songs" && (
+                <button
+                  type="button"
+                  onClick={onToggleLoopSong}
+                  className={`hw-btn ${loopSong ? "is-selected" : ""}`}
+                  style={{
+                    padding: "0 8px",
+                    height: 40,
+                    fontSize: 11.5,
+                    fontWeight: 600,
+                    whiteSpace: "nowrap",
+                    color: loopSong ? "#E8CFA4" : "#A1A1AA",
+                  }}
+                >
+                  {locale === "vi"
+                    ? loopSong
+                      ? "Lặp: Bật"
+                      : "Lặp: Tắt"
+                    : loopSong
+                      ? "Replay: On"
+                      : "Replay: Off"}
                 </button>
               )}
 

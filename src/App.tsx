@@ -330,6 +330,7 @@ export const App: React.FC = () => {
   const [scaleId, setScaleId] = useState<ScaleId>(DEFAULT_SONG.scaleId);
   const [bpm, setBpm] = useState(DEFAULT_SONG.bpm);
   const [followBall, setFollowBall] = useState(true);
+  const [followMode, setFollowMode] = useState<"center" | "single">("center");
   const [autoFollowCycle, setAutoFollowCycle] = useState(false);
   const [cinematicCam, setCinematicCam] = useState(false);
   const [cinemaMode, setCinemaMode] = useState(false);
@@ -376,6 +377,14 @@ export const App: React.FC = () => {
       return window.localStorage.getItem("orbital_chime_autonext_v1") === "1";
     } catch {
       return false;
+    }
+  });
+  const [loopSong, setLoopSong] = useState<boolean>(() => {
+    try {
+      const saved = window.localStorage.getItem("orbital_chime_loop_song_v1");
+      return saved === null ? true : saved === "1";
+    } catch {
+      return true;
     }
   });
   const [stemMixerOpen, setStemMixerOpen] = useState(false);
@@ -445,8 +454,11 @@ export const App: React.FC = () => {
   cinematicCamRef.current = cinematicCam;
   const favoriteIdsRef = useRef(favoriteIds);
   favoriteIdsRef.current = favoriteIds;
+  const songFinishedRef = useRef<boolean>(false);
   const autoNextRef = useRef(autoNext);
   autoNextRef.current = autoNext;
+  const loopSongRef = useRef(loopSong);
+  loopSongRef.current = loopSong;
   const stemStatesRef = useRef(stemStates);
   stemStatesRef.current = stemStates;
   const cinemaModeRef = useRef(cinemaMode);
@@ -505,6 +517,9 @@ export const App: React.FC = () => {
     Math.round(getSongAutoZoom(isMobile, initialDuetPortrait) * 100)
   );
   const followBallRef = useRef(followBall);
+  const followModeRef = useRef(followMode);
+  followModeRef.current = followMode;
+  const singleFollowLaneIdxRef = useRef(0);
   const autoFollowCycleRef = useRef(autoFollowCycle);
   autoFollowCycleRef.current = autoFollowCycle;
   const autoFollowTimerRef = useRef(0);
@@ -975,6 +990,7 @@ export const App: React.FC = () => {
       autoFollowLaneIdxRef.current = 0;
       setStemStates({});
       songElapsedTicksRef.current = 0;
+      songFinishedRef.current = false;
       autoNextTriggeringRef.current = false;
       const matchedBuiltIn = MARBLE_SONGS.find((s) => s.id === songId);
       const matchedCustom = matchedBuiltIn
@@ -1103,6 +1119,7 @@ export const App: React.FC = () => {
         autoFollowTimerRef.current = 0;
         autoFollowLaneIdxRef.current = 0;
         songElapsedTicksRef.current = 0;
+        songFinishedRef.current = false;
         songTotalTicksRef.current = computeSongOneLoopTicks(songDef.loopBeats, rebuilt.bpm);
         synthEngine.stopBackingTrack();
         backingRestartFlagRef.current = true;
@@ -1191,6 +1208,14 @@ export const App: React.FC = () => {
       // Ignore storage errors
     }
   }, [autoNext]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem("orbital_chime_loop_song_v1", loopSong ? "1" : "0");
+    } catch {
+      // Ignore storage errors
+    }
+  }, [loopSong]);
 
   useEffect(() => {
     synthEngine.setReverbAmount(reverbAmount);
@@ -1593,8 +1618,23 @@ export const App: React.FC = () => {
         r.charge = 0;
       });
       songElapsedTicksRef.current = 0;
+      songFinishedRef.current = false;
       synthEngine.stopBackingTrack();
     } else {
+      if (songFinishedRef.current) {
+        worldRef.current.marbles = [];
+        worldRef.current.beatClock = 0;
+        worldRef.current.allChargedTimer = 0;
+        worldRef.current.emitters.forEach((e) => {
+          e.nextEmitBeat = e.phaseOffset;
+        });
+        worldRef.current.rings.forEach((r) => {
+          r.charge = 0;
+        });
+        songElapsedTicksRef.current = 0;
+        songFinishedRef.current = false;
+        followedMarbleIdRef.current = null;
+      }
       setShowTip(false);
       backingRestartFlagRef.current = true;
     }
@@ -1646,49 +1686,76 @@ export const App: React.FC = () => {
     window.setTimeout(() => setShareCopied(false), 1800);
   }, []);
 
+  const handleSelectFollowMode = useCallback(
+    (nextMode: "center" | "single") => {
+      synthEngine.unlock();
+      synthEngine.playUiTick();
+      setFollowBall(true);
+      setAutoFollowCycle(false);
+      setFollowMode(nextMode);
+      followModeRef.current = nextMode;
+      autoFollowTimerRef.current = 0;
+      if (nextMode === "center") {
+        followedMarbleIdRef.current = null;
+        userZoomOverrideRef.current = false;
+      } else {
+        const marbles = worldRef.current.marbles;
+        if (marbles.length > 0) {
+          const ordered = [...marbles].sort((a, b) => a.id - b.id);
+          const idx = singleFollowLaneIdxRef.current % ordered.length;
+          followedMarbleIdRef.current = ordered[idx].id;
+        } else {
+          followedMarbleIdRef.current = null;
+        }
+        if (!userZoomOverrideRef.current && cameraRef.current.zoom < 1.15) {
+          const targetZoom = getSongAutoZoom(isMobileRef.current);
+          cameraRef.current.zoom = targetZoom;
+          const pct = Math.round(targetZoom * 100);
+          lastAutoZoomPctRef.current = pct;
+          setZoomPct(pct);
+        }
+      }
+      syncUi();
+    },
+    [syncUi]
+  );
+
   const handleCycleMarble = useCallback(() => {
     const world = worldRef.current;
     const marbles = world.marbles;
     autoFollowTimerRef.current = 0;
+    setFollowBall(true);
+    setAutoFollowCycle(false);
+    setFollowMode("single");
+    followModeRef.current = "single";
 
-    if (autoFollowCycleRef.current) {
-      let maxPieceY = STAGE_H;
-      for (const b of world.bars) {
-        if (b.ay > maxPieceY) maxPieceY = b.ay;
-        if (b.by > maxPieceY) maxPieceY = b.by;
-      }
-      for (const r of world.rails) {
-        if (r.y > maxPieceY) maxPieceY = r.y;
-      }
-      const activeMarbles = marbles.filter((m) => m.y <= maxPieceY + 75);
-      const pool = activeMarbles.length > 0 ? activeMarbles : marbles;
-      if (pool.length === 0) {
-        followedMarbleIdRef.current = null;
-        syncUi();
-        return;
-      }
-      const lead = pool[pool.length - 1];
-      const orderedWave = pool
-        .filter((m) => Math.abs(m.y - lead.y) <= 460)
-        .sort((a, b) => a.id - b.id);
-      if (orderedWave.length === 0) {
-        followedMarbleIdRef.current = null;
-      } else {
-        const curIdx = orderedWave.findIndex((m) => m.id === followedMarbleIdRef.current);
-        const nextIdx = curIdx >= 0 ? (curIdx + 1) % orderedWave.length : 0;
-        followedMarbleIdRef.current = orderedWave[nextIdx].id;
-        autoFollowLaneIdxRef.current = nextIdx;
-      }
+    let maxPieceY = STAGE_H;
+    for (const b of world.bars) {
+      if (b.ay > maxPieceY) maxPieceY = b.ay;
+      if (b.by > maxPieceY) maxPieceY = b.by;
+    }
+    for (const r of world.rails) {
+      if (r.y > maxPieceY) maxPieceY = r.y;
+    }
+    const activeMarbles = marbles.filter((m) => m.y <= maxPieceY + 75);
+    const pool = activeMarbles.length > 0 ? activeMarbles : marbles;
+    if (pool.length === 0) {
+      followedMarbleIdRef.current = null;
       syncUi();
       return;
     }
-
-    if (followedMarbleIdRef.current === null) {
-      followedMarbleIdRef.current = marbles[0]?.id ?? null;
+    const lead = pool[pool.length - 1];
+    const orderedWave = pool
+      .filter((m) => Math.abs(m.y - lead.y) <= 460)
+      .sort((a, b) => a.id - b.id);
+    if (orderedWave.length === 0) {
+      followedMarbleIdRef.current = null;
     } else {
-      const idx = marbles.findIndex((m) => m.id === followedMarbleIdRef.current);
-      followedMarbleIdRef.current =
-        idx >= 0 && idx + 1 < marbles.length ? marbles[idx + 1].id : null;
+      const curIdx = orderedWave.findIndex((m) => m.id === followedMarbleIdRef.current);
+      const nextIdx = curIdx >= 0 ? (curIdx + 1) % orderedWave.length : 0;
+      followedMarbleIdRef.current = orderedWave[nextIdx].id;
+      singleFollowLaneIdxRef.current = nextIdx;
+      autoFollowLaneIdxRef.current = nextIdx;
     }
     syncUi();
   }, [syncUi]);
@@ -1912,16 +1979,23 @@ export const App: React.FC = () => {
       let loopedBackToZero = false;
 
       while (accumulator >= FIXED_DT) {
+        const allowRepeatEmit =
+          modeRef.current !== "songs" ||
+          activeSongIdRef.current === null ||
+          loopSongRef.current ||
+          autoNextRef.current;
         const events = stepFixed(world, isPlayingRef.current, {
           worldId: currentWorldId,
           worldPhysicsEnabled: useWorldFx,
           worldPulseEnergy: reactive.energy,
+          allowRepeatEmit,
         });
         const eventWhen =
           baseAudioTime > 0 ? baseAudioTime + tickStep * FIXED_DT : undefined;
         tickStep++;
         accumulator -= FIXED_DT;
 
+        let stoppedAtSongEnd = false;
         if (isPlayingRef.current && activeSongIdRef.current !== null && modeRef.current === "songs") {
           songElapsedTicksRef.current += 1;
           const totalTicks = Math.max(120, songTotalTicksRef.current);
@@ -1936,11 +2010,44 @@ export const App: React.FC = () => {
               window.setTimeout(() => {
                 advanceAutoNextRef.current();
               }, 0);
+            } else if (!loopSongRef.current) {
+              // Let all marbles finish hitting the final bars and fall cleanly off the bottom
+              // before resetting back to the top emitters ready for the next Play.
+              const drained =
+                world.marbles.length === 0 ||
+                songElapsedTicksRef.current >= totalTicks + 720;
+              if (drained) {
+                world.marbles = [];
+                world.beatClock = 0;
+                world.allChargedTimer = 0;
+                world.emitters.forEach((e) => {
+                  e.nextEmitBeat = e.phaseOffset;
+                });
+                world.rings.forEach((r) => {
+                  r.charge = 0;
+                });
+                songElapsedTicksRef.current = 0;
+                songFinishedRef.current = false;
+                followedMarbleIdRef.current = null;
+                autoFollowTimerRef.current = 0;
+                if (!followBallRef.current) {
+                  followBallRef.current = true;
+                  setFollowBall(true);
+                }
+                isPlayingRef.current = false;
+                setIsPlaying(false);
+                synthEngine.stopBackingTrack();
+                stoppedAtSongEnd = true;
+              }
             } else {
               songElapsedTicksRef.current = songElapsedTicksRef.current % totalTicks;
               loopedBackToZero = true;
             }
           }
+        }
+        if (stoppedAtSongEnd) {
+          accumulator = 0;
+          break;
         }
 
         const currentStems = stemStatesRef.current;
@@ -2204,18 +2311,25 @@ export const App: React.FC = () => {
                   autoFollowTimerRef.current = 0;
                 }
               }
-            } else if (followedMarbleIdRef.current !== null) {
-              const lockedTarget =
-                marbles.find((m) => m.id === followedMarbleIdRef.current) ?? null;
-              if (!lockedTarget) {
-                followedMarbleIdRef.current = null;
-                useEnsembleRowFrame = true;
-              } else {
+            } else if (followModeRef.current === "single") {
+              // Single-Ball Follow mode: lock strictly onto ONE marble (switches cleanly on new wave)
+              let lockedTarget =
+                followedMarbleIdRef.current !== null
+                  ? marbles.find((m) => m.id === followedMarbleIdRef.current) ?? null
+                  : null;
+              if (!lockedTarget && orderedWave.length > 0) {
+                const idx = singleFollowLaneIdxRef.current % orderedWave.length;
+                lockedTarget = orderedWave[idx];
+                followedMarbleIdRef.current = lockedTarget.id;
+              }
+              if (lockedTarget) {
                 singleTarget = lockedTarget;
+              } else {
+                useEnsembleRowFrame = true;
               }
             } else {
-              // Default Ensemble Parallel Row mode: keep ALL active parallel marbles
-              // visible side-by-side on the same horizontal row in one single screen!
+              // Center Frame mode: keep camera horizontally centered across all active parallel marbles
+              followedMarbleIdRef.current = null;
               useEnsembleRowFrame = true;
             }
 
@@ -2252,7 +2366,8 @@ export const App: React.FC = () => {
               const tx = orderedWave.length > 1
                 ? liveMidX * 0.65 + corridorMidX * 0.35
                 : liveMidX;
-              const ty = avgY + Math.max(-10, Math.min(20, avgVy * 0.04));
+              const rawTy = avgY + Math.max(-10, Math.min(20, avgVy * 0.04));
+              const ty = Math.min(rawTy, maxPieceY + 45);
               const kx = 1 - Math.exp(-6.0 * rawDt);
               const ky = 1 - Math.exp(-8.5 * rawDt);
               cam.focusX += (tx - cam.focusX) * kx;
@@ -2303,10 +2418,11 @@ export const App: React.FC = () => {
             } else if (singleTarget) {
               // Single-marble focus (Auto-cycle or manually clicked ball)
               const tx = singleTarget.prevX + (singleTarget.x - singleTarget.prevX) * alpha;
-              const ty =
+              const rawTy =
                 singleTarget.prevY +
                 (singleTarget.y - singleTarget.prevY) * alpha +
                 Math.max(-10, Math.min(20, singleTarget.vy * 0.04));
+              const ty = Math.min(rawTy, maxPieceY + 45);
               const kx = 1 - Math.exp(-7.5 * rawDt);
               const ky = 1 - Math.exp(-8.5 * rawDt);
               cam.focusX += (tx - cam.focusX) * kx;
@@ -2487,12 +2603,13 @@ export const App: React.FC = () => {
         // Update hairline song progress bar & clock text directly on DOM (zero React re-renders!)
         if (activeSongIdRef.current !== null && modeRef.current === "songs") {
           const totalTicks = Math.max(120, songTotalTicksRef.current);
-          const ratio = Math.max(0, Math.min(1, songElapsedTicksRef.current / totalTicks));
+          const clampedTicks = Math.min(songElapsedTicksRef.current, totalTicks);
+          const ratio = Math.max(0, Math.min(1, clampedTicks / totalTicks));
           if (progressFillRef.current) {
             progressFillRef.current.style.transform = `scaleX(${ratio.toFixed(4)})`;
           }
           if (songTimeTextRef.current) {
-            const elapsedSec = Math.max(0, Math.floor(songElapsedTicksRef.current * FIXED_DT));
+            const elapsedSec = Math.max(0, Math.floor(clampedTicks * FIXED_DT));
             const totalSec = Math.max(1, Math.round(totalTicks * FIXED_DT));
             const key = `${elapsedSec}/${totalSec}`;
             if (key !== lastTimeReadoutKeyRef.current) {
@@ -2742,6 +2859,8 @@ export const App: React.FC = () => {
       );
       if (clickedMarble) {
         setAutoFollowCycle(false);
+        setFollowMode("single");
+        followModeRef.current = "single";
         followedMarbleIdRef.current = clickedMarble.id;
         syncUi();
         return;
@@ -3805,109 +3924,70 @@ export const App: React.FC = () => {
           </button>
         )}
 
-        <button
-          type="button"
-          onClick={() => {
-            synthEngine.unlock();
-            synthEngine.playUiTick();
-            setFollowBall((v) => !v);
-          }}
-          className={`hw-btn ${followBall ? "is-selected" : ""}`}
-          style={{
-            padding: "4px 9px",
-            fontSize: 11.5,
-            fontWeight: 600,
-            display: "flex",
-            alignItems: "center",
-            gap: 5,
-          }}
-          title={locale === "vi" ? "Theo dõi bóng ở giữa màn hình (Phím F)" : "Follow ball in center (Key F)"}
-        >
-          <span
-            style={{
-              width: 7,
-              height: 7,
-              borderRadius: "50%",
-              backgroundColor: followBall ? "#D5BE97" : "var(--slate)",
-              boxShadow: followBall ? "0 0 6px rgba(213, 190, 151, 0.6)" : "none",
-              display: "inline-block",
-            }}
-          />
-          <span>{locale === "vi" ? "Theo dõi bóng" : "Follow Ball"}</span>
-        </button>
-
-        {followBall &&
-          (worldRef.current.emitters.length > 1 ||
-            worldRef.current.marbles.length > 1 ||
-            followedMarbleIdRef.current !== null) && (
-            <button
-              type="button"
-              onClick={() => {
-                synthEngine.unlock();
-                synthEngine.playUiTick();
-                setAutoFollowCycle((prev) => {
-                  const next = !prev;
-                  if (next) {
-                    autoFollowTimerRef.current = 0;
-                    autoFollowLaneIdxRef.current = 0;
-                    if (cameraRef.current.zoom < 1.05) {
-                      const targetZoom = getSongAutoZoom(isMobileRef.current);
-                      cameraRef.current.zoom = targetZoom;
-                      setZoomPct(Math.round(targetZoom * 100));
-                    }
-                  } else {
-                    followedMarbleIdRef.current = null;
-                    if (modeRef.current === "songs" && cameraRef.current.zoom > 0.9) {
-                      cameraRef.current.zoom = 0.72;
-                      setZoomPct(72);
-                    }
-                  }
-                  return next;
-                });
-              }}
-              className={`hw-btn ${autoFollowCycle ? "is-selected" : ""}`}
-              style={{
-                padding: "4px 8px",
-                fontSize: 11.5,
-                fontWeight: 600,
-                display: "flex",
-                alignItems: "center",
-                gap: 4,
-                color: autoFollowCycle ? "#E8CFA4" : undefined,
-              }}
-              title={
-                locale === "vi"
-                  ? "Tự động chuyển camera luân phiên mượt mà giữa các quả bóng theo nhịp nhạc (Phím A)"
-                  : "Auto-alternate camera smoothly across marbles in rhythm (Key A)"
-              }
-            >
-              <span>{locale === "vi" ? "Luân phiên" : "Auto"}</span>
-            </button>
-          )}
-
-        {followBall && (worldRef.current.marbles.length > 1 || followedMarbleIdRef.current !== null) && (
+        <div style={{ display: "inline-flex", alignItems: "center", gap: 2 }}>
           <button
             type="button"
-            onClick={handleCycleMarble}
-            className={`hw-btn ${!autoFollowCycle && followedMarbleIdRef.current !== null ? "is-selected" : ""}`}
-            style={{ padding: "4px 7px", fontSize: 11.5, fontWeight: 600 }}
+            onClick={() => handleSelectFollowMode("center")}
+            className={`hw-btn ${followBall && followMode === "center" ? "is-selected" : ""}`}
+            style={{
+              padding: "4px 8px",
+              fontSize: 11.5,
+              fontWeight: 600,
+              display: "flex",
+              alignItems: "center",
+              gap: 4,
+              color: followBall && followMode === "center" ? "#E8CFA4" : undefined,
+            }}
             title={
               locale === "vi"
-                ? autoFollowCycle
-                  ? "Chuyển ngay sang quả bóng kế tiếp (Tab)"
-                  : followedMarbleIdRef.current === null
-                    ? "Đang theo dõi song song tất cả bóng — nhấn để khóa 1 bóng (Tab)"
-                    : "Đổi bóng theo dõi / Quay lại xem song song tất cả (Tab)"
-                : autoFollowCycle
-                  ? "Jump to next marble immediately (Tab)"
-                  : followedMarbleIdRef.current === null
-                    ? "Framing all parallel marbles — click to focus one (Tab)"
-                    : "Cycle marble / Return to parallel view (Tab)"
+                ? "Căn camera chính giữa màn hình, nhìn tất cả các bóng chạy song song"
+                : "Center camera across all parallel marbles on screen"
             }
           >
-            ↻
+            <span>{locale === "vi" ? "Căn giữa" : "Center"}</span>
           </button>
-        )}
+
+          <button
+            type="button"
+            onClick={() => handleSelectFollowMode("single")}
+            className={`hw-btn ${followBall && followMode === "single" ? "is-selected" : ""}`}
+            style={{
+              padding: "4px 8px",
+              fontSize: 11.5,
+              fontWeight: 600,
+              display: "flex",
+              alignItems: "center",
+              gap: 4,
+              color: followBall && followMode === "single" ? "#E8CFA4" : undefined,
+            }}
+            title={
+              locale === "vi"
+                ? "Khóa camera bám theo duy nhất 1 quả bóng (bấm ↻ hoặc nhấn vào bóng để đổi)"
+                : "Lock camera to follow a single marble (click ↻ or any marble to switch)"
+            }
+          >
+            <span>{locale === "vi" ? "Theo 1 bóng" : "1 Ball"}</span>
+          </button>
+
+          {followBall &&
+            followMode === "single" &&
+            (worldRef.current.emitters.length > 1 ||
+              worldRef.current.marbles.length > 1) && (
+              <button
+                type="button"
+                onClick={handleCycleMarble}
+                className="hw-btn"
+                style={{ padding: "4px 7px", fontSize: 11.5, fontWeight: 600 }}
+                title={
+                  locale === "vi"
+                    ? "Đổi sang theo dõi quả bóng khác (Tab)"
+                    : "Switch to another marble (Tab)"
+                }
+              >
+                ↻
+              </button>
+            )}
+        </div>
 
         <span
           aria-hidden="true"
@@ -4186,6 +4266,41 @@ export const App: React.FC = () => {
         </button>
 
         {mode === "songs" && activeSongId !== null && (
+          <button
+            type="button"
+            onClick={() => {
+              synthEngine.unlock();
+              synthEngine.playUiTick();
+              setLoopSong((v) => !v);
+            }}
+            className={`hw-btn ${loopSong ? "is-selected" : ""}`}
+            style={{
+              padding: "4px 8px",
+              fontSize: 11,
+              fontWeight: 600,
+              color: loopSong ? "#E8CFA4" : "#A1A1AA",
+            }}
+            title={
+              locale === "vi"
+                ? loopSong
+                  ? "Đang bật tự động phát lại khi hết bài · Bấm để tắt Replay"
+                  : "Đã tắt tự động phát lại · Hết bài sẽ tự dừng"
+                : loopSong
+                  ? "Auto-replay enabled · Click to stop at end of song"
+                  : "Auto-replay disabled · Stops cleanly when song finishes"
+            }
+          >
+            {locale === "vi"
+              ? loopSong
+                ? "Lặp: Bật"
+                : "Lặp: Tắt"
+              : loopSong
+                ? "Replay: On"
+                : "Replay: Off"}
+          </button>
+        )}
+
+        {mode === "songs" && activeSongId !== null && (
           <span
             ref={songTimeTextRef}
             style={{
@@ -4345,43 +4460,20 @@ export const App: React.FC = () => {
         shareCopied={shareCopied}
         showTip={showTip && mode === "create"}
         followBall={followBall}
-        onToggleFollowBall={() => {
-          synthEngine.unlock();
-          synthEngine.playUiTick();
-          setFollowBall((v) => !v);
-        }}
-        autoFollowCycle={autoFollowCycle}
-        onToggleAutoFollow={() => {
-          synthEngine.unlock();
-          synthEngine.playUiTick();
-          setAutoFollowCycle((prev) => {
-            const next = !prev;
-            if (next) {
-              setFollowBall(true);
-              autoFollowTimerRef.current = 0;
-              autoFollowLaneIdxRef.current = 0;
-              if (cameraRef.current.zoom < 1.05) {
-                const targetZoom = getSongAutoZoom(isMobileRef.current);
-                cameraRef.current.zoom = targetZoom;
-                setZoomPct(Math.round(targetZoom * 100));
-              }
-            } else {
-              followedMarbleIdRef.current = null;
-              if (modeRef.current === "songs" && cameraRef.current.zoom > 0.9) {
-                cameraRef.current.zoom = 0.72;
-                setZoomPct(72);
-              }
-            }
-            return next;
-          });
-        }}
+        followMode={followMode}
+        onSetFollowMode={handleSelectFollowMode}
         canCycleMarble={
           worldRef.current.emitters.length > 1 ||
           worldRef.current.marbles.length > 1 ||
           followedMarbleIdRef.current !== null
         }
-        isLockedSingleMarble={followedMarbleIdRef.current !== null}
         onCycleMarble={handleCycleMarble}
+        loopSong={loopSong}
+        onToggleLoopSong={() => {
+          synthEngine.unlock();
+          synthEngine.playUiTick();
+          setLoopSong((v) => !v);
+        }}
         onOpenGallery={() => {
           setStyleModalOpen(false);
           setGalleryOpen((v) => !v);

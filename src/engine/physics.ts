@@ -20,6 +20,7 @@ export interface StepFixedOptions {
   worldId?: BackgroundThemeId;
   worldPhysicsEnabled?: boolean;
   worldPulseEnergy?: number;
+  allowRepeatEmit?: boolean;
 }
 
 export const FIXED_DT = 1 / 120;
@@ -291,8 +292,13 @@ export function stepFixed(
   const beatsPerSec = world.bpm / 60;
   world.beatClock += beatsPerSec * FIXED_DT;
 
+  const allowRepeatEmit = options?.allowRepeatEmit ?? true;
   for (const em of world.emitters) {
     if (world.beatClock >= em.nextEmitBeat - 1e-6) {
+      const isRepeatWave = em.nextEmitBeat > em.phaseOffset + 1e-4;
+      if (!allowRepeatEmit && isRepeatWave) {
+        continue;
+      }
       em.nextEmitBeat += Math.max(0.25, em.beatInterval);
       em.pulse = 1;
       if (world.marbles.length < MAX_MARBLES) {
