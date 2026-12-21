@@ -5,7 +5,7 @@ import { synthEngine } from "../audio/synthEngine.ts";
 import { MARBLE_SONGS, type MarbleSongDef } from "../data/marbleSongs.ts";
 import type { WorldState } from "../engine/types.ts";
 import type { Locale } from "../i18n.ts";
-import { sculptMarbleSong } from "../music/MarbleSongSculptor.ts";
+import { sculptMarbleSongAsync } from "../music/sculptAsync.ts";
 import {
   analyzeAudioClipToDraft,
   extractWaveformPeaks,
@@ -686,12 +686,21 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
     synthEngine.unlock();
     onSaveDraft(targetDraft);
     const songDef = draftToMarbleSongDef(targetDraft);
-    const world = sculptMarbleSong(songDef, {
+    const { immediate, promise } = sculptMarbleSongAsync(songDef, {
       timbreOverride: targetDraft.leadVoice,
       compactDuet,
     });
-    onBuildSongWorld(world, songDef, targetDraft);
+    if (immediate) {
+      onBuildSongWorld(immediate, songDef, targetDraft);
+      onClose();
+      return;
+    }
     onClose();
+    void promise.then((world) => {
+      if (world) {
+        onBuildSongWorld(world, songDef, targetDraft);
+      }
+    });
   };
 
   const pitchRows = useMemo(() => {

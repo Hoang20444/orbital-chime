@@ -19,7 +19,7 @@ import {
 } from "../engine/physicsTuning.ts";
 import {
   buildRailGeometry,
-  projectPointOntoRail,
+  projectPointOntoRailDist,
   type RailGeometry,
 } from "../engine/railGeometry.ts";
 import type {
@@ -490,7 +490,7 @@ function buildLeadInDualRail(
         }
       }
 
-      const endDist = projectPointOntoRail(localGeom, simBody.x, simBody.y).dist;
+      const endDist = projectPointOntoRailDist(localGeom, simBody.x, simBody.y);
       const minEndDist = Math.round(16 + 7 * Math.min(1, fallSpeedScale));
       if (
         !entered ||
@@ -832,7 +832,7 @@ function railOverlapsScene(
       let tooClose = false;
       for (let idx = 0; idx < railGeom.centerPoints.length; idx += 4) {
         const pt = railGeom.centerPoints[idx];
-        if (projectPointOntoRail(eg, pt.x, pt.y).dist < 24) {
+        if (projectPointOntoRailDist(eg, pt.x, pt.y) < 24) {
           tooClose = true;
           break;
         }
@@ -857,9 +857,9 @@ function railOverlapsScene(
     ) {
       const midBx = (eb.ax + eb.bx) * 0.5;
       const midBy = (eb.ay + eb.by) * 0.5;
-      const dMid = projectPointOntoRail(railGeom, midBx, midBy).dist;
-      const dA = projectPointOntoRail(railGeom, eb.ax, eb.ay).dist;
-      const dB = projectPointOntoRail(railGeom, eb.bx, eb.by).dist;
+      const dMid = projectPointOntoRailDist(railGeom, midBx, midBy);
+      const dA = projectPointOntoRailDist(railGeom, eb.ax, eb.ay);
+      const dB = projectPointOntoRailDist(railGeom, eb.bx, eb.by);
       if (Math.min(dMid, dA, dB) < 26) {
         return true;
       }
@@ -926,7 +926,7 @@ function tryPlaceMidSongDualRail(
     curState.vx > 30 ? -1 : curState.vx < -30 ? 1 : primaryDir;
   const orderedDirs =
     bouncePrefDir === primaryDir ? [primaryDir, -primaryDir] : [primaryDir, bouncePrefDir];
-  let probeBudget = 48;
+  let probeBudget = 20;
   let bestResult: {
     bar: BarPiece;
     rails: TransferRailPiece[];
@@ -1146,9 +1146,9 @@ function tryPlaceMidSongDualRail(
             const midX = (testBar.ax + testBar.bx) * 0.5;
             const midY = (testBar.ay + testBar.by) * 0.5;
             const minBarClear = Math.min(
-              projectPointOntoRail(railGeom, midX, midY).dist,
-              projectPointOntoRail(railGeom, testBar.ax, testBar.ay).dist,
-              projectPointOntoRail(railGeom, testBar.bx, testBar.by).dist
+              projectPointOntoRailDist(railGeom, midX, midY),
+              projectPointOntoRailDist(railGeom, testBar.ax, testBar.ay),
+              projectPointOntoRailDist(railGeom, testBar.bx, testBar.by)
             );
             if (minBarClear >= 20) {
               chosenBar = testBar;
@@ -1180,6 +1180,9 @@ function tryPlaceMidSongDualRail(
         let maxT = 0;
         let prevOnT = -1;
         let maxTJump = 0;
+        const isWaveRail = cand.variant === "s" || cand.variant === "double_s";
+        const maxAllowedEnters = isWaveRail ? 3 : 2;
+        const maxAllowedJump = cand.variant === "straight" ? 0.14 : isWaveRail ? 0.38 : 0.22;
 
         for (let t = midTick; t < nextTargetTick; t++) {
           const evs = stepFixed(probe, true);
@@ -1214,11 +1217,26 @@ function tryPlaceMidSongDualRail(
             prevOnT = rt;
             onTicks++;
           }
+          // Fast early-abort on already-invalid probes (saves ~70% of wasted simulation ticks)
+          if (
+            !pm ||
+            otherBarHits > 0 ||
+            bumperHits > 0 ||
+            barHitCount > 1 ||
+            (barHitTick >= 0 && Math.abs(barHitTick - curTick) > 1) ||
+            (t > curTick + 2 && barHitCount === 0) ||
+            enterCount > maxAllowedEnters ||
+            maxTJump > maxAllowedJump ||
+            (entered && minT > 0.34) ||
+            pm.x < minBound - 44 ||
+            pm.x > maxBound + 44
+          ) {
+            break;
+          }
         }
 
         const m = probe.marbles[0];
-        const endRailClear = m ? projectPointOntoRail(railGeom, m.x, m.y).dist : 0;
-        const isWaveRail = cand.variant === "s" || cand.variant === "double_s";
+        const endRailClear = m ? projectPointOntoRailDist(railGeom, m.x, m.y) : 0;
         if (
           !m ||
           barHitCount !== 1 ||
@@ -1519,9 +1537,9 @@ function tryPlaceChainedDualRails(
           const midX = (testBar.ax + testBar.bx) * 0.5;
           const midY = (testBar.ay + testBar.by) * 0.5;
           const minBarClear = Math.min(
-            projectPointOntoRail(geomA, midX, midY).dist,
-            projectPointOntoRail(geomA, testBar.ax, testBar.ay).dist,
-            projectPointOntoRail(geomA, testBar.bx, testBar.by).dist
+            projectPointOntoRailDist(geomA, midX, midY),
+            projectPointOntoRailDist(geomA, testBar.ax, testBar.ay),
+            projectPointOntoRailDist(geomA, testBar.bx, testBar.by)
           );
           if (minBarClear >= 21) {
             chosenBar = testBar;
@@ -1911,9 +1929,9 @@ function tryPlaceChainedDualRails(
                 m3.x <= maxBound + 8
               ) {
                 const clear3 = Math.min(
-                  projectPointOntoRail(geomA, m3.x, m3.y).dist,
-                  projectPointOntoRail(geomB, m3.x, m3.y).dist,
-                  projectPointOntoRail(geomC, m3.x, m3.y).dist
+                  projectPointOntoRailDist(geomA, m3.x, m3.y),
+                  projectPointOntoRailDist(geomB, m3.x, m3.y),
+                  projectPointOntoRailDist(geomC, m3.x, m3.y)
                 );
                 const yErr3 = targetEndY !== undefined ? Math.abs(m3.y - targetEndY) : 0;
                 if (
@@ -1945,8 +1963,8 @@ function tryPlaceChainedDualRails(
           }
 
           const m = probeFull.marbles[0];
-          const clearB = m ? projectPointOntoRail(geomB, m.x, m.y).dist : 0;
-          const clearA = m ? projectPointOntoRail(geomA, m.x, m.y).dist : 0;
+          const clearB = m ? projectPointOntoRailDist(geomB, m.x, m.y) : 0;
+          const clearA = m ? projectPointOntoRailDist(geomA, m.x, m.y) : 0;
           if (
             !m ||
             !baseBValid ||
@@ -2520,7 +2538,7 @@ function buildChainSculpture(
               py >= rg.bounds.minY - 24 &&
               py <= rg.bounds.maxY + 24
             ) {
-              if (projectPointOntoRail(rg, px, py).dist < 28) {
+              if (projectPointOntoRailDist(rg, px, py) < 28) {
                 return true;
               }
             }
@@ -2699,9 +2717,9 @@ function buildChainSculpture(
           let clipsRail = false;
           for (const rg of railGeoms) {
             const dMin = Math.min(
-              projectPointOntoRail(rg, (cand.ax + cand.bx) * 0.5, (cand.ay + cand.by) * 0.5).dist,
-              projectPointOntoRail(rg, cand.ax, cand.ay).dist,
-              projectPointOntoRail(rg, cand.bx, cand.by).dist
+              projectPointOntoRailDist(rg, (cand.ax + cand.bx) * 0.5, (cand.ay + cand.by) * 0.5),
+              projectPointOntoRailDist(rg, cand.ax, cand.ay),
+              projectPointOntoRailDist(rg, cand.bx, cand.by)
             );
             if (dMin < 19) {
               clipsRail = true;
@@ -2800,9 +2818,9 @@ function verifySingleChainSculpture(
         ay >= rg.geom.bounds.minY - 18 &&
         ay <= rg.geom.bounds.maxY + 18
       ) {
-        const dMid = projectPointOntoRail(rg.geom, ax, ay).dist;
-        const dA = projectPointOntoRail(rg.geom, a.ax, a.ay).dist;
-        const dB = projectPointOntoRail(rg.geom, a.bx, a.by).dist;
+        const dMid = projectPointOntoRailDist(rg.geom, ax, ay);
+        const dA = projectPointOntoRailDist(rg.geom, a.ax, a.ay);
+        const dB = projectPointOntoRailDist(rg.geom, a.bx, a.by);
         if (Math.min(dMid, dA, dB) < 18) {
           return { ok: false, conflictRailId: rg.id, conflictBarId: a.id };
         }
@@ -2885,7 +2903,7 @@ function findPrunableRailWaypoint(
   return lastWp;
 }
 
-const SCULPT_CACHE_LIMIT = 32;
+const SCULPT_CACHE_LIMIT = 64;
 const sculptCache = new Map<string, WorldState>();
 
 function buildSculptCacheKey(
@@ -2942,6 +2960,74 @@ function cloneSculptedWorld(w: WorldState): WorldState {
   };
 }
 
+function resolveSculptCacheParams(
+  song: MarbleSongDef,
+  timbreOrOptions?: MelodicInstrumentId | SongSculptOptions
+): {
+  opts: SongSculptOptions;
+  fallSpeedScale: number;
+  barSpacingScale: number;
+  timbreOverride: MelodicInstrumentId | undefined;
+  compactDuet: boolean;
+  cacheKey: string;
+} {
+  const opts: SongSculptOptions =
+    typeof timbreOrOptions === "string"
+      ? { timbreOverride: timbreOrOptions }
+      : (timbreOrOptions ?? {});
+  const defaults = getSongMotionSettings();
+  const fallSpeedScale = clampFallSpeedScale(
+    opts.fallSpeedScale ?? defaults.fallSpeedScale
+  );
+  const barSpacingScale = clampBarSpacingScale(
+    opts.barSpacingScale ?? defaults.barSpacingScale
+  );
+  const timbreOverride = opts.timbreOverride;
+  const activeChains = song.chains.filter((c) => c.notes.length > 0);
+  const multiChain = activeChains.length > 1;
+  const compactDuet = Boolean(opts.compactDuet && multiChain);
+  const cacheKey = buildSculptCacheKey(
+    song,
+    timbreOverride,
+    fallSpeedScale,
+    barSpacingScale,
+    compactDuet
+  );
+  return {
+    opts,
+    fallSpeedScale,
+    barSpacingScale,
+    timbreOverride,
+    compactDuet,
+    cacheKey,
+  };
+}
+
+export function getCachedSculptedSong(
+  song: MarbleSongDef,
+  timbreOrOptions?: MelodicInstrumentId | SongSculptOptions
+): WorldState | null {
+  const { cacheKey } = resolveSculptCacheParams(song, timbreOrOptions);
+  const cached = sculptCache.get(cacheKey);
+  if (!cached) return null;
+  sculptCache.delete(cacheKey);
+  sculptCache.set(cacheKey, cached);
+  return cloneSculptedWorld(cached);
+}
+
+export function putCachedSculptedSong(
+  song: MarbleSongDef,
+  timbreOrOptions: MelodicInstrumentId | SongSculptOptions | undefined,
+  world: WorldState
+): void {
+  const { cacheKey } = resolveSculptCacheParams(song, timbreOrOptions);
+  if (sculptCache.size >= SCULPT_CACHE_LIMIT) {
+    const oldestKey = sculptCache.keys().next().value;
+    if (oldestKey !== undefined) sculptCache.delete(oldestKey);
+  }
+  sculptCache.set(cacheKey, cloneSculptedWorld(world));
+}
+
 export function sculptMarbleSong(
   song: MarbleSongDef,
   timbreOrOptions?: MelodicInstrumentId | SongSculptOptions
@@ -2984,11 +3070,10 @@ export function sculptMarbleSong(
   const rails: TransferRailPiece[] = [];
   const masterTopY = Math.max(225, (song.chains[0]?.startY ?? 132) + 95);
   const spacingFactors =
-    Math.abs(barSpacingScale - 1) < 1e-3 ? [1, 1.1, 0.92] : [1, 0.75, 0.5, 0.25, 0];
+    Math.abs(barSpacingScale - 1) < 1e-3 ? [1, 1.08] : [1, 0.55, 0];
   const midRailConfigs: Array<[boolean, boolean, number, boolean]> = [
     [true, true, 28, true],
-    [true, false, 24, true],
-    [true, false, 14, true],
+    [true, false, 16, true],
     [true, false, 6, true],
   ];
   const fallbackConfigs: Array<[boolean, boolean, number, boolean]> = [
@@ -3111,7 +3196,10 @@ export function sculptMarbleSong(
                 const maxRailY = Math.max(...midRailList.map((r) => r.y));
                 deepPct = (maxRailY - minBarY) / Math.max(1, maxBarY - minBarY);
               }
-              if (midCount >= 2 && deepPct >= 0.65) {
+              if (
+                (midCount >= 2 && deepPct >= 0.65) ||
+                (midCount >= 3 && deepPct >= 0.45)
+              ) {
                 return cand;
               }
               const score = (deepPct >= 0.65 ? 1000 : 0) + deepPct * 100 + midCount * 3;
@@ -3126,6 +3214,14 @@ export function sculptMarbleSong(
             if (badWp === null || skipWaypoints.has(badWp)) break;
             skipWaypoints.add(badWp);
           }
+          // If config 0 already produced a clean verified mid-rail sculpture, skip lower-cap retries
+          if (bestCand && mIdx === 0 && bestScore >= 40) {
+            break;
+          }
+        }
+        // Once the user's requested spacing (factor === 1) succeeds with rails, stop brute-forcing fallback spacings
+        if (bestCand && factor === factors[0]) {
+          return bestCand;
         }
       }
       return bestCand;

@@ -287,10 +287,12 @@ export async function ensureUserWorkspaceAndCreatorPack(user: User): Promise<voi
       handleFirestoreError(error, OperationType.UPDATE, `users/${uid}/songs/${targetId}`);
     }
 
-    // Also seed any newly added creator vault tracks (e.g. Astronomia EDM) if not yet present.
+    // Also seed any newly added creator vault tracks (e.g. Astronomia EDM, Forget - Pogo) if not yet present.
     // Query via owner-scoped list (rather than getDoc on a non-existent ID) so strict Firestore rules pass cleanly.
-    const newEdmId = "creator_astronomia_coffin_dance";
-    const newEdmRef = doc(db, "users", uid, "songs", newEdmId);
+    const autoSeedIds = [
+      "creator_astronomia_coffin_dance",
+      "creator_forget_pogo",
+    ];
     try {
       const existingListSnap = await getDocs(
         query(
@@ -299,21 +301,23 @@ export async function ensureUserWorkspaceAndCreatorPack(user: User): Promise<voi
           limit(100)
         )
       );
-      const hasNewEdm = existingListSnap.docs.some((d) => d.id === newEdmId);
-      if (!hasNewEdm) {
-        const edmDraft = buildCreatorPersonalSongDrafts().find((d) => d.id === newEdmId);
-        if (edmDraft) {
-          const fields = buildValidatedSongFields(edmDraft, uid, "creator_vault");
-          await setDoc(newEdmRef, {
-            ...fields,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        }
+      const existingIds = new Set(existingListSnap.docs.map((d) => d.id));
+      const allCreatorDrafts = buildCreatorPersonalSongDrafts();
+      for (const seedId of autoSeedIds) {
+        if (existingIds.has(seedId)) continue;
+        const draft = allCreatorDrafts.find((d) => d.id === seedId);
+        if (!draft) continue;
+        const fields = buildValidatedSongFields(draft, uid, "creator_vault");
+        const seedRef = doc(db, "users", uid, "songs", seedId);
+        await setDoc(seedRef, {
+          ...fields,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
       }
     } catch (error) {
       // Non-fatal: never block workspace load if seeding fails
-      console.warn("Could not auto-seed Astronomia EDM track:", error);
+      console.warn("Could not auto-seed new creator vault tracks:", error);
     }
   }
 }

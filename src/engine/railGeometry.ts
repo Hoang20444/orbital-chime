@@ -95,9 +95,26 @@ function sampleStationAtArcLength(
 }
 
 const railGeomCache = new Map<string, RailGeometry>();
+const RAIL_GEOM_CACHE_MAX = 4096;
+
+interface CachedRailObjEntry {
+  variant: TransferRailPiece["variant"];
+  x: number;
+  y: number;
+  rotation: number;
+  armLength: number;
+  openingAngle: number;
+  curvature: number;
+  slopeBias: number;
+  railSpacing: number;
+  bridgeSpacing: number;
+  flipped: boolean;
+  geom: RailGeometry;
+}
+const railObjCache = new WeakMap<TransferRailPiece, CachedRailObjEntry>();
 
 function railGeometryKey(rail: TransferRailPiece): string {
-  return `${rail.id}|${rail.variant}|${rail.x}|${rail.y}|${rail.rotation}|${rail.armLength}|${rail.openingAngle}|${rail.curvature}|${rail.slopeBias}|${rail.railSpacing ?? 12.8}|${rail.bridgeSpacing ?? 22}|${rail.flipped ? 1 : 0}`;
+  return `${rail.variant}|${rail.x}|${rail.y}|${rail.rotation}|${rail.armLength}|${rail.openingAngle}|${rail.curvature}|${rail.slopeBias}|${rail.railSpacing ?? 12.8}|${rail.bridgeSpacing ?? 22}|${rail.flipped ? 1 : 0}`;
 }
 
 /**
@@ -105,9 +122,46 @@ function railGeometryKey(rail: TransferRailPiece): string {
  * stations, and standoffs for the Curved Dual-Support Rail.
  */
 export function buildRailGeometry(rail: TransferRailPiece): RailGeometry {
+  const rs = rail.railSpacing ?? 12.8;
+  const bs = rail.bridgeSpacing ?? 22;
+  const fl = Boolean(rail.flipped);
+  const objEntry = railObjCache.get(rail);
+  if (
+    objEntry &&
+    objEntry.variant === rail.variant &&
+    objEntry.x === rail.x &&
+    objEntry.y === rail.y &&
+    objEntry.rotation === rail.rotation &&
+    objEntry.armLength === rail.armLength &&
+    objEntry.openingAngle === rail.openingAngle &&
+    objEntry.curvature === rail.curvature &&
+    objEntry.slopeBias === rail.slopeBias &&
+    objEntry.railSpacing === rs &&
+    objEntry.bridgeSpacing === bs &&
+    objEntry.flipped === fl
+  ) {
+    return objEntry.geom;
+  }
+
   const cacheKey = railGeometryKey(rail);
   const cached = railGeomCache.get(cacheKey);
-  if (cached) return cached;
+  if (cached) {
+    railObjCache.set(rail, {
+      variant: rail.variant,
+      x: rail.x,
+      y: rail.y,
+      rotation: rail.rotation,
+      armLength: rail.armLength,
+      openingAngle: rail.openingAngle,
+      curvature: rail.curvature,
+      slopeBias: rail.slopeBias,
+      railSpacing: rs,
+      bridgeSpacing: bs,
+      flipped: fl,
+      geom: cached,
+    });
+    return cached;
+  }
 
   const armLen = Math.max(34, Math.min(280, rail.armLength || 120));
   const halfOpenRad =
@@ -386,11 +440,64 @@ export function buildRailGeometry(rail: TransferRailPiece): RailGeometry {
     exitUpNormal: upNormals[count - 1],
     bounds: { minX, minY, maxX, maxY },
   };
-  if (railGeomCache.size > 512) {
-    railGeomCache.clear();
+  if (railGeomCache.size >= RAIL_GEOM_CACHE_MAX) {
+    const oldest = railGeomCache.keys().next().value;
+    if (oldest !== undefined) railGeomCache.delete(oldest);
   }
   railGeomCache.set(cacheKey, result);
+  railObjCache.set(rail, {
+    variant: rail.variant,
+    x: rail.x,
+    y: rail.y,
+    rotation: rail.rotation,
+    armLength: rail.armLength,
+    openingAngle: rail.openingAngle,
+    curvature: rail.curvature,
+    slopeBias: rail.slopeBias,
+    railSpacing: rs,
+    bridgeSpacing: bs,
+    flipped: fl,
+    geom: result,
+  });
   return result;
+}
+
+/**
+ * Fast zero-allocation distance query from a 2D point to a rail's centerline polyline.
+ */
+export function projectPointOntoRailDist(
+  geom: RailGeometry,
+  px: number,
+  py: number
+): number {
+  const pts = geom.centerPoints;
+  const last = pts.length - 1;
+  let bestD2 = Infinity;
+  let ax = pts[0].x;
+  let ay = pts[0].y;
+  for (let i = 0; i < last; i++) {
+    const b = pts[i + 1];
+    const bx = b.x;
+    const by = b.y;
+    const abx = bx - ax;
+    const aby = by - ay;
+    const len2 = abx * abx + aby * aby;
+    let u = 0;
+    if (len2 > 1e-6) {
+      u = ((px - ax) * abx + (py - ay) * aby) / len2;
+      if (u < 0) u = 0;
+      else if (u > 1) u = 1;
+    }
+    const dx = px - (ax + abx * u);
+    const dy = py - (ay + aby * u);
+    const d2 = dx * dx + dy * dy;
+    if (d2 < bestD2) {
+      bestD2 = d2;
+    }
+    ax = bx;
+    ay = by;
+  }
+  return Math.sqrt(bestD2);
 }
 
 /**
@@ -410,52 +517,79 @@ export function projectPointOntoRail(
   upNormal: Vec2;
 } {
   const pts = geom.centerPoints;
-  const n = pts.length;
+  const last = pts.length - 1;
   let bestD2 = Infinity;
-  let bestT = 0;
-  let bestPt = pts[0];
-  let bestTan = geom.tangents[0];
-  let bestUp = geom.upNormals[0];
+  let bestIdx = 0;
+  let bestU = 0;
+  let bestCx = pts[0].x;
+  let bestCy = pts[0].y;
+  let bestAbx = 0;
+  let bestAby = 0;
+  let bestLen2 = 0;
 
-  for (let i = 0; i < n - 1; i++) {
-    const a = pts[i];
+  let ax = pts[0].x;
+  let ay = pts[0].y;
+  for (let i = 0; i < last; i++) {
     const b = pts[i + 1];
-    const abx = b.x - a.x;
-    const aby = b.y - a.y;
+    const bx = b.x;
+    const by = b.y;
+    const abx = bx - ax;
+    const aby = by - ay;
     const len2 = abx * abx + aby * aby;
-    const u =
-      len2 > 1e-6
-        ? Math.max(0, Math.min(1, ((px - a.x) * abx + (py - a.y) * aby) / len2))
-        : 0;
-    const cx = a.x + abx * u;
-    const cy = a.y + aby * u;
-    const d2 = (px - cx) * (px - cx) + (py - cy) * (py - cy);
+    let u = 0;
+    if (len2 > 1e-6) {
+      u = ((px - ax) * abx + (py - ay) * aby) / len2;
+      if (u < 0) u = 0;
+      else if (u > 1) u = 1;
+    }
+    const cx = ax + abx * u;
+    const cy = ay + aby * u;
+    const dx = px - cx;
+    const dy = py - cy;
+    const d2 = dx * dx + dy * dy;
     if (d2 < bestD2) {
       bestD2 = d2;
-      bestT = (i + u) / (n - 1);
-      bestPt = { x: cx, y: cy };
-      bestTan =
-        len2 > 1e-6
-          ? { x: abx / Math.sqrt(len2), y: aby / Math.sqrt(len2) }
-          : geom.tangents[i];
-      const na = geom.upNormals[i];
-      const nb = geom.upNormals[i + 1];
-      const nx = na.x + (nb.x - na.x) * u;
-      const ny = na.y + (nb.y - na.y) * u;
-      const nlen = Math.hypot(nx, ny) || 1;
-      bestUp = { x: nx / nlen, y: ny / nlen };
+      bestIdx = i;
+      bestU = u;
+      bestCx = cx;
+      bestCy = cy;
+      bestAbx = abx;
+      bestAby = aby;
+      bestLen2 = len2;
     }
+    ax = bx;
+    ay = by;
   }
 
+  let tanX: number;
+  let tanY: number;
+  if (bestLen2 > 1e-6) {
+    const invLen = 1 / Math.sqrt(bestLen2);
+    tanX = bestAbx * invLen;
+    tanY = bestAby * invLen;
+  } else {
+    const t0 = geom.tangents[bestIdx];
+    tanX = t0.x;
+    tanY = t0.y;
+  }
+
+  const na = geom.upNormals[bestIdx];
+  const nb = geom.upNormals[bestIdx + 1];
+  const nx = na.x + (nb.x - na.x) * bestU;
+  const ny = na.y + (nb.y - na.y) * bestU;
+  const nlen = Math.sqrt(nx * nx + ny * ny) || 1;
+  const upX = nx / nlen;
+  const upY = ny / nlen;
+
   const dist = Math.sqrt(bestD2);
-  const signedUpDist = (px - bestPt.x) * bestUp.x + (py - bestPt.y) * bestUp.y;
+  const signedUpDist = (px - bestCx) * upX + (py - bestCy) * upY;
   return {
-    t: bestT,
+    t: (bestIdx + bestU) / last,
     dist,
     signedUpDist,
-    closest: bestPt,
-    tangent: bestTan,
-    upNormal: bestUp,
+    closest: { x: bestCx, y: bestCy },
+    tangent: { x: tanX, y: tanY },
+    upNormal: { x: upX, y: upY },
   };
 }
 

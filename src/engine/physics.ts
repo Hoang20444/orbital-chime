@@ -100,6 +100,9 @@ export function resolveMarbleOnDualRail(
   // Two micro-passes guarantee zero penetration & zero facet jitter on curved V transitions
   for (let pass = 0; pass < 2; pass++) {
     const proj = projectPointOntoRail(geom, body.x, body.y);
+    if (pass === 0 && proj.dist > solidR + 6) {
+      return { onRail: false, t: proj.t };
+    }
     const pastExit =
       proj.t >= 0.999 &&
       (body.x - geom.exitPoint.x) * geom.exitTangent.x +
@@ -263,7 +266,8 @@ export function stepFixed(
       rail.hitFlash = Math.max(0, rail.hitFlash - FIXED_DT * 4.5);
     }
   }
-  const railGeoms = rails.map((r) => ({ rail: r, geom: buildRailGeometry(r) }));
+  const railGeoms =
+    rails.length > 0 ? rails.map((r) => ({ rail: r, geom: buildRailGeometry(r) })) : [];
 
   // Update visual ripples and note popups
   for (let i = world.ripples.length - 1; i >= 0; i--) {
@@ -327,11 +331,13 @@ export function stepFixed(
       m.squash = Math.max(0, m.squash - FIXED_DT * 6.5);
     }
 
-    // Decay per-piece cooldowns
-    for (const key of Object.keys(m.cooldowns)) {
-      m.cooldowns[key] -= FIXED_DT;
-      if (m.cooldowns[key] <= 0) {
+    // Decay per-piece cooldowns without allocating Object.keys array every tick
+    for (const key in m.cooldowns) {
+      const rem = m.cooldowns[key] - FIXED_DT;
+      if (rem <= 0) {
         delete m.cooldowns[key];
+      } else {
+        m.cooldowns[key] = rem;
       }
     }
   }
@@ -375,22 +381,41 @@ export function stepFixed(
       // 1. Circle-vs-Capsule collisions against musical bars (solid whenever 3D Z planes overlap)
       const mZ = m.zPlane ?? 0;
       const barHalfZ = 17.5;
-      for (const bar of world.bars) {
+      const coarsePad = m.radius + 10;
+      for (let bi = 0; bi < world.bars.length; bi++) {
+        const bar = world.bars[bi];
         if (m.cueTargetId && m.cueTargetId !== bar.id) continue;
         if (Math.abs(mZ - (bar.zPlane ?? 0)) > m.radius + barHalfZ) continue;
+        const ax = bar.ax;
+        const bx = bar.bx;
+        if (m.x < (ax < bx ? ax : bx) - coarsePad || m.x > (ax > bx ? ax : bx) + coarsePad) continue;
+        const ay = bar.ay;
+        const by = bar.by;
+        if (m.y < (ay < by ? ay : by) - coarsePad || m.y > (ay > by ? ay : by) + coarsePad) continue;
         const spec = MATERIALS[bar.material];
-        const baseRest = bar.customRestitution ?? spec.restitution;
-        const restitution =
-          bar.customRestitution !== undefined
-            ? baseRest
-            : Math.min(1.18, baseRest * restScale);
         const minDist = m.radius + spec.thickness * 0.5;
-        const { cx, cy } = closestPointOnSegment(m.x, m.y, bar.ax, bar.ay, bar.bx, bar.by);
+
+        const abx = bx - ax;
+        const aby = by - ay;
+        const len2 = abx * abx + aby * aby;
+        let tSeg = 0;
+        if (len2 > 1e-6) {
+          tSeg = ((m.x - ax) * abx + (m.y - ay) * aby) / len2;
+          if (tSeg < 0) tSeg = 0;
+          else if (tSeg > 1) tSeg = 1;
+        }
+        const cx = ax + abx * tSeg;
+        const cy = ay + aby * tSeg;
         const dx = m.x - cx;
         const dy = m.y - cy;
         const d2 = dx * dx + dy * dy;
 
         if (d2 < minDist * minDist) {
+          const baseRest = bar.customRestitution ?? spec.restitution;
+          const restitution =
+            bar.customRestitution !== undefined
+              ? baseRest
+              : Math.min(1.18, baseRest * restScale);
           let nx = 0;
           let ny = -1;
           const d = Math.sqrt(d2);

@@ -159,7 +159,7 @@ export class ProceduralPbrBank {
   }
 
   private buildTextureSet(kind: PbrTextureKind): PbrTextureSet {
-    const size = 384;
+    const size = 256;
     const albedoC = document.createElement("canvas");
     const roughC = document.createElement("canvas");
     const bumpC = document.createElement("canvas");

@@ -61,6 +61,10 @@ import {
   sculptMarbleSong,
 } from "./music/MarbleSongSculptor.ts";
 import {
+  cancelActiveSongSculpt,
+  sculptMarbleSongAsync,
+} from "./music/sculptAsync.ts";
+import {
   DEFAULT_BAR_SPACING_SCALE,
   DEFAULT_FALL_SPEED_SCALE,
   getSongMotionSettings,
@@ -457,9 +461,13 @@ export const App: React.FC = () => {
     startFocusX: number;
     startFocusY: number;
   } | null>(null);
-  const worldRef = useRef<WorldState>(
+  const [initialWorld] = useState<WorldState>(() =>
     sculptMarbleSong(DEFAULT_SONG, { compactDuet: heroLaneMode === "duet" })
   );
+  const worldRef = useRef<WorldState>(initialWorld);
+  const sculptReqIdRef = useRef(0);
+  const motionDebounceRef = useRef<number | null>(null);
+  const bpmDebounceRef = useRef<number | null>(null);
   const undoStackRef = useRef<EditableSnapshot[]>([]);
   const redoStackRef = useRef<EditableSnapshot[]>([]);
   const dragRef = useRef<DragState>({ kind: "none" });
@@ -818,6 +826,8 @@ export const App: React.FC = () => {
 
   const loadCreatePreset = useCallback(
     (id: string) => {
+      sculptReqIdRef.current++;
+      cancelActiveSongSculpt();
       setActiveSongId(null);
       activeSongIdRef.current = null;
       const preset =
@@ -849,6 +859,7 @@ export const App: React.FC = () => {
       timbre?: MelodicInstrumentId,
       autoPlay = true
     ) => {
+      sculptReqIdRef.current++;
       rhythmEngine.stop();
       worldRef.current = newWorld;
       undoStackRef.current = [];
@@ -918,23 +929,33 @@ export const App: React.FC = () => {
     (songId: string, autoPlay = true) => {
       const compactDuet = heroLaneModeRef.current === "duet";
       const custom = customSongsRef.current.find((c) => c.id === songId);
-      if (custom) {
-        const timbre = activeSongTimbreRef.current ?? custom.leadVoice;
-        const w = sculptMarbleSong(draftToMarbleSongDef(custom), {
-          timbreOverride: timbre,
-          compactDuet,
-        });
-        handleLoadSongWorld(w, custom.id, timbre, autoPlay);
-        return;
-      }
-      const builtIn =
-        MARBLE_SONGS.find((s) => s.id === songId) ?? DEFAULT_SONG;
-      const timbre = activeSongTimbreRef.current;
-      const w = sculptMarbleSong(builtIn, {
+      const songDef = custom
+        ? draftToMarbleSongDef(custom)
+        : (MARBLE_SONGS.find((s) => s.id === songId) ?? DEFAULT_SONG);
+      const targetId = custom ? custom.id : songDef.id;
+      const timbre = custom
+        ? (activeSongTimbreRef.current ?? custom.leadVoice)
+        : activeSongTimbreRef.current;
+
+      const reqId = ++sculptReqIdRef.current;
+      // Reflect selected song immediately in the UI so Next/Prev feels instantaneous
+      activeSongIdRef.current = targetId;
+      setActiveSongId(targetId);
+
+      const { immediate, promise } = sculptMarbleSongAsync(songDef, {
         timbreOverride: timbre,
         compactDuet,
       });
-      handleLoadSongWorld(w, builtIn.id, timbre, autoPlay);
+      if (immediate) {
+        handleLoadSongWorld(immediate, targetId, timbre, autoPlay);
+        return;
+      }
+      void promise.then((w) => {
+        if (!w || sculptReqIdRef.current !== reqId || modeRef.current !== "songs") {
+          return;
+        }
+        handleLoadSongWorld(w, targetId, timbre, autoPlay);
+      });
     },
     [handleLoadSongWorld]
   );
@@ -969,28 +990,48 @@ export const App: React.FC = () => {
       const songDef =
         targetBpm !== baseDef.bpm ? { ...baseDef, bpm: targetBpm } : baseDef;
       const compactDuet = heroLaneModeRef.current === "duet";
-      const rebuilt = sculptMarbleSong(songDef, {
+      const reqId = ++sculptReqIdRef.current;
+
+      const applyRebuilt = (rebuilt: WorldState) => {
+        rebuilt.scaleId = worldRef.current.scaleId;
+        worldRef.current = rebuilt;
+        followedMarbleIdRef.current = null;
+        autoFollowTimerRef.current = 0;
+        autoFollowLaneIdxRef.current = 0;
+        songElapsedTicksRef.current = 0;
+        songTotalTicksRef.current = computeSongOneLoopTicks(songDef.loopBeats, rebuilt.bpm);
+        setWorldPhysicsEnabled(false);
+        worldPhysicsEnabledRef.current = false;
+        const ems = rebuilt.emitters;
+        if (ems.length > 0) {
+          cameraRef.current.focusX = ems[0].x;
+          cameraRef.current.focusY = ems[0].y + 115;
+        }
+        synthEngine.setBpm(rebuilt.bpm);
+        rhythmEngine.setBpm(rebuilt.bpm);
+        setBpm(rebuilt.bpm);
+        syncUi();
+      };
+
+      const { immediate, promise } = sculptMarbleSongAsync(songDef, {
         timbreOverride: activeSongTimbreRef.current ?? custom?.leadVoice,
         compactDuet,
       });
-      rebuilt.scaleId = worldRef.current.scaleId;
-      worldRef.current = rebuilt;
-      followedMarbleIdRef.current = null;
-      autoFollowTimerRef.current = 0;
-      autoFollowLaneIdxRef.current = 0;
-      songElapsedTicksRef.current = 0;
-      songTotalTicksRef.current = computeSongOneLoopTicks(songDef.loopBeats, rebuilt.bpm);
-      setWorldPhysicsEnabled(false);
-      worldPhysicsEnabledRef.current = false;
-      const ems = rebuilt.emitters;
-      if (ems.length > 0) {
-        cameraRef.current.focusX = ems[0].x;
-        cameraRef.current.focusY = ems[0].y + 115;
+      if (immediate) {
+        applyRebuilt(immediate);
+        return;
       }
-      synthEngine.setBpm(rebuilt.bpm);
-      rhythmEngine.setBpm(rebuilt.bpm);
-      setBpm(rebuilt.bpm);
-      syncUi();
+      void promise.then((rebuilt) => {
+        if (
+          !rebuilt ||
+          sculptReqIdRef.current !== reqId ||
+          modeRef.current !== "songs" ||
+          activeSongIdRef.current !== id
+        ) {
+          return;
+        }
+        applyRebuilt(rebuilt);
+      });
     },
     [syncUi]
   );
@@ -1330,10 +1371,27 @@ export const App: React.FC = () => {
   ]);
 
   useEffect(() => {
-    return subscribeSongMotion((next) => {
+    const unsub = subscribeSongMotion((next) => {
       setSongMotion(next);
-      resculptActiveSong();
+      if (motionDebounceRef.current !== null) {
+        window.clearTimeout(motionDebounceRef.current);
+      }
+      motionDebounceRef.current = window.setTimeout(() => {
+        motionDebounceRef.current = null;
+        resculptActiveSong();
+      }, 140);
     });
+    return () => {
+      unsub();
+      if (motionDebounceRef.current !== null) {
+        window.clearTimeout(motionDebounceRef.current);
+        motionDebounceRef.current = null;
+      }
+      if (bpmDebounceRef.current !== null) {
+        window.clearTimeout(bpmDebounceRef.current);
+        bpmDebounceRef.current = null;
+      }
+    };
   }, [resculptActiveSong]);
 
   const handleChangeMode = useCallback(
@@ -2949,7 +3007,14 @@ export const App: React.FC = () => {
         bpm={bpm}
         onChangeBpm={(nextBpm) => {
           if (activeSongIdRef.current) {
-            resculptActiveSong(nextBpm);
+            setBpm(nextBpm);
+            if (bpmDebounceRef.current !== null) {
+              window.clearTimeout(bpmDebounceRef.current);
+            }
+            bpmDebounceRef.current = window.setTimeout(() => {
+              bpmDebounceRef.current = null;
+              resculptActiveSong(nextBpm);
+            }, 140);
           } else {
             worldRef.current.bpm = nextBpm;
             synthEngine.setBpm(nextBpm);

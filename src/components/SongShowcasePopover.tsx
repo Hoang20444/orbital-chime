@@ -21,7 +21,7 @@ import {
 } from "../engine/physicsTuning.ts";
 import type { WorldState } from "../engine/types.ts";
 import type { Locale } from "../i18n.ts";
-import { sculptMarbleSong } from "../music/MarbleSongSculptor.ts";
+import { sculptMarbleSongAsync } from "../music/sculptAsync.ts";
 import {
   draftToMarbleSongDef,
   exportCustomSongsJson,
@@ -174,12 +174,21 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
     if (overrideVoice) {
       void synthEngine.preloadVoice(overrideVoice);
     }
-    const world = sculptMarbleSong(song, {
+    const { immediate, promise } = sculptMarbleSongAsync(song, {
       timbreOverride: overrideVoice,
       compactDuet,
     });
-    onLoadSongWorld(world, song.id, overrideVoice);
+    if (immediate) {
+      onLoadSongWorld(immediate, song.id, overrideVoice);
+      onClose();
+      return;
+    }
     onClose();
+    void promise.then((world) => {
+      if (world) {
+        onLoadSongWorld(world, song.id, overrideVoice);
+      }
+    });
   };
 
   const handleSelectCustom = (draft: CustomSongDraft, nextTimbre?: MelodicInstrumentId) => {
@@ -188,12 +197,21 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
     const chosenTimbre = nextTimbre ?? draft.leadVoice;
     void synthEngine.preloadVoice(chosenTimbre);
     const song = draftToMarbleSongDef(draft);
-    const world = sculptMarbleSong(song, {
+    const { immediate, promise } = sculptMarbleSongAsync(song, {
       timbreOverride: chosenTimbre,
       compactDuet,
     });
-    onLoadSongWorld(world, draft.id, chosenTimbre);
+    if (immediate) {
+      onLoadSongWorld(immediate, draft.id, chosenTimbre);
+      onClose();
+      return;
+    }
     onClose();
+    void promise.then((world) => {
+      if (world) {
+        onLoadSongWorld(world, draft.id, chosenTimbre);
+      }
+    });
   };
 
   const handleSelectTimbre = (nextChoice: LeadVoiceChoice) => {
@@ -219,27 +237,40 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
     if (activeSongId) {
       const builtIn = MARBLE_SONGS.find((s) => s.id === activeSongId);
       if (builtIn) {
-        onLoadSongWorld(
-          sculptMarbleSong(builtIn, {
-            timbreOverride: overrideVoice,
-            compactDuet,
-          }),
-          builtIn.id,
-          overrideVoice
-        );
+        const { immediate, promise } = sculptMarbleSongAsync(builtIn, {
+          timbreOverride: overrideVoice,
+          compactDuet,
+        });
+        if (immediate) {
+          onLoadSongWorld(immediate, builtIn.id, overrideVoice);
+          return;
+        }
+        void promise.then((world) => {
+          if (world) {
+            onLoadSongWorld(world, builtIn.id, overrideVoice);
+          }
+        });
         return;
       }
       const custom = customSongs.find((c) => c.id === activeSongId);
       if (custom) {
         const chosen = overrideVoice ?? custom.leadVoice;
-        onLoadSongWorld(
-          sculptMarbleSong(draftToMarbleSongDef(custom), {
+        const { immediate, promise } = sculptMarbleSongAsync(
+          draftToMarbleSongDef(custom),
+          {
             timbreOverride: chosen,
             compactDuet,
-          }),
-          custom.id,
-          chosen
+          }
         );
+        if (immediate) {
+          onLoadSongWorld(immediate, custom.id, chosen);
+          return;
+        }
+        void promise.then((world) => {
+          if (world) {
+            onLoadSongWorld(world, custom.id, chosen);
+          }
+        });
       }
     }
   };
