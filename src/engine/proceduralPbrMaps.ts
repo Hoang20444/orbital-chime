@@ -134,7 +134,7 @@ export class ProceduralPbrBank {
   private maxAnisotropy: number;
 
   constructor(maxAnisotropy: number) {
-    this.maxAnisotropy = Math.max(1, Math.min(8, maxAnisotropy));
+    this.maxAnisotropy = Math.max(1, Math.min(16, maxAnisotropy));
   }
 
   public get(kind: PbrTextureKind): PbrTextureSet {

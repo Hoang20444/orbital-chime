@@ -11,7 +11,7 @@ import {
 import { paintWorldBackdrop2D } from "./worlds/worldPainters2d.ts";
 
 const THEME_STORAGE_KEY = "orbital_chime_bg_theme_v5";
-const QUALITY_STORAGE_KEY = "orbital_chime_gfx_quality_v1";
+const QUALITY_STORAGE_KEY = "orbital_chime_gfx_quality_v2";
 const BACKDROP_MODE_STORAGE_KEY = "orbital_chime_backdrop_mode_v1";
 const TRANSITION_SEC = 0.52;
 const FOCUS_TRANSITION_SEC = 0.38;
@@ -92,11 +92,14 @@ function detectPreferLiteQuality(): boolean {
     const mem = typeof (navigator as Navigator & { deviceMemory?: number }).deviceMemory === "number"
       ? (navigator as Navigator & { deviceMemory?: number }).deviceMemory!
       : 8;
-    const isSmallScreen = window.innerWidth <= 900;
+    const isNarrowTouchMobile =
+      window.innerWidth <= 640 &&
+      typeof navigator.maxTouchPoints === "number" &&
+      navigator.maxTouchPoints > 0;
     const reducedMotion =
       typeof window.matchMedia === "function" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (cores <= 4 || mem <= 4 || reducedMotion || (isSmallScreen && cores <= 6)) {
+    if (cores <= 2 || mem <= 2 || reducedMotion || (isNarrowTouchMobile && cores <= 4)) {
       return true;
     }
   } catch {

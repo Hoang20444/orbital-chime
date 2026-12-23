@@ -326,30 +326,57 @@ function makeWallWashTexture(): THREE.CanvasTexture {
  * in Lite / software-WebGL rendering paths.
  */
 function makeDropShadowTexture(): THREE.CanvasTexture {
-  const w = 128;
-  const h = 64;
+  const w = 256;
+  const h = 128;
   const c = document.createElement("canvas");
   c.width = w;
   c.height = h;
   const g = c.getContext("2d")!;
-  g.clearRect(0, 0, w, h);
+  const img = g.createImageData(w, h);
+  const data = img.data;
 
-  // Layered feathered pill-rectangle shadow with soft umbra core + penumbra edge
-  const layers = [
-    { padX: 6, padY: 4, alpha: 0.09, r: 18 },
-    { padX: 12, padY: 9, alpha: 0.14, r: 14 },
-    { padX: 18, padY: 14, alpha: 0.22, r: 10 },
-    { padX: 24, padY: 19, alpha: 0.34, r: 7 },
-    { padX: 28, padY: 22, alpha: 0.42, r: 5 },
-  ];
-  for (const l of layers) {
-    g.fillStyle = `rgba(0, 0, 0, ${l.alpha})`;
-    g.beginPath();
-    g.roundRect(l.padX, l.padY, w - l.padX * 2, h - l.padY * 2, l.r);
-    g.fill();
+  // Smooth analytical rounded-rectangle SDF with dual Gaussian umbra + penumbra falloff
+  // (zero banding or concentric stair-steps even at 300%+ close-up zoom)
+  const cx = w * 0.5;
+  const cy = h * 0.5;
+  const bx = w * 0.27;
+  const by = h * 0.16;
+  const cornerR = 14;
+  const invSigmaCore = 1 / 16;
+  const invSigmaSoft = 1 / 34;
+
+  for (let py = 0; py < h; py++) {
+    const dy = Math.abs(py + 0.5 - cy) - (by - cornerR);
+    for (let px = 0; px < w; px++) {
+      const dx = Math.abs(px + 0.5 - cx) - (bx - cornerR);
+      const qx = Math.max(dx, 0);
+      const qy = Math.max(dy, 0);
+      const sd = Math.hypot(qx, qy) + Math.min(Math.max(dx, dy), 0) - cornerR;
+
+      const dPos = Math.max(0, sd);
+      const core = Math.exp(-(dPos * invSigmaCore) * (dPos * invSigmaCore));
+      const soft = Math.exp(-(dPos * invSigmaSoft) * (dPos * invSigmaSoft));
+      // Smooth edge fade to guaranteed 0 alpha at texture borders so no rectangle seam ever appears
+      const edgeX = Math.min(1, Math.min(px, w - 1 - px) / 14);
+      const edgeY = Math.min(1, Math.min(py, h - 1 - py) / 12);
+      const edgeFade = edgeX * edgeX * (3 - 2 * edgeX) * (edgeY * edgeY * (3 - 2 * edgeY));
+
+      const alpha = Math.min(1, (core * 0.52 + soft * 0.34) * edgeFade);
+      const idx = (py * w + px) * 4;
+      data[idx] = 0;
+      data[idx + 1] = 0;
+      data[idx + 2] = 0;
+      data[idx + 3] = Math.round(alpha * 255);
+    }
   }
+  g.putImageData(img, 0, 0);
+
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = true;
+  tex.needsUpdate = true;
   return tex;
 }
 
@@ -367,7 +394,7 @@ function buildDualRodTube(
     return new THREE.Vector3(p.x + ox, -(p.y + oy), z);
   });
   const curve = new THREE.CatmullRomCurve3(vecs);
-  return new THREE.TubeGeometry(curve, 64, radius, 16, false);
+  return new THREE.TubeGeometry(curve, 96, radius, 20, false);
 }
 
 function buildDualStripTube(
@@ -385,7 +412,7 @@ function buildDualStripTube(
       )
   );
   const curve = new THREE.CatmullRomCurve3(vecs);
-  return new THREE.TubeGeometry(curve, 56, 0.62, 8, false);
+  return new THREE.TubeGeometry(curve, 84, 0.62, 12, false);
 }
 
 function hashPhase(id: string): number {
@@ -530,25 +557,25 @@ export class OrbitalRenderer3D {
   private railMeshes = new Map<string, RailMeshEntry>();
   private marbleMeshes = new Map<number, MarbleMeshEntry>();
 
-  private sharedMarbleGeo = new THREE.SphereGeometry(8.8, 36, 28);
-  private sharedMarbleSeamGeo = new THREE.TorusGeometry(8.86, 0.36, 12, 40);
-  private sharedMarbleCoreGeo = new THREE.CylinderGeometry(3.3, 3.4, 17.3, 24);
-  private sharedMarbleBezelGeo = new THREE.TorusGeometry(3.7, 0.42, 12, 28);
-  private sharedMarbleInlayGeo = new THREE.SphereGeometry(0.68, 10, 8);
-  private sharedMarbleInnerPearlGeo = new THREE.SphereGeometry(4.95, 24, 18);
-  private sharedMarbleHaloGeo = new THREE.TorusGeometry(11.3, 0.44, 12, 48);
+  private sharedMarbleGeo = new THREE.SphereGeometry(8.8, 48, 36);
+  private sharedMarbleSeamGeo = new THREE.TorusGeometry(8.86, 0.36, 16, 56);
+  private sharedMarbleCoreGeo = new THREE.CylinderGeometry(3.3, 3.4, 17.3, 32);
+  private sharedMarbleBezelGeo = new THREE.TorusGeometry(3.7, 0.42, 16, 36);
+  private sharedMarbleInlayGeo = new THREE.SphereGeometry(0.68, 12, 10);
+  private sharedMarbleInnerPearlGeo = new THREE.SphereGeometry(4.95, 32, 24);
+  private sharedMarbleHaloGeo = new THREE.TorusGeometry(11.3, 0.44, 16, 64);
   private sharedCollarGeo = buildTurnedFerruleGeometry();
   private sharedFinialGeo = buildSmoothCabochonGeometry();
-  private sharedCharmRingGeo = new THREE.TorusGeometry(1.75, 0.34, 12, 24);
+  private sharedCharmRingGeo = new THREE.TorusGeometry(1.75, 0.34, 14, 32);
   private sharedCharmPrismGeo = buildSmoothDewdropGeometry();
-  private sharedNodePinGeo = new THREE.CylinderGeometry(1.45, 1.45, 1.8, 20);
-  private sharedPearlTipGeo = new THREE.SphereGeometry(2.5, 22, 18);
-  private sharedImpactRingGeo = new THREE.RingGeometry(0.935, 1.0, 56);
-  private sharedRailCapGeo = new THREE.SphereGeometry(1, 18, 14);
-  private sharedBridgeGeo = new THREE.CylinderGeometry(1, 1, 1, 20);
+  private sharedNodePinGeo = new THREE.CylinderGeometry(1.45, 1.45, 1.8, 24);
+  private sharedPearlTipGeo = new THREE.SphereGeometry(2.5, 28, 22);
+  private sharedImpactRingGeo = new THREE.RingGeometry(0.935, 1.0, 64);
+  private sharedRailCapGeo = new THREE.SphereGeometry(1, 24, 18);
+  private sharedBridgeGeo = new THREE.CylinderGeometry(1, 1, 1, 24);
   private sharedWashPlaneGeo = new THREE.PlaneGeometry(1, 1);
   private sharedWallFlangeGeo = buildMachinedWallEscutcheonGeometry();
-  private sharedWallTrimGeo = new THREE.TorusGeometry(4.2, 0.52, 12, 28);
+  private sharedWallTrimGeo = new THREE.TorusGeometry(4.2, 0.52, 14, 36);
   private sharedPinCapGeo = buildMachinedFastenerCapGeometry();
   private sharedGrommetGeo = buildAcousticGrommetGeometry();
   private sharedRivetGeo = new THREE.SphereGeometry(0.95, 12, 10);
@@ -589,9 +616,11 @@ export class OrbitalRenderer3D {
   private wallWatermarkText = "";
   private wallWatermarkBright = false;
   private wallWatermarkGroup: THREE.Group | null = null;
+  private wallWatermarkMeshes: THREE.Mesh[] = [];
   private wallWatermarkMat: THREE.MeshBasicMaterial | null = null;
   private wallWatermarkGeo: THREE.PlaneGeometry | null = null;
   private wallWatermarkTex: THREE.CanvasTexture | null = null;
+  private wallWatermarkLayoutKey = "";
   private climaxFxEnabled = true;
   private recentHitTimes: number[] = [];
   private readonly MAX_CLIMAX_EMBERS = 96;
@@ -634,7 +663,7 @@ export class OrbitalRenderer3D {
     this.activeQuality = this.currentThemeState.quality;
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: !this.isSoftwareGl && this.activeQuality === "high",
+      antialias: !this.isSoftwareGl,
       alpha: false,
       powerPreference: "high-performance",
     });
@@ -670,11 +699,13 @@ export class OrbitalRenderer3D {
     this.impactStarTex = makeImpactStarburstTexture();
     this.wallWashTex = makeWallWashTexture();
     this.dropShadowTex = makeDropShadowTexture();
+    const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
+    this.dropShadowTex.anisotropy = Math.min(16, maxAniso);
 
     // High-contrast dark HDR studio environment + coupled procedural PBR texture bank
     this.envTexture = createStudioPbrEnvironment(this.renderer);
     this.scene.environment = this.envTexture;
-    this.pbrBank = new ProceduralPbrBank(this.renderer.capabilities.getMaxAnisotropy());
+    this.pbrBank = new ProceduralPbrBank(maxAniso);
 
     this.camera = new THREE.PerspectiveCamera(34, 16 / 9, 10, 12000);
     this.scene.add(this.camera);
@@ -1200,9 +1231,17 @@ export class OrbitalRenderer3D {
   }
 
   private getTargetDpr(quality: GraphicsQuality): number {
-    if (this.isSoftwareGl || quality === "low") return 1;
-    if (typeof window !== "undefined" && window.innerWidth <= 900) return 1;
-    return Math.min(window.devicePixelRatio || 1, 1.5);
+    if (this.isSoftwareGl) return 1;
+    const rawDpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
+    // Keep both Lite and High razor-sharp on HiDPI displays; never downgrade desktop split-pane previews to 1x
+    if (quality === "low") return Math.min(Math.max(rawDpr, 1.25), 1.5);
+    const isNarrowTouchMobile =
+      typeof window !== "undefined" &&
+      typeof navigator !== "undefined" &&
+      window.innerWidth <= 600 &&
+      navigator.maxTouchPoints > 0;
+    const minHighDpr = isNarrowTouchMobile ? rawDpr : 1.5;
+    return Math.min(Math.max(rawDpr, minHighDpr), isNarrowTouchMobile ? 1.75 : 2);
   }
 
   public resize(width: number, height: number): void {
@@ -1286,6 +1325,7 @@ export class OrbitalRenderer3D {
     const clean = text.trim().slice(0, 32);
     if (clean === this.wallWatermarkText) return;
     this.wallWatermarkText = clean;
+    this.wallWatermarkLayoutKey = "";
     if (!clean) {
       if (this.wallWatermarkGroup) {
         this.wallWatermarkGroup.visible = false;
@@ -1298,47 +1338,44 @@ export class OrbitalRenderer3D {
   private rebuildWallWatermarkTexture(): void {
     if (!this.wallWatermarkText) return;
     const canvas = document.createElement("canvas");
-    canvas.width = 512;
-    canvas.height = 128;
+    canvas.width = 1024;
+    canvas.height = 256;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.font = 'italic 700 44px "Segoe Script", "Brush Script MT", Georgia, serif';
+    // Auto-fit font size smoothly if user enters a longer custom handle
+    let fontSize = 100;
+    ctx.font = `italic 700 ${fontSize}px "Segoe Script", "Brush Script MT", Georgia, serif`;
+    const measured = ctx.measureText(this.wallWatermarkText).width;
+    if (measured > 912) {
+      fontSize = Math.max(48, Math.floor((fontSize * 912) / measured));
+      ctx.font = `italic 700 ${fontSize}px "Segoe Script", "Brush Script MT", Georgia, serif`;
+    }
     this.wallWatermarkBright = this.isBrightWorld;
     ctx.fillStyle = this.isBrightWorld
-      ? "rgba(30, 26, 22, 0.72)"
-      : "rgba(220, 232, 248, 0.34)";
-    ctx.fillText(this.wallWatermarkText, 256, 66);
+      ? "rgba(30, 26, 22, 0.64)"
+      : "rgba(226, 236, 250, 0.36)";
+    ctx.fillText(this.wallWatermarkText, 512, 132);
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.generateMipmaps = true;
+    tex.anisotropy = Math.min(16, this.renderer.capabilities.getMaxAnisotropy());
     tex.needsUpdate = true;
 
     if (!this.wallWatermarkGroup) {
       this.wallWatermarkGroup = new THREE.Group();
-      this.wallWatermarkGeo = new THREE.PlaneGeometry(230, 58);
+      this.wallWatermarkGeo = new THREE.PlaneGeometry(152, 38);
       this.wallWatermarkMat = new THREE.MeshBasicMaterial({
         map: tex,
         transparent: true,
         depthWrite: false,
         fog: false,
       });
-      // Permanently painted onto fixed world-space wall coordinates (never moves with camera)
-      const columns = [
-        { x: 155, startY: -180 },
-        { x: 845, startY: -590 },
-      ];
-      const stepY = 820;
-      for (const col of columns) {
-        for (let k = 0; k < 14; k++) {
-          const decal = new THREE.Mesh(this.wallWatermarkGeo, this.wallWatermarkMat);
-          decal.position.set(col.x, col.startY - k * stepY, BACKWALL_Z + 0.02);
-          decal.renderOrder = -1.5;
-          this.wallWatermarkGroup.add(decal);
-        }
-      }
       this.scene.add(this.wallWatermarkGroup);
     } else if (this.wallWatermarkMat) {
       if (this.wallWatermarkTex) this.wallWatermarkTex.dispose();
@@ -1347,6 +1384,234 @@ export class OrbitalRenderer3D {
     }
     this.wallWatermarkTex = tex;
     this.wallWatermarkGroup.visible = true;
+  }
+
+  private syncWallWatermarks(world: WorldState): void {
+    if (!this.wallWatermarkText || !this.wallWatermarkGroup || !this.wallWatermarkGeo || !this.wallWatermarkMat) {
+      return;
+    }
+
+    const focusKey = this.focusChannels ? Array.from(this.focusChannels).sort().join(",") : "all";
+    const bars = world.bars;
+    const rails = world.rails ?? [];
+    const emitters = world.emitters;
+    const firstBar = bars[0];
+    const midBar = bars[bars.length >> 1];
+    const lastBar = bars[bars.length - 1];
+    const firstEm = emitters[0];
+    const lastEm = emitters[emitters.length - 1];
+    const layoutKey =
+      `${this.wallWatermarkText}|${focusKey}|b${bars.length}|r${rails.length}|e${emitters.length}|` +
+      `${firstBar ? `${Math.round(firstBar.ax)},${Math.round(firstBar.ay)}` : ""}|` +
+      `${midBar ? `${Math.round(midBar.ax)},${Math.round(midBar.ay)}` : ""}|` +
+      `${lastBar ? `${Math.round(lastBar.ax)},${Math.round(lastBar.ay)}` : ""}|` +
+      `${firstEm ? `${Math.round(firstEm.x)},${Math.round(firstEm.y)}` : ""}|` +
+      `${lastEm ? `${Math.round(lastEm.x)},${Math.round(lastEm.y)}` : ""}`;
+
+    if (layoutKey === this.wallWatermarkLayoutKey) return;
+    this.wallWatermarkLayoutKey = layoutKey;
+
+    // Collect padded world-space obstacle AABBs for all currently visible bars, rails, emitters & pieces
+    interface ObstacleBox {
+      minX: number;
+      maxX: number;
+      minY: number;
+      maxY: number;
+    }
+    const obstacles: ObstacleBox[] = [];
+    let globalMinX = Infinity;
+    let globalMaxX = -Infinity;
+    let globalMinY = Infinity;
+    let globalMaxY = -Infinity;
+
+    const pushBox = (minX: number, maxX: number, minY: number, maxY: number) => {
+      obstacles.push({ minX, maxX, minY, maxY });
+      if (minX < globalMinX) globalMinX = minX;
+      if (maxX > globalMaxX) globalMaxX = maxX;
+      if (minY < globalMinY) globalMinY = minY;
+      if (maxY > globalMaxY) globalMaxY = maxY;
+    };
+
+    for (const b of bars) {
+      if (this.isChannelHidden(b.trackChannel)) continue;
+      // Extra bottom padding accounts for the soft wall shadow cast below bars
+      pushBox(
+        Math.min(b.ax, b.bx) - 18,
+        Math.max(b.ax, b.bx) + 18,
+        Math.min(b.ay, b.by) - 18,
+        Math.max(b.ay, b.by) + 24
+      );
+    }
+    for (const r of rails) {
+      if (this.isChannelHidden(r.trackChannel)) continue;
+      const geom = buildRailGeometry(r);
+      const samples = 9;
+      for (let i = 0; i <= samples; i++) {
+        const pose = sampleRailPose(geom, i / samples);
+        pushBox(
+          pose.point.x - 26,
+          pose.point.x + 26,
+          pose.point.y - 26,
+          pose.point.y + 30
+        );
+      }
+    }
+    for (const e of emitters) {
+      if (this.isChannelHidden(e.trackChannel)) continue;
+      pushBox(e.x - 42, e.x + 42, e.y - 42, e.y + 42);
+    }
+    for (const bmp of world.bumpers) {
+      const pad = bmp.radius + 20;
+      pushBox(bmp.x - pad, bmp.x + pad, bmp.y - pad, bmp.y + pad);
+    }
+    for (const spl of world.splitters) {
+      const pad = spl.radius + 20;
+      pushBox(spl.x - pad, spl.x + pad, spl.y - pad, spl.y + pad);
+    }
+    for (const rg of world.rings) {
+      const pad = rg.radius + 20;
+      pushBox(rg.x - pad, rg.x + pad, rg.y - pad, rg.y + pad);
+    }
+
+    const placements: Array<{ x: number; y: number; scale: number }> = [];
+    const halfW = 74;
+    const halfH = 19;
+
+    // Signed box-to-box clearance (>0 = completely clear, <0 = overlap depth)
+    const rectClearance = (cx: number, cy: number, box: ObstacleBox): number => {
+      const dx = Math.max(box.minX - (cx + halfW), (cx - halfW) - box.maxX);
+      const dy = Math.max(box.minY - (cy + halfH), (cy - halfH) - box.maxY);
+      if (dx >= 0 || dy >= 0) {
+        return Math.max(dx, dy);
+      }
+      return Math.max(dx, dy);
+    };
+
+    if (obstacles.length === 0) {
+      // Empty sandbox fallback: center inside the main stage
+      for (let k = 0; k < 6; k++) {
+        placements.push({ x: 500, y: 240 + k * 360, scale: 1 });
+      }
+    } else {
+      const startY = globalMinY + 95;
+      const endY = Math.max(startY + 80, globalMaxY - 35);
+      const bandStepY = 330;
+      const yOffsets = [0, -48, 48, -96, 96];
+
+      let bandIndex = 0;
+      for (let bandY = startY; bandY <= endY; bandY += bandStepY, bandIndex++) {
+        // Gather obstacles near this vertical band to find the local bar corridor
+        const nearObs: ObstacleBox[] = [];
+        let sliceMinX = Infinity;
+        let sliceMaxX = -Infinity;
+        for (const box of obstacles) {
+          if (box.maxY >= bandY - 260 && box.minY <= bandY + 260) {
+            nearObs.push(box);
+            if (box.minX < sliceMinX) sliceMinX = box.minX;
+            if (box.maxX > sliceMaxX) sliceMaxX = box.maxX;
+          }
+        }
+        if (nearObs.length === 0) {
+          sliceMinX = globalMinX;
+          sliceMaxX = globalMaxX;
+        }
+
+        const sliceSpan = sliceMaxX - sliceMinX;
+        const sliceMidX = (sliceMinX + sliceMaxX) * 0.5;
+        // Keep candidate X strictly inside the active bar corridor (on narrow 1-lane solo corridors,
+        // search slightly across the zigzag envelope so signs tuck cleanly beside each bend)
+        let searchMinX = sliceMinX + 34;
+        let searchMaxX = sliceMaxX - 34;
+        if (sliceSpan < 260 || searchMaxX - searchMinX < 120) {
+          searchMinX = sliceMidX - 125;
+          searchMaxX = sliceMidX + 125;
+        }
+
+        // Subtle alternating bias near the center so signs sit naturally inside interior pockets
+        const sway = sliceSpan > 320 ? Math.min(58, sliceSpan * 0.14) : 20;
+        const biasX = sliceMidX + (bandIndex % 2 === 0 ? -sway : sway);
+
+        const xSamples = 13;
+        let bestX = sliceMidX;
+        let bestY = bandY;
+        let bestClearance = -Infinity;
+        let bestScore = -Infinity;
+
+        for (const dy of yOffsets) {
+          const cy = bandY + dy;
+          if (cy < globalMinY + 55 || cy > globalMaxY + 25) continue;
+          // Keep clean vertical spacing from the previous sign
+          if (placements.length > 0) {
+            const prev = placements[placements.length - 1];
+            if (Math.hypot(sliceMidX - prev.x, cy - prev.y) < 200 && cy - prev.y < 210) {
+              continue;
+            }
+          }
+
+          for (let xi = 0; xi < xSamples; xi++) {
+            const u = xi / (xSamples - 1);
+            const cx = searchMinX + u * (searchMaxX - searchMinX);
+
+            // Prevent crowding the previous placed sign
+            if (placements.length > 0) {
+              const prev = placements[placements.length - 1];
+              if (Math.hypot(cx - prev.x, cy - prev.y) < 220) continue;
+            }
+
+            let minClear = Infinity;
+            for (const box of nearObs) {
+              const c = rectClearance(cx, cy, box);
+              if (c < minClear) {
+                minClear = c;
+                if (minClear < -28) break;
+              }
+            }
+            if (minClear === Infinity) minClear = 60;
+
+            // Strongly prefer completely unobstructed pockets inside the bar corridor,
+            // with tie-breaking favoring centered pockets so zoomed-in views always see the sign.
+            const clearReward = minClear >= 0 ? Math.min(minClear, 48) * 2.6 + 60 : minClear * 4.5;
+            const centerPenalty = Math.abs(cx - biasX) * 0.18 + Math.abs(cx - sliceMidX) * 0.12;
+            const bandPenalty = Math.abs(dy) * 0.12;
+            const score = clearReward - centerPenalty - bandPenalty;
+
+            if (score > bestScore) {
+              bestScore = score;
+              bestClearance = minClear;
+              bestX = cx;
+              bestY = cy;
+            }
+          }
+        }
+
+        // Only place if we found a genuinely open pocket (or a snug pocket that fits cleanly at 0.85x scale)
+        if (bestClearance >= -14) {
+          const scale = bestClearance >= 4 ? 1.0 : bestClearance >= -5 ? 0.9 : 0.82;
+          placements.push({ x: bestX, y: bestY, scale });
+        }
+      }
+    }
+
+    // Grow pooled meshes if needed, then position active signs and hide unused ones
+    while (this.wallWatermarkMeshes.length < placements.length) {
+      const decal = new THREE.Mesh(this.wallWatermarkGeo, this.wallWatermarkMat);
+      decal.renderOrder = -1.5;
+      this.wallWatermarkGroup.add(decal);
+      this.wallWatermarkMeshes.push(decal);
+    }
+
+    for (let i = 0; i < this.wallWatermarkMeshes.length; i++) {
+      const mesh = this.wallWatermarkMeshes[i];
+      if (i < placements.length) {
+        const slot = placements[i];
+        mesh.visible = true;
+        mesh.position.set(slot.x, -slot.y, BACKWALL_Z + 0.03);
+        mesh.scale.set(slot.scale, slot.scale, 1);
+      } else {
+        mesh.visible = false;
+      }
+    }
+    this.wallWatermarkGroup.visible = placements.length > 0;
   }
 
   private initClimaxFlameSystem(): void {
@@ -5837,6 +6102,7 @@ export class OrbitalRenderer3D {
       reactive
     );
     this.updateFocusWashGeometry(cameraState.focusX, -cameraState.focusY);
+    this.syncWallWatermarks(world);
     this.syncRails(world.rails ?? [], selectedId, cameraState.focusY, cameraState.zoom);
     this.syncBars(world.bars, selectedId, dt, cameraState.focusY, cameraState.zoom);
     this.syncBumpers(world.bumpers);
@@ -6126,6 +6392,8 @@ export class OrbitalRenderer3D {
     if (this.wallWatermarkTex) this.wallWatermarkTex.dispose();
     if (this.wallWatermarkGeo) this.wallWatermarkGeo.dispose();
     if (this.wallWatermarkMat) this.wallWatermarkMat.dispose();
+    this.wallWatermarkMeshes.length = 0;
+    this.wallWatermarkLayoutKey = "";
     if (this.wallWatermarkGroup) {
       this.scene.remove(this.wallWatermarkGroup);
       this.wallWatermarkGroup = null;

@@ -77,9 +77,10 @@ export class StudioPostFx {
   ) {
     const safeW = Math.max(2, Math.round(width));
     const safeH = Math.max(2, Math.round(height));
+    const maxSamples = (renderer.capabilities as { maxSamples?: number }).maxSamples ?? 4;
     this.renderTarget = new THREE.WebGLRenderTarget(safeW, safeH, {
       type: THREE.HalfFloatType,
-      samples: 4,
+      samples: Math.max(4, Math.min(8, maxSamples)),
     });
     this.composer = new EffectComposer(renderer, this.renderTarget);
     this.composer.setPixelRatio(renderer.getPixelRatio());
