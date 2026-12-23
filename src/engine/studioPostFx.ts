@@ -80,7 +80,7 @@ export class StudioPostFx {
     const maxSamples = (renderer.capabilities as { maxSamples?: number }).maxSamples ?? 4;
     this.renderTarget = new THREE.WebGLRenderTarget(safeW, safeH, {
       type: THREE.HalfFloatType,
-      samples: Math.max(4, Math.min(8, maxSamples)),
+      samples: Math.min(4, maxSamples),
     });
     this.composer = new EffectComposer(renderer, this.renderTarget);
     this.composer.setPixelRatio(renderer.getPixelRatio());
@@ -96,9 +96,9 @@ export class StudioPostFx {
     mainPass.clearDepth = true;
     this.composer.addPass(mainPass);
 
-    // Selective HDR Bloom: ONLY high-emissive struck blocks (>1.05 linear) bloom softly
+    // Selective HDR Bloom at half resolution (visually identical soft glow at 4x lower GPU fill cost)
     this.bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(safeW, safeH),
+      new THREE.Vector2(Math.max(2, Math.floor(safeW * 0.5)), Math.max(2, Math.floor(safeH * 0.5))),
       0.38,
       0.52,
       1.06
@@ -120,10 +120,12 @@ export class StudioPostFx {
     focusY?: number;
   }): void {
     this.bloomPass.strength = opts.bloomStrength;
+    this.bloomPass.enabled = opts.bloomStrength > 0.005;
     if (opts.bloomThreshold !== undefined) {
       this.bloomPass.threshold = opts.bloomThreshold;
     }
     this.dofPass.uniforms.uStrength.value = opts.dofStrength;
+    this.dofPass.enabled = opts.dofStrength > 0.005;
     if (opts.focusY !== undefined) {
       this.dofPass.uniforms.uFocusY.value = opts.focusY;
     }
@@ -134,7 +136,10 @@ export class StudioPostFx {
     const safeH = Math.max(2, Math.round(height));
     this.composer.setPixelRatio(pixelRatio);
     this.composer.setSize(safeW, safeH);
-    this.bloomPass.resolution.set(safeW, safeH);
+    this.bloomPass.resolution.set(
+      Math.max(2, Math.floor(safeW * 0.5)),
+      Math.max(2, Math.floor(safeH * 0.5))
+    );
     this.dofPass.uniforms.uResolution.value.set(safeW * pixelRatio, safeH * pixelRatio);
   }
 

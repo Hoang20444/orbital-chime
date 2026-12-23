@@ -499,7 +499,7 @@ export class OrbitalRenderer3D {
   private isBrightWorld = false;
 
   // Lightweight pool of soft local lights for rich dynamic musical spill
-  private readonly LAMP_LIGHT_COUNT = 5;
+  private readonly LAMP_LIGHT_COUNT = 3;
   private lampLights: THREE.PointLight[] = [];
   private activeLampCandidates: ActiveLampLight[] = [];
   private overlayHadContent = true;
@@ -772,10 +772,7 @@ export class OrbitalRenderer3D {
 
     this.sunLight = new THREE.DirectionalLight(0xdcd6e2, 0.86);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(
-      this.activeQuality === "high" && !this.isSoftwareGl ? 2048 : 1024,
-      this.activeQuality === "high" && !this.isSoftwareGl ? 2048 : 1024
-    );
+    this.sunLight.shadow.mapSize.set(1024, 1024);
     this.sunLight.shadow.camera.near = 100;
     this.sunLight.shadow.camera.far = 1750;
     const d = 340;
@@ -819,7 +816,7 @@ export class OrbitalRenderer3D {
       })
     );
     this.backdropLightCatcher.position.set(500, -3000, BACKWALL_Z - 0.15);
-    this.backdropLightCatcher.receiveShadow = true;
+    this.backdropLightCatcher.receiveShadow = false;
     this.backdropLightCatcher.renderOrder = -2;
     this.scene.add(this.backdropLightCatcher);
 
@@ -1261,15 +1258,9 @@ export class OrbitalRenderer3D {
   private getTargetDpr(quality: GraphicsQuality): number {
     if (this.isSoftwareGl) return 1;
     const rawDpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
-    // Keep both Lite and High razor-sharp on HiDPI displays; never downgrade desktop split-pane previews to 1x
-    if (quality === "low") return Math.min(Math.max(rawDpr, 1.25), 1.5);
-    const isNarrowTouchMobile =
-      typeof window !== "undefined" &&
-      typeof navigator !== "undefined" &&
-      window.innerWidth <= 600 &&
-      navigator.maxTouchPoints > 0;
-    const minHighDpr = isNarrowTouchMobile ? rawDpr : 1.5;
-    return Math.min(Math.max(rawDpr, minHighDpr), isNarrowTouchMobile ? 1.75 : 2);
+    // Cap pixel ratio cleanly without force-upscaling above native display DPR
+    if (quality === "low") return Math.min(rawDpr, 1.25);
+    return Math.min(rawDpr, 1.5);
   }
 
   public resize(width: number, height: number): void {
@@ -3455,17 +3446,17 @@ export class OrbitalRenderer3D {
           bodyMat.color.multiplyScalar(0.38);
           bodyMat.emissiveIntensity *= 0.14;
           if (isVocalCeramicBar && !isMutedBar) {
-          this.tmpColorB.setHex(0xffffff);
-          bodyMat.emissive.lerp(this.tmpColorB, Math.min(0.85, 0.35 + pulseEnv.contactPeak * 0.5));
-          bodyMat.emissiveIntensity = Math.max(
-            0.06,
-            bodyMat.emissiveIntensity * 1.48 + pulseEnv.contactPeak * 0.45
-          );
-          lampGlowHex = 0xfff8f2;
-          lampCoreHex = 0xffffff;
-        }
+            this.tmpColorB.setHex(0xffffff);
+            bodyMat.emissive.lerp(this.tmpColorB, Math.min(0.85, 0.35 + pulseEnv.contactPeak * 0.5));
+            bodyMat.emissiveIntensity = Math.max(
+              0.06,
+              bodyMat.emissiveIntensity * 1.48 + pulseEnv.contactPeak * 0.45
+            );
+            lampGlowHex = 0xfff8f2;
+            lampCoreHex = 0xffffff;
+          }
 
-        if (entry.ledMat) {
+          if (entry.ledMat) {
             entry.ledMat.emissiveIntensity *= 0.12;
           }
         } else if (bulbEase > 0.03) {
@@ -6236,11 +6227,13 @@ export class OrbitalRenderer3D {
         ctx.clearRect(0, 0, viewW, viewH);
         this.overlayHadContent = false;
       }
+      ctx.canvas.dataset.empty = "1";
       return;
     }
 
     ctx.clearRect(0, 0, viewW, viewH);
     this.overlayHadContent = true;
+    ctx.canvas.dataset.empty = "0";
 
     const activeReadability: BackgroundThemeConfig["readability"] =
       this.currentThemeState.blend >= 0.5

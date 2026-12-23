@@ -36,6 +36,7 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
   onExitShowcase,
 }) => {
   const [showTitle, setShowTitle] = useState(true);
+  const [recQuality, setRecQuality] = useState<"720p" | "1080p">("720p");
   const [headline, setHeadline] = useState("Orbital Chime");
   const [editingTitle, setEditingTitle] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
@@ -95,51 +96,90 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
     synthEngine.unlock();
     const audioStream = synthEngine.getRecordingAudioStream();
 
-    const outW = shortsFrameMode ? 1080 : 1920;
-    const outH = shortsFrameMode ? 1920 : 1080;
-    const comp = document.createElement("canvas");
-    comp.width = outW;
-    comp.height = outH;
-    const ctx = comp.getContext("2d");
-    if (!ctx) return;
+    const is1080 = recQuality === "1080p";
+    const outW = shortsFrameMode ? (is1080 ? 1080 : 720) : is1080 ? 1920 : 1280;
+    const outH = shortsFrameMode ? (is1080 ? 1920 : 1280) : is1080 ? 1080 : 720;
+    const hasActive3d = Boolean(
+      c3d && c3d.style.display !== "none" && c3d.width > 0 && c3d.height > 0
+    );
+    const hasEmpty2d = !c2d || c2d.width <= 0 || c2d.height <= 0 || c2d.dataset.empty === "1";
+    const canUseDirectWebGL = Boolean(hasActive3d && !showTitleRef.current && hasEmpty2d);
 
-    const drawComposite = () => {
-      ctx.fillStyle = "#11151e";
-      ctx.fillRect(0, 0, outW, outH);
+    let comp: HTMLCanvasElement | null = null;
+    let ctx: CanvasRenderingContext2D | null = null;
+    let titleCanvas: HTMLCanvasElement | null = null;
+    let lastDrawMs = 0;
+
+    if (!canUseDirectWebGL) {
+      comp = document.createElement("canvas");
+      comp.width = outW;
+      comp.height = outH;
+      ctx = comp.getContext("2d", { alpha: false, desynchronized: true });
+      if (!ctx) return;
+
+      // Pre-render static title banner ONCE before recording so shadowBlur never runs per frame
+      if (showTitleRef.current) {
+        const scale = is1080 ? 1 : 720 / 1080;
+        const bannerH = Math.round(outH * 0.28);
+        titleCanvas = document.createElement("canvas");
+        titleCanvas.width = outW;
+        titleCanvas.height = bannerH;
+        const tCtx = titleCanvas.getContext("2d");
+        if (tCtx) {
+          const topY = shortsFrameMode
+            ? Math.round(outH * 0.165)
+            : Math.round(outH * 0.105);
+          tCtx.textAlign = "center";
+          tCtx.textBaseline = "middle";
+          tCtx.shadowColor = "rgba(8, 12, 20, 0.72)";
+          tCtx.shadowBlur = Math.round(14 * scale);
+          tCtx.shadowOffsetY = Math.round(3 * scale);
+          const headText = headlineRef.current.trim();
+          if (headText) {
+            tCtx.font = `800 ${Math.round((shortsFrameMode ? 58 : 48) * scale)}px "Inter", system-ui, sans-serif`;
+            tCtx.fillStyle = "#FFFFFF";
+            tCtx.fillText(headText, outW * 0.5, topY);
+          }
+          const subText = songTitleRef.current.trim();
+          if (subText) {
+            tCtx.font = `800 ${Math.round((shortsFrameMode ? 44 : 36) * scale)}px "Inter", system-ui, sans-serif`;
+            tCtx.fillStyle = accentRef.current || "#58D5FF";
+            tCtx.fillText(subText, outW * 0.5, topY + Math.round((shortsFrameMode ? 68 : 54) * scale));
+          }
+        }
+      }
+    }
+
+    const drawComposite = (nowMs: number) => {
+      rafRef.current = requestAnimationFrame(drawComposite);
+      if (!ctx) return;
+      // Throttle WebGL->2D composite readback strictly to ~30fps (cuts GPU copy cost in half)
+      if (nowMs - lastDrawMs < 32) return;
+      lastDrawMs = nowMs;
+
       if (c3d && c3d.style.display !== "none" && c3d.width > 0 && c3d.height > 0) {
         ctx.drawImage(c3d, 0, 0, outW, outH);
+      } else {
+        ctx.fillStyle = "#11151e";
+        ctx.fillRect(0, 0, outW, outH);
       }
-      if (c2d && c2d.width > 0 && c2d.height > 0) {
+      if (c2d && c2d.width > 0 && c2d.height > 0 && c2d.dataset.empty !== "1") {
         ctx.drawImage(c2d, 0, 0, outW, outH);
       }
-      if (showTitleRef.current) {
-        const topY = shortsFrameMode ? Math.round(outH * 0.165) : Math.round(outH * 0.105);
-        ctx.save();
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.shadowColor = "rgba(8, 12, 20, 0.72)";
-        ctx.shadowBlur = 18;
-        ctx.shadowOffsetY = 4;
-        const headText = headlineRef.current.trim();
-        if (headText) {
-          ctx.font = `800 ${shortsFrameMode ? 58 : 48}px "Inter", system-ui, sans-serif`;
-          ctx.fillStyle = "#FFFFFF";
-          ctx.fillText(headText, outW * 0.5, topY);
-        }
-        const subText = songTitleRef.current.trim();
-        if (subText) {
-          ctx.font = `800 ${shortsFrameMode ? 44 : 36}px "Inter", system-ui, sans-serif`;
-          ctx.fillStyle = accentRef.current || "#58D5FF";
-          ctx.fillText(subText, outW * 0.5, topY + (shortsFrameMode ? 68 : 54));
-        }
-        ctx.restore();
+      if (titleCanvas) {
+        ctx.drawImage(titleCanvas, 0, 0);
       }
-      rafRef.current = requestAnimationFrame(drawComposite);
     };
 
     const launchRecorder = () => {
-      drawComposite();
-      const vStream = comp.captureStream(30);
+      let vStream: MediaStream;
+      if (canUseDirectWebGL && c3d) {
+        // Zero-copy direct WebGL stream (no 2D canvas blit, no CPU readback!)
+        vStream = c3d.captureStream(30);
+      } else {
+        drawComposite(performance.now());
+        vStream = comp!.captureStream(30);
+      }
       const tracks: MediaStreamTrack[] = [...vStream.getVideoTracks()];
       if (audioStream) {
         tracks.push(...audioStream.getAudioTracks());
@@ -149,8 +189,9 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
         [
           'video/mp4; codecs="avc1.42E01E,mp4a.40.2"',
           "video/mp4",
-          "video/webm; codecs=vp9,opus",
+          "video/webm; codecs=h264,opus",
           "video/webm; codecs=vp8,opus",
+          "video/webm; codecs=vp9,opus",
           "video/webm",
         ].find((m) => typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(m)) ??
         "video/webm";
@@ -158,7 +199,7 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
       chunksRef.current = [];
       const rec = new MediaRecorder(combined, {
         mimeType,
-        videoBitsPerSecond: 10_000_000,
+        videoBitsPerSecond: is1080 ? 7_500_000 : 5_000_000,
         audioBitsPerSecond: 192_000,
       });
       rec.ondataavailable = (ev) => {
@@ -187,13 +228,18 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
       };
 
       recorderRef.current = rec;
-      rec.start(250);
+      rec.start(1000);
       setIsRecording(true);
       const startedAt = Date.now();
+      let lastSec = 0;
       setRecElapsedSec(0);
       timerRef.current = window.setInterval(() => {
-        setRecElapsedSec(Math.floor((Date.now() - startedAt) / 1000));
-      }, 250);
+        const nextSec = Math.floor((Date.now() - startedAt) / 1000);
+        if (nextSec !== lastSec) {
+          lastSec = nextSec;
+          setRecElapsedSec(nextSec);
+        }
+      }, 500);
     };
 
     if (restartFromZero) {
@@ -390,6 +436,19 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
 
           {!isRecording && (
             <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+              <button
+                type="button"
+                onClick={() => setRecQuality((q) => (q === "720p" ? "1080p" : "720p"))}
+                className="hw-btn"
+                style={{ padding: "4px 7px", fontSize: 10.5, fontWeight: 700 }}
+                title={
+                  locale === "vi"
+                    ? "720p quay mượt hơn nhiều trên máy yếu; 1080p sắc nét tối đa"
+                    : "720p records much smoother on integrated GPUs; 1080p for max sharpness"
+                }
+              >
+                {recQuality}
+              </button>
               <button
                 type="button"
                 onClick={() => setShowTitle((v) => !v)}

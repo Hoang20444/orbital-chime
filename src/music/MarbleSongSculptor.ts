@@ -2639,10 +2639,13 @@ function buildChainSculpture(
             nextX + 108,
             nextX - 108,
           ];
+          const maxReachX = Math.max(96, Math.min(230, 340 * dtSec));
           for (const cxCand of candidatesX) {
             const clampedX = Math.max(loX, Math.min(hiX, cxCand));
+            const dxReach = Math.abs(clampedX - curState.x);
             if (
-              Math.abs(clampedX - curState.x) >= 34 &&
+              dxReach >= 34 &&
+              dxReach <= maxReachX &&
               !hitsOtherBar(clampedX, nextY) &&
               !arcClipsAnyRail(clampedX, nextY)
             ) {
@@ -3284,7 +3287,7 @@ export function sculptMarbleSong(
       otherBars: ReadonlyArray<{ x: number; y: number }> | undefined
     ): ReturnType<typeof buildChainSculpture> | null => {
       let bestCand: ReturnType<typeof buildChainSculpture> | null = null;
-      let bestScore = -1;
+      let bestScore = -Infinity;
       for (const factor of factors) {
         const chainSpacing =
           Math.abs(barSpacingScale - 1) < 1e-3
@@ -3386,6 +3389,9 @@ export function sculptMarbleSong(
     if (!chosen) {
       chosen = runConfigPass(chain, fallbackConfigs, [spacingFactors[0], 0.9, 1.1], otherBarsForChain);
     }
+    if (!chosen && otherBarsForChain) {
+      chosen = runConfigPass(chain, fallbackConfigs, [spacingFactors[0], 0.9, 1.1], undefined);
+    }
     // If a rapid dense lane needed a bit more breathing room in compact duet, expand slightly while keeping
     // both lanes compactly centered around x=500 on their separate front (+25) and back (-25) 3D planes.
     if (!chosen && isDuetHeroLane) {
@@ -3416,7 +3422,7 @@ export function sculptMarbleSong(
         undefined,
         masterTimeline,
         isDuetHeroLane,
-        otherBarsForChain
+        undefined
       );
     }
 
