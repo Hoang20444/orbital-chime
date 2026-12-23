@@ -3117,8 +3117,14 @@ export function sculptMarbleSong(
 
   const DUET_FRONT_Z = 25;
   const DUET_BACK_Z = -25;
+  const isVocalChain = (ch: SongPhraseChain): boolean =>
+    ch.id === "vocal" ||
+    ch.id.startsWith("vocal_") ||
+    ch.trackChannel.toLowerCase().includes("vocal");
+  const hasAnyVocalChain = activeChains.some(isVocalChain);
   let masterTimeline: MasterTimeline | undefined;
   let activeDuetIdx = 0;
+  let nonVocalDuetCount = 0;
   let prevLaneMaxX = -Infinity;
   let primaryDuetBars: Array<{ x: number; y: number }> | undefined;
 
@@ -3129,12 +3135,30 @@ export function sculptMarbleSong(
     // In Compact Duet mode, Lane 0 runs on the Front/Outer 3D plane (zPlane = +25, closer to viewer)
     // and Lane 1 runs on the Back/Inner 3D plane (zPlane = -25, closer to wall) with half-depth bars
     // ([+8..+42] vs [-42..-8], leaving 16..29 units of empty 3D air between planes!).
-    // This lets both marbles weave past each other inside the same tight 9:16 frame with zero clipping!
+    // When Vocal/Lyric chains exist, ALL vocal phrase chains share the Front plane (duetSlot = 0)
+    // and the 1st backing chain runs on the Back plane (duetSlot = 1).
     let chain = rawChain;
-    const isDuetHeroLane = compactDuet && activeDuetIdx < 2;
-    const laneZPlane = isDuetHeroLane ? (activeDuetIdx === 0 ? DUET_FRONT_Z : DUET_BACK_Z) : 0;
+    const rawIsVocal = isVocalChain(rawChain);
+    let isDuetHeroLane = false;
+    let duetSlot = 0;
+    if (compactDuet) {
+      if (hasAnyVocalChain) {
+        if (rawIsVocal) {
+          isDuetHeroLane = true;
+          duetSlot = 0;
+        } else if (nonVocalDuetCount === 0) {
+          isDuetHeroLane = true;
+          duetSlot = 1;
+          nonVocalDuetCount++;
+        }
+      } else if (activeDuetIdx < 2) {
+        isDuetHeroLane = true;
+        duetSlot = activeDuetIdx;
+      }
+    }
+    const laneZPlane = isDuetHeroLane ? (duetSlot === 0 ? DUET_FRONT_Z : DUET_BACK_Z) : 0;
     const makeDuetChain = (halfSpan: number, startShift: number): SongPhraseChain =>
-      activeDuetIdx === 0
+      duetSlot === 0
         ? {
             ...rawChain,
             minX: 500 - halfSpan,
@@ -3153,7 +3177,7 @@ export function sculptMarbleSong(
           };
     if (isDuetHeroLane) {
       chain = makeDuetChain(168, 46); // Front (+25): [332..658], Back (-25): [342..668] -> maxDx <= 290px (100% inside 9:16!)
-    } else if (multiChain && prevLaneMaxX > -Infinity) {
+    } else if (multiChain && prevLaneMaxX > -Infinity && !(hasAnyVocalChain && rawIsVocal)) {
       const minAllowedX = prevLaneMaxX + 84;
       const rawMin = rawChain.minX ?? Math.min(rawChain.startX, 90);
       if (rawMin < minAllowedX) {
@@ -3166,7 +3190,7 @@ export function sculptMarbleSong(
         };
       }
     }
-    const otherBarsForChain = isDuetHeroLane && activeDuetIdx === 1 ? primaryDuetBars : undefined;
+    const otherBarsForChain = isDuetHeroLane && duetSlot === 1 ? primaryDuetBars : undefined;
 
     let chosen: ReturnType<typeof buildChainSculpture> | null = null;
     const runConfigPass = (
@@ -3299,17 +3323,23 @@ export function sculptMarbleSong(
       );
     }
 
-    if (!masterTimeline && multiChain && chosen.beatYTrack.length > 0) {
+    if (
+      !masterTimeline &&
+      multiChain &&
+      chosen.beatYTrack.length > 0 &&
+      (!hasAnyVocalChain || !rawIsVocal || chosen.beatYTrack.length >= 4)
+    ) {
       masterTimeline = createMasterTimeline(
         chosen.beatYTrack,
         Math.max(58, (song.chains[0]?.dropPerHit ?? 48) * 1.45 * barSpacingScale)
       );
     }
-    if (isDuetHeroLane && activeDuetIdx === 0) {
-      primaryDuetBars = chosen.bars.map((b) => ({
+    if (isDuetHeroLane && duetSlot === 0) {
+      const mapped = chosen.bars.map((b) => ({
         x: (b.ax + b.bx) * 0.5,
         y: (b.ay + b.by) * 0.5,
       }));
+      primaryDuetBars = primaryDuetBars ? [...primaryDuetBars, ...mapped] : mapped;
     }
     // Stamp physical 3D zPlane (+25 front/outer, -25 back/inner, 0 single-plane) onto all lane pieces
     chosen.emitter.zPlane = laneZPlane;
@@ -3317,7 +3347,9 @@ export function sculptMarbleSong(
     for (const bmp of chosen.bumpers) bmp.zPlane = laneZPlane;
     for (const r of chosen.rails) r.zPlane = laneZPlane;
 
-    prevLaneMaxX = Math.max(prevLaneMaxX, chain.maxX);
+    if (!(hasAnyVocalChain && rawIsVocal)) {
+      prevLaneMaxX = Math.max(prevLaneMaxX, chain.maxX);
+    }
     activeDuetIdx++;
 
     emitters.push(chosen.emitter);

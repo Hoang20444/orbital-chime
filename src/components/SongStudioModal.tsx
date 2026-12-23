@@ -110,6 +110,7 @@ interface DecodedAudioState {
   fileName: string;
   mimeType: string;
   mono: Float32Array;
+  stereoChannels: [Float32Array, Float32Array] | null;
   peaks: number[];
   durationSec: number;
   title: string;
@@ -136,7 +137,7 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
   const [draft, setDraft] = useState<CustomSongDraft>(
     () => initialDraft ?? createBlankDraft()
   );
-  const [lane, setLane] = useState<"melody" | "harmony" | "bass" | "drums">("melody");
+  const [lane, setLane] = useState<"vocal" | "melody" | "harmony" | "bass" | "drums">("melody");
   const [cursorStep, setCursorStep] = useState(0);
   const [keybdActive, setKeybdActive] = useState(true);
   const [previewPlaying, setPreviewPlaying] = useState(false);
@@ -151,6 +152,8 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
   const [audioGridMode, setAudioGridMode] = useState<ExtractionGridMode>("auto");
   const [audioDensity, setAudioDensity] = useState<ExtractionDensity>("balanced");
   const [audioSnapKey, setAudioSnapKey] = useState(true);
+  const [vocalFocus, setVocalFocus] = useState(true);
+  const [incVocal, setIncVocal] = useState(true);
   const [incMelody, setIncMelody] = useState(true);
   const [incHarmony, setIncHarmony] = useState(true);
   const [incBass, setIncBass] = useState(true);
@@ -222,6 +225,9 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
       includeHarmony: incHarmony,
       includeBass: incBass,
       includeDrums: incDrumsMode,
+      includeVocal: incVocal,
+      vocalFocus,
+      stereoChannels: decodedAudio.stereoChannels ?? undefined,
     });
   }, [
     decodedAudio,
@@ -231,6 +237,8 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
     audioGridMode,
     audioDensity,
     audioSnapKey,
+    vocalFocus,
+    incVocal,
     incMelody,
     incHarmony,
     incBass,
@@ -256,6 +264,15 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
     const playImportStep = (step: number) => {
       const beat = Number((step * usedGridStep).toFixed(2));
       setImportPlayBeat(beat);
+      for (const n of exDraft.vocalNotes ?? []) {
+        if (Math.abs(n.beat - beat) < 0.05) {
+          synthEngine.manager.playNote(exDraft.leadVoice, {
+            freq: midiToFreq(n.midi),
+            velocity: 0.84,
+            duration: usedGridStep === 0.25 ? 0.34 : 0.46,
+          });
+        }
+      }
       for (const n of exDraft.melodyNotes) {
         if (Math.abs(n.beat - beat) < 0.05) {
           synthEngine.manager.playNote(exDraft.leadVoice, {
@@ -321,6 +338,15 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
 
     const playCol = (col: number) => {
       const beat = col * stepGrid;
+      for (const n of draft.vocalNotes ?? []) {
+        if (Math.abs(n.beat - beat) < 0.06) {
+          synthEngine.manager.playNote(draft.leadVoice, {
+            freq: midiToFreq(n.midi),
+            velocity: 0.84,
+            duration: stepGrid === 0.25 ? 0.32 : 0.42,
+          });
+        }
+      }
       for (const n of draft.melodyNotes) {
         if (Math.abs(n.beat - beat) < 0.06) {
           synthEngine.manager.playNote(draft.leadVoice, {
@@ -369,6 +395,7 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
     draft.bpm,
     draft.leadVoice,
     draft.bassVoice,
+    draft.vocalNotes,
     draft.melodyNotes,
     draft.harmonyNotes,
     draft.bassNotes,
@@ -408,6 +435,13 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
 
       const beat = Number(((cursorStep % totalCols) * stepGrid).toFixed(2));
       setDraft((prev) => {
+        if (lane === "vocal") {
+          const rest = (prev.vocalNotes ?? []).filter((n) => Math.abs(n.beat - beat) > 0.04);
+          return {
+            ...prev,
+            vocalNotes: [...rest, { beat, midi: targetMidi }].sort((a, b) => a.beat - b.beat),
+          };
+        }
         if (lane === "bass") {
           const rest = prev.bassNotes.filter((n) => Math.abs(n.beat - beat) > 0.04);
           return {
@@ -437,18 +471,20 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
   const toggleMelodicCell = (
     midi: number,
     col: number,
-    targetLane: "melody" | "harmony" | "bass"
+    targetLane: "vocal" | "melody" | "harmony" | "bass"
   ) => {
     const beat = Number((col * stepGrid).toFixed(2));
     synthEngine.unlock();
     setCursorStep(col);
     setDraft((prev) => {
       const list =
-        targetLane === "melody"
-          ? prev.melodyNotes
-          : targetLane === "harmony"
-            ? (prev.harmonyNotes ?? [])
-            : prev.bassNotes;
+        targetLane === "vocal"
+          ? (prev.vocalNotes ?? [])
+          : targetLane === "melody"
+            ? prev.melodyNotes
+            : targetLane === "harmony"
+              ? (prev.harmonyNotes ?? [])
+              : prev.bassNotes;
       const hitIdx = list.findIndex(
         (n) => Math.abs(n.beat - beat) < 0.04 && n.midi === midi
       );
@@ -464,7 +500,7 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
               : prev.leadVoice;
         synthEngine.manager.playNote(voice, {
           freq: midiToFreq(midi),
-          velocity: 0.75,
+          velocity: targetLane === "vocal" ? 0.82 : 0.75,
           duration: 0.35,
         });
         nextList = [
@@ -472,6 +508,7 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
           { beat, midi },
         ].sort((a, b) => a.beat - b.beat);
       }
+      if (targetLane === "vocal") return { ...prev, vocalNotes: nextList };
       if (targetLane === "melody") return { ...prev, melodyNotes: nextList };
       if (targetLane === "harmony") return { ...prev, harmonyNotes: nextList };
       return { ...prev, bassNotes: nextList };
@@ -505,6 +542,7 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
     if (starterId === "blank") {
       setDraft({
         ...createBlankDraft(),
+        vocalNotes: [],
         melodyNotes: [],
         harmonyNotes: [],
         bassNotes: [],
@@ -586,6 +624,7 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
         fileName: file.name,
         mimeType: file.type || "audio/mpeg",
         mono,
+        stereoChannels: channels.length >= 2 ? [channels[0], channels[1]] : null,
         peaks,
         durationSec: audioBuffer.duration,
         title,
@@ -761,11 +800,16 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
       const hi = Math.min(60, bassMax);
       return Array.from({ length: hi - lo + 1 }, (_, i) => hi - i);
     }
-    const activeNotes = lane === "harmony" ? (draft.harmonyNotes ?? []) : draft.melodyNotes;
+    const activeNotes =
+      lane === "vocal"
+        ? (draft.vocalNotes ?? [])
+        : lane === "harmony"
+          ? (draft.harmonyNotes ?? [])
+          : draft.melodyNotes;
     const hi = Math.min(96, Math.max(84, ...activeNotes.map((n) => n.midi)));
     const lo = Math.max(48, Math.min(60, ...activeNotes.map((n) => n.midi)));
     return Array.from({ length: hi - lo + 1 }, (_, i) => hi - i);
-  }, [lane, draft.melodyNotes, draft.harmonyNotes, draft.bassNotes]);
+  }, [lane, draft.vocalNotes, draft.melodyNotes, draft.harmonyNotes, draft.bassNotes]);
 
   return (
     <div
@@ -1035,6 +1079,10 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                 {(
                   [
                     {
+                      id: "vocal",
+                      label: `Vocal / Lyric (${(draft.vocalNotes ?? []).length})`,
+                    },
+                    {
                       id: "melody",
                       label: `${locale === "vi" ? "Giai điệu" : "Melody"} (${draft.melodyNotes.length})`,
                     },
@@ -1260,17 +1308,21 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                       const stepsPerBar = Math.round(4 / stepGrid);
                       const stepsPerBeat = Math.round(1 / stepGrid);
                       const activeList =
-                        lane === "melody"
-                          ? draft.melodyNotes
-                          : lane === "harmony"
-                            ? (draft.harmonyNotes ?? [])
-                            : draft.bassNotes;
+                        lane === "vocal"
+                          ? (draft.vocalNotes ?? [])
+                          : lane === "melody"
+                            ? draft.melodyNotes
+                            : lane === "harmony"
+                              ? (draft.harmonyNotes ?? [])
+                              : draft.bassNotes;
                       const activeColor =
-                        lane === "melody"
-                          ? "#C5A77C"
-                          : lane === "harmony"
-                            ? "#A68FE8"
-                            : "#5DB8B0";
+                        lane === "vocal"
+                          ? "#FF5638"
+                          : lane === "melody"
+                            ? "#C5A77C"
+                            : lane === "harmony"
+                              ? "#A68FE8"
+                              : "#5DB8B0";
                       return (
                         <React.Fragment key={midi}>
                           <div
@@ -1417,6 +1469,7 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
               const winDurSec = (audioLoopBeats * 60) / audioAnalysis.detectedBpm;
               const winEndSec = Math.min(decodedAudio.durationSec, audioStartSec + winDurSec);
               const allMelodic = [
+                ...(audioAnalysis.draft.vocalNotes ?? []),
                 ...audioAnalysis.draft.melodyNotes,
                 ...(audioAnalysis.draft.harmonyNotes ?? []),
                 ...audioAnalysis.draft.bassNotes,
@@ -1757,6 +1810,10 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                         </span>
                         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                           <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                            <span style={{ width: 8, height: 4, borderRadius: 2, backgroundColor: "#FF5638" }} />
+                            Vocal / Lyric
+                          </span>
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
                             <span style={{ width: 8, height: 4, borderRadius: 2, backgroundColor: "#D8B478" }} />
                             {locale === "vi" ? "Giai điệu" : "Melody"}
                           </span>
@@ -1845,6 +1902,23 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                               height={4.2}
                               rx={1.5}
                               fill="#D8B478"
+                            />
+                          );
+                        })}
+                        {/* Vocal / Lyric notes (Hero 5th lane, bright coral on top) */}
+                        {(audioAnalysis.draft.vocalNotes ?? []).map((n, i) => {
+                          const x = (n.beat / audioLoopBeats) * 800;
+                          const y = 72 - ((n.midi - minMidi) / midiSpan) * 66;
+                          const w = Math.max(5.5, (audioAnalysis.usedGridStep / audioLoopBeats) * 800 * 1.05);
+                          return (
+                            <rect
+                              key={`v-${i}`}
+                              x={x}
+                              y={y - 0.5}
+                              width={w}
+                              height={4.8}
+                              rx={1.6}
+                              fill="#FF5638"
                             />
                           );
                         })}
@@ -2084,6 +2158,21 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                           />
                           <span>{locale === "vi" ? "Nắn tông" : "Snap Key"}</span>
                         </label>
+                        <label
+                          style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11, cursor: "pointer" }}
+                          title={
+                            locale === "vi"
+                              ? "Tách giọng hát ở giữa (Stereo Mid-Side, 280–3400Hz) để ưu tiên giai điệu Vocal/Lyric"
+                              : "Isolate center-panned vocal energy (Stereo Mid-Side, 280–3400Hz) for the melody lane"
+                          }
+                        >
+                          <input
+                            type="checkbox"
+                            checked={vocalFocus}
+                            onChange={(e) => setVocalFocus(e.target.checked)}
+                          />
+                          <span>{locale === "vi" ? "Tập trung Vocal/Lyric" : "Vocal/Lyric Focus"}</span>
+                        </label>
                       </div>
                     </label>
                   </div>
@@ -2111,6 +2200,31 @@ export const SongStudioModal: React.FC<SongStudioModalProps> = ({
                         fontVariantNumeric: "tabular-nums",
                       }}
                     >
+                      <label
+                        style={{ display: "flex", alignItems: "center", gap: 5, cursor: "pointer" }}
+                        title={
+                          locale === "vi"
+                            ? "Làn Vocal/Lyric riêng (bi đỏ san hô + thanh sứ trắng phát sáng, ưu tiên Duet & Follow 9:16)"
+                            : "Dedicated Vocal/Lyric lane (coral marble + bright porcelain ceramic bars, prioritized in Duet & 9:16 follow)"
+                        }
+                      >
+                        <input
+                          type="checkbox"
+                          checked={incVocal}
+                          onChange={(e) => setIncVocal(e.target.checked)}
+                        />
+                        <span>
+                          <strong style={{ color: "#FF5638" }}>
+                            {(audioAnalysis.draft.vocalNotes ?? []).length}
+                          </strong>{" "}
+                          Vocal / Lyric
+                          {vocalFocus && (
+                            <span style={{ marginLeft: 4, fontSize: 10, color: "var(--slate)" }}>
+                              ({locale === "vi" ? "Mid-Side" : "Mid-Side"})
+                            </span>
+                          )}
+                        </span>
+                      </label>
                       <label style={{ display: "flex", alignItems: "center", gap: 5, cursor: "pointer" }}>
                         <input
                           type="checkbox"

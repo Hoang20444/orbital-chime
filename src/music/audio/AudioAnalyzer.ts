@@ -41,6 +41,12 @@ export interface AudioAnalysisOptions {
   includeHarmony?: boolean;
   includeBass?: boolean;
   includeDrums?: boolean | "auto";
+  /** Extract a dedicated 5th Vocal / Lyric lane via Stereo Mid-Side (280–3400 Hz) */
+  includeVocal?: boolean;
+  /** Emphasize center-panned stereo vocal/lyric frequencies (280–3400 Hz) */
+  vocalFocus?: boolean;
+  /** Optional stereo [left, right] PCM arrays matching `mono` for Mid-Side vocal isolation */
+  stereoChannels?: [Float32Array, Float32Array];
 }
 
 export interface AudioAnalysisResult {
@@ -55,6 +61,7 @@ export interface AudioAnalysisResult {
   percussionScore: number;
   climaxRegions: ClimaxRegion[];
   polyphonyStats: {
+    vocalCount: number;
     melodyCount: number;
     harmonyCount: number;
     bassCount: number;
@@ -896,6 +903,132 @@ function extractPolyphonicPitches(
 }
 
 /* ------------------------------------------------------------------ */
+/*  Stereo Mid-Side Vocal / Lyric Focus Extractor                     */
+/* ------------------------------------------------------------------ */
+
+interface VocalFocusData {
+  vocalMag: Float32Array[];
+  vocalSemiFrames: Float32Array[];
+  vocalTotals: Float32Array;
+  meanVocalTotal: number;
+  vocalFlux: Float32Array;
+  vocalFluxMean: number;
+}
+
+function vocalBandWeight(freqHz: number): number {
+  if (freqHz < 180) return 0;
+  if (freqHz < 280) return (freqHz - 180) / 100;
+  if (freqHz <= 3400) return 1.0;
+  if (freqHz <= 4800) return (4800 - freqHz) / 1400;
+  return 0;
+}
+
+function buildVocalFocusData(
+  rawLeft: Float32Array | null,
+  rawRight: Float32Array | null,
+  fallbackSpec: SpectrogramData,
+  sampleRate: number
+): VocalFocusData {
+  const maxBin = fallbackSpec.harmMag[0]?.length ?? Math.min(HALF_FFT, Math.ceil((7500 * FFT_SIZE) / fallbackSpec.sr) + 4);
+  const hzPerBin = fallbackSpec.sr / FFT_SIZE;
+  const bandWeights = new Float32Array(maxBin);
+  for (let k = 0; k < maxBin; k++) {
+    bandWeights[k] = vocalBandWeight(k * hzPerBin);
+  }
+
+  let numFrames = fallbackSpec.numFrames;
+  let vocalMag: Float32Array[];
+
+  if (rawLeft && rawRight && rawLeft.length > 0 && rawRight.length > 0) {
+    const leftDs = downsampleToAnalysisRate(rawLeft, sampleRate);
+    const rightDs = downsampleToAnalysisRate(rawRight, sampleRate);
+    const dsLen = Math.min(leftDs.data.length, rightDs.data.length);
+    const midClip = new Float32Array(dsLen);
+    const sideClip = new Float32Array(dsLen);
+    for (let i = 0; i < dsLen; i++) {
+      const l = leftDs.data[i];
+      const r = rightDs.data[i];
+      midClip[i] = 0.5 * (l + r);
+      sideClip[i] = 0.5 * (l - r);
+    }
+
+    const computedFrames = Math.max(
+      1,
+      Math.floor(Math.max(0, dsLen - FFT_SIZE) / HOP_SIZE) + 1
+    );
+    numFrames = Math.min(fallbackSpec.numFrames, computedFrames);
+    vocalMag = new Array(numFrames);
+
+    const midBuf = new Float32Array(HALF_FFT);
+    const sideBuf = new Float32Array(HALF_FFT);
+
+    for (let t = 0; t < numFrames; t++) {
+      const start = t * HOP_SIZE;
+      computeFftMagnitude(midClip, start, midBuf);
+      computeFftMagnitude(sideClip, start, sideBuf);
+      const frame = new Float32Array(maxBin);
+      for (let k = 0; k < maxBin; k++) {
+        const w = bandWeights[k];
+        if (w <= 0) continue;
+        const v = Math.max(0, midBuf[k] - 0.85 * sideBuf[k]);
+        frame[k] = v * w;
+      }
+      vocalMag[t] = frame;
+    }
+  } else {
+    vocalMag = new Array(numFrames);
+    for (let t = 0; t < numFrames; t++) {
+      const h = fallbackSpec.harmMag[t];
+      const frame = new Float32Array(maxBin);
+      for (let k = 0; k < maxBin; k++) {
+        const w = bandWeights[k];
+        if (w <= 0) continue;
+        frame[k] = (h[k] ?? 0) * w;
+      }
+      vocalMag[t] = frame;
+    }
+  }
+
+  const vocalSemiFrames: Float32Array[] = new Array(numFrames);
+  const vocalTotals = new Float32Array(numFrames);
+  const vocalFlux = new Float32Array(numFrames);
+  let meanVocalTotal = 0;
+  let fluxSum = 0;
+
+  for (let t = 0; t < numFrames; t++) {
+    const vec = new Float32Array(MIDI_COUNT);
+    computeSemitoneSpectrum(vocalMag[t], fallbackSpec.sr, vec);
+    vocalSemiFrames[t] = vec;
+    let sum = 0;
+    for (let i = 0; i < MIDI_COUNT; i++) sum += vec[i];
+    vocalTotals[t] = sum;
+    meanVocalTotal += sum;
+
+    if (t > 0) {
+      const curr = vocalMag[t];
+      const prev = vocalMag[t - 1];
+      let f = 0;
+      for (let k = 0; k < maxBin; k++) {
+        if (bandWeights[k] <= 0) continue;
+        const diff = curr[k] - prev[k];
+        if (diff > 0) f += diff;
+      }
+      vocalFlux[t] = f;
+      fluxSum += f;
+    }
+  }
+
+  return {
+    vocalMag,
+    vocalSemiFrames,
+    vocalTotals,
+    meanVocalTotal: meanVocalTotal / Math.max(1, numFrames),
+    vocalFlux,
+    vocalFluxMean: fluxSum / Math.max(1, numFrames),
+  };
+}
+
+/* ------------------------------------------------------------------ */
 /*  Main High-Precision Polyphonic Offline Audio Analyzer             */
 /* ------------------------------------------------------------------ */
 
@@ -1006,15 +1139,38 @@ export function analyzeAudioClipToDraft(
   const drumThreshMul = density === "clean" ? 1.55 : density === "rich" ? 1.0 : 1.25;
 
   const melodyNotes: SongNoteInput[] = [];
+  const fallbackMelodyNotes: SongNoteInput[] = [];
+  const vocalMelodyNotes: SongNoteInput[] = [];
   const harmonyNotes: SongNoteInput[] = [];
   const bassNotes: SongNoteInput[] = [];
   const drumNotes: DrumNoteInput[] = [];
 
+  const includeVocal = opts.includeVocal ?? Boolean(opts.vocalFocus);
+  const useVocalFocus = Boolean(opts.vocalFocus && includeVocal);
+  let vocalData: VocalFocusData | null = null;
+  if (useVocalFocus) {
+    const hasStereo =
+      opts.stereoChannels &&
+      opts.stereoChannels[0].length > startSample &&
+      opts.stereoChannels[1].length > startSample;
+    const rawLeft = hasStereo
+      ? opts.stereoChannels![0].subarray(startSample, startSample + maxSliceLen)
+      : null;
+    const rawRight = hasStereo
+      ? opts.stereoChannels![1].subarray(startSample, startSample + maxSliceLen)
+      : null;
+    vocalData = buildVocalFocusData(rawLeft, rawRight, spec, sampleRate);
+  }
+
   let prevMelodyMidi = 69;
+  let prevVocalMelodyMidi = 69;
   let prevBassMidi = 45;
   let prevSlotSemi: Float32Array = new Float32Array(MIDI_COUNT);
+  let prevVocalSlotSemi: Float32Array = new Float32Array(MIDI_COUNT);
   const attackVec = new Float32Array(MIDI_COUNT);
   const blendVec = new Float32Array(MIDI_COUNT);
+  const vocalAttackVec = new Float32Array(MIDI_COUNT);
+  const vocalBlendVec = new Float32Array(MIDI_COUNT);
 
   for (let s = 0; s < totalSlots; s++) {
     const beat = Number((s * usedGridStep).toFixed(2));
@@ -1164,6 +1320,90 @@ export function analyzeAudioClipToDraft(
       }
     }
 
+    // 2b. Stereo Mid-Side Vocal / Lyric Focus Melody Pass
+    if (vocalData && fStart < vocalData.vocalSemiFrames.length) {
+      const vEnd = Math.min(vocalData.vocalSemiFrames.length - 1, fEnd);
+      let vBestFrame = fStart;
+      let vPeakFlux = -1;
+      for (let f = fStart; f <= vEnd; f++) {
+        if (vocalData.vocalFlux[f] > vPeakFlux) {
+          vPeakFlux = vocalData.vocalFlux[f];
+          vBestFrame = f;
+        }
+      }
+      const vPitchFrame = Math.min(vocalData.vocalSemiFrames.length - 1, vBestFrame + 1);
+      const currVocalSemi = vocalData.vocalSemiFrames[vPitchFrame];
+      const prevVocalRefSemi = vocalData.vocalSemiFrames[Math.max(0, vBestFrame - 2)];
+
+      let maxVocalAttackJump = 0;
+      for (let i = 0; i < MIDI_COUNT; i++) {
+        const c = currVocalSemi[i];
+        const p = Math.max(prevVocalRefSemi[i], prevVocalSlotSemi[i] * 0.72);
+        const jump = Math.max(0, c - p * 0.78);
+        vocalAttackVec[i] = jump;
+        vocalBlendVec[i] = jump * 0.68 + c * 0.32;
+        if (jump > maxVocalAttackJump) maxVocalAttackJump = jump;
+      }
+
+      const isVocalLoudEnough =
+        vocalData.vocalTotals[vPitchFrame] >
+        Math.max(0.003, vocalData.meanVocalTotal * (0.42 * densityThreshMul));
+      const isVocalOnset =
+        vPeakFlux > vocalData.vocalFluxMean * (0.82 * densityThreshMul) ||
+        maxVocalAttackJump >
+          (vocalData.meanVocalTotal / MIDI_COUNT) * (1.2 * densityThreshMul) ||
+        (s === 0 && vocalData.vocalTotals[vPitchFrame] > 0.008);
+
+      if (isVocalLoudEnough && isVocalOnset) {
+        const minVocalPitchStrength =
+          Math.max(0.002, (vocalData.meanVocalTotal / MIDI_COUNT) * 1.35) *
+          densityThreshMul;
+        const vocalVoices = extractPolyphonicPitches(
+          vocalBlendVec,
+          vocalData.vocalMag[vPitchFrame],
+          spec.sr,
+          keyInfo,
+          snapToKey,
+          2,
+          minVocalPitchStrength
+        );
+
+        const vocalCandidates: ExtractedPitch[] = [];
+        for (const v of vocalVoices) {
+          const snapped = snapToKey ? snapMidiToKey(v.midi, keyInfo.scalePcs) : v.midi;
+          if (snapped < 55 || snapped > 88) continue;
+          if (!vocalCandidates.some((x) => x.midi === snapped)) {
+            vocalCandidates.push({ midi: snapped, strength: v.strength });
+          }
+        }
+        vocalCandidates.sort((a, b) => b.strength - a.strength);
+
+        if (vocalCandidates.length > 0) {
+          let leadIdx = 0;
+          if (vocalCandidates.length >= 2) {
+            const top0 = vocalCandidates[0];
+            const top1 = vocalCandidates[1];
+            const dist0 = Math.abs(top0.midi - prevVocalMelodyMidi);
+            const dist1 = Math.abs(top1.midi - prevVocalMelodyMidi);
+            if (top1.strength > top0.strength * 0.78 && dist1 + 5 < dist0) {
+              leadIdx = 1;
+            }
+          }
+          const vLead = vocalCandidates[leadIdx];
+          const isNewVocalLead =
+            vLead.midi !== prevVocalMelodyMidi ||
+            vPeakFlux > vocalData.vocalFluxMean * (0.82 * densityThreshMul) ||
+            vocalAttackVec[vLead.midi - MIN_MIDI] > minVocalPitchStrength * 0.45;
+          if (isNewVocalLead) {
+            vocalMelodyNotes.push({ beat, midi: vLead.midi });
+            prevVocalMelodyMidi = vLead.midi;
+          }
+        }
+      }
+
+      prevVocalSlotSemi = currVocalSemi;
+    }
+
     // 3. HPSS Percussive Drum Extraction (only active when real drums detected or manually enabled)
     if (includeDrums) {
       const kickHit =
@@ -1189,6 +1429,11 @@ export function analyzeAudioClipToDraft(
     prevSlotSemi = currSemi;
   }
 
+  // Keep Vocal / Lyric as a dedicated 5th lane (empty if < 2 center vocal notes detected)
+  const vocalNotes: SongNoteInput[] =
+    vocalData && vocalMelodyNotes.length >= 2 ? vocalMelodyNotes : [];
+  void fallbackMelodyNotes;
+
   return {
     draft: {
       id: `audio_${Date.now()}`,
@@ -1198,6 +1443,7 @@ export function analyzeAudioClipToDraft(
       gridStep: usedGridStep,
       leadVoice: opts.leadVoice ?? "piano",
       bassVoice: opts.bassVoice ?? (spec.hasPercussion ? "bass" : "piano"),
+      vocalNotes,
       melodyNotes,
       harmonyNotes,
       bassNotes,
@@ -1214,6 +1460,7 @@ export function analyzeAudioClipToDraft(
     percussionScore: spec.percussionScore,
     climaxRegions,
     polyphonyStats: {
+      vocalCount: vocalNotes.length,
       melodyCount: melodyNotes.length,
       harmonyCount: harmonyNotes.length,
       bassCount: bassNotes.length,

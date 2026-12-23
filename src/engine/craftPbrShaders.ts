@@ -798,7 +798,7 @@ export function applyGlossyMarbleShader(
  * cyan & royal-cobalt internal swirl ribbons that shift with real parallax
  * and rotate naturally with marble angular velocity.
  */
-export type GlassSwirlVariant = "magenta_cyan" | "emerald_gold" | "cobalt_teal";
+export type GlassSwirlVariant = "magenta_cyan" | "emerald_gold" | "cobalt_teal" | "coral_ember";
 
 export function applyGlassSwirlMarbleShader(
   mat: THREE.MeshPhysicalMaterial,
@@ -806,7 +806,16 @@ export function applyGlassSwirlMarbleShader(
 ): void {
   mat.customProgramCacheKey = () => `oc-glass-swirl-marble-v2-${variant}`;
   const paletteGlsl =
-    variant === "emerald_gold"
+    variant === "coral_ember"
+      ? `
+          vec3 glassBase = vec3(0.76, 0.56, 0.50);
+          vec3 colRibA   = vec3(0.98, 0.24, 0.14);
+          vec3 colRibB   = vec3(0.84, 0.08, 0.06);
+          vec3 colRibC   = vec3(1.00, 0.58, 0.16);
+          vec3 rimTint   = vec3(1.00, 0.80, 0.72);
+          vec3 caustTint = vec3(1.00, 0.44, 0.26);
+      `
+      : variant === "emerald_gold"
       ? `
           vec3 glassBase = vec3(0.68, 0.71, 0.66);
           vec3 colRibA   = vec3(0.18, 0.64, 0.12);

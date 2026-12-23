@@ -557,6 +557,8 @@ export class OrbitalRenderer3D {
   private glassSwirlMarbleMat: THREE.MeshPhysicalMaterial;
   private glassSwirlEmeraldMat: THREE.MeshPhysicalMaterial;
   private glassSwirlCobaltMat: THREE.MeshPhysicalMaterial;
+  private glassSwirlCoralMat: THREE.MeshPhysicalMaterial;
+  private vocalCoralMarbleMat: THREE.MeshPhysicalMaterial;
   private marbleSeamMat: THREE.MeshPhysicalMaterial;
   private marbleCoreMat: THREE.MeshPhysicalMaterial;
   private marbleInlayMat: THREE.MeshBasicMaterial;
@@ -1059,6 +1061,32 @@ export class OrbitalRenderer3D {
       fog: false,
     });
     applyGlassSwirlMarbleShader(this.glassSwirlCobaltMat, "cobalt_teal");
+
+    this.glassSwirlCoralMat = new THREE.MeshPhysicalMaterial({
+      color: 0xffffff,
+      roughness: 0.032,
+      metalness: 0.02,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.01,
+      ior: 1.54,
+      envMap: this.envTexture,
+      envMapIntensity: 1.38,
+      fog: false,
+    });
+    applyGlassSwirlMarbleShader(this.glassSwirlCoralMat, "coral_ember");
+
+    this.vocalCoralMarbleMat = new THREE.MeshPhysicalMaterial({
+      color: 0xff5436,
+      emissive: 0xff3b1f,
+      emissiveIntensity: 0.22,
+      roughness: 0.08,
+      metalness: 0.06,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.02,
+      envMap: this.envTexture,
+      envMapIntensity: 1.45,
+      fog: false,
+    });
 
     this.initClimaxFlameSystem();
 
@@ -3033,6 +3061,9 @@ export class OrbitalRenderer3D {
       const isMutedBar = Boolean(
         this.mutedChannels && bar.trackChannel && this.mutedChannels.has(bar.trackChannel)
       );
+      const isVocalCeramicBar =
+        bar.material === "ceramic" &&
+        (bar.trackChannel ?? "").toLowerCase().includes("vocal");
       if (!bar.silent) {
         const brightScale = this.isBrightWorld ? 0.84 : 1.12;
         const bulbFlash = Math.min(1.4, bulbEase * 1.05 + pulseEnv.contactPeak * 0.6);
@@ -3134,6 +3165,17 @@ export class OrbitalRenderer3D {
             : restEmissive + bulbEase * emissiveMul + peakKick;
         }
 
+        if (isVocalCeramicBar && !isMutedBar) {
+          this.tmpColorB.setHex(0xffffff);
+          bodyMat.emissive.lerp(this.tmpColorB, Math.min(0.85, 0.35 + pulseEnv.contactPeak * 0.5));
+          bodyMat.emissiveIntensity = Math.max(
+            0.06,
+            bodyMat.emissiveIntensity * 1.48 + pulseEnv.contactPeak * 0.45
+          );
+          lampGlowHex = 0xfff8f2;
+          lampCoreHex = 0xffffff;
+        }
+
         if (entry.ledMat) {
           this.tmpColorA.setHex(lampGlowHex);
           this.tmpColorB.setHex(0xffffff);
@@ -3147,7 +3189,18 @@ export class OrbitalRenderer3D {
         if (isMutedBar) {
           bodyMat.color.multiplyScalar(0.38);
           bodyMat.emissiveIntensity *= 0.14;
-          if (entry.ledMat) {
+          if (isVocalCeramicBar && !isMutedBar) {
+          this.tmpColorB.setHex(0xffffff);
+          bodyMat.emissive.lerp(this.tmpColorB, Math.min(0.85, 0.35 + pulseEnv.contactPeak * 0.5));
+          bodyMat.emissiveIntensity = Math.max(
+            0.06,
+            bodyMat.emissiveIntensity * 1.48 + pulseEnv.contactPeak * 0.45
+          );
+          lampGlowHex = 0xfff8f2;
+          lampCoreHex = 0xffffff;
+        }
+
+        if (entry.ledMat) {
             entry.ledMat.emissiveIntensity *= 0.12;
           }
         } else if (bulbEase > 0.03) {
@@ -4116,21 +4169,29 @@ export class OrbitalRenderer3D {
       }
       entry.group.visible = true;
 
-      // Dual-color cat's-eye glass swirls in Daylight Acoustic Gallery (Emerald-Gold vs Cobalt-Teal)
-      if (ballStyle === "glass_swirl") {
+      const chLower = (m.trackChannel ?? "").toLowerCase();
+      const isVocalMarble = chLower.includes("vocal");
+
+      // Coral-ember hero marble for Vocal/Lyric; dual-color glass swirls for backing lanes
+      if (isVocalMarble) {
+        const targetVocalMat =
+          ballStyle === "glass_swirl" ? this.glassSwirlCoralMat : this.vocalCoralMarbleMat;
+        if (entry.sphere.material !== targetVocalMat) {
+          entry.sphere.material = targetVocalMat;
+        }
+      } else if (ballStyle === "glass_swirl") {
         const useClassicNeonSwirl = this.activeStyle.barStyle === "studio_obsidian";
         if (useClassicNeonSwirl) {
           if (entry.sphere.material !== this.glassSwirlMarbleMat) {
             entry.sphere.material = this.glassSwirlMarbleMat;
           }
         } else {
-          const ch = (m.trackChannel ?? "").toLowerCase();
           const isSecondLane =
-            ch === "bass" ||
-            ch === "harmony" ||
-            ch === "chords" ||
-            ch === "perc" ||
-            (!ch && m.id % 2 === 1);
+            chLower === "bass" ||
+            chLower === "harmony" ||
+            chLower === "chords" ||
+            chLower === "perc" ||
+            (!chLower && m.id % 2 === 1);
           const targetSwirlMat = isSecondLane
             ? this.glassSwirlCobaltMat
             : this.glassSwirlEmeraldMat;
@@ -4138,6 +4199,8 @@ export class OrbitalRenderer3D {
             entry.sphere.material = targetSwirlMat;
           }
         }
+      } else if (entry.sphere.material !== this.marbleMat) {
+        entry.sphere.material = this.marbleMat;
       }
 
       const ix = m.prevX + (m.x - m.prevX) * alpha;
@@ -4156,7 +4219,7 @@ export class OrbitalRenderer3D {
         this.marbleReflectUniforms.uMarblePos.value[reflCount].set(ix, -iy, 2.5 + laneZ);
         const reflGain = (this.isBrightWorld ? 1.18 : 1.4) + breathe * 0.14 + pulse * 0.65;
         this.marbleReflectUniforms.uMarbleColor.value[reflCount]
-          .setHex(orbReflHex)
+          .setHex(isVocalMarble ? 0xff6842 : orbReflHex)
           .multiplyScalar(reflGain);
         this.marbleReflectUniforms.uMarbleRadius.value[reflCount] = m.radius * 1.12;
         reflCount++;
@@ -6123,6 +6186,8 @@ export class OrbitalRenderer3D {
     this.glassSwirlMarbleMat.dispose();
     this.glassSwirlEmeraldMat.dispose();
     this.glassSwirlCobaltMat.dispose();
+    this.glassSwirlCoralMat.dispose();
+    this.vocalCoralMarbleMat.dispose();
     if (this.wallWatermarkTex) this.wallWatermarkTex.dispose();
     if (this.wallWatermarkGeo) this.wallWatermarkGeo.dispose();
     if (this.wallWatermarkMat) this.wallWatermarkMat.dispose();

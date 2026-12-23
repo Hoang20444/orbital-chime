@@ -88,6 +88,7 @@ export function parseImportedSongsJson(rawText: string): CustomSongDraft[] {
       leadVoice: item.leadVoice ?? "piano",
       bassVoice: item.bassVoice ?? "bass",
       melodyNotes: Array.isArray(item.melodyNotes) ? item.melodyNotes.slice(0, 512) : [],
+      vocalNotes: Array.isArray(item.vocalNotes) ? item.vocalNotes.slice(0, 512) : [],
       harmonyNotes: Array.isArray(item.harmonyNotes) ? item.harmonyNotes.slice(0, 512) : [],
       bassNotes: Array.isArray(item.bassNotes) ? item.bassNotes.slice(0, 512) : [],
       drumNotes: Array.isArray(item.drumNotes) ? item.drumNotes.slice(0, 512) : [],
@@ -102,6 +103,7 @@ export function draftToMarbleSongDef(draft: CustomSongDraft): MarbleSongDef {
 }
 
 export function marbleSongToDraft(song: MarbleSongDef): CustomSongDraft {
+  const vocalNotes: SongNoteInput[] = [];
   const melodyNotes: SongNoteInput[] = [];
   const harmonyNotes: SongNoteInput[] = [];
   const bassNotes: SongNoteInput[] = [];
@@ -111,11 +113,13 @@ export function marbleSongToDraft(song: MarbleSongDef): CustomSongDraft {
   let hasSixteenth = false;
 
   for (const chain of song.chains) {
-    const isBass = chain.trackChannel.includes("bass");
-    const isHarmony = chain.trackChannel.includes("harmony");
+    const chLower = chain.trackChannel.toLowerCase();
+    const isVocal = chain.id === "vocal" || chain.id.startsWith("vocal_") || chLower.includes("vocal");
+    const isBass = chLower.includes("bass");
+    const isHarmony = chLower.includes("harmony");
     if (isBass && chain.defaultInstrument) {
       bassVoice = chain.defaultInstrument;
-    } else if (!chain.trackChannel.includes("perc") && !isHarmony && chain.defaultInstrument) {
+    } else if (!chLower.includes("perc") && !isHarmony && chain.defaultInstrument) {
       leadVoice = chain.defaultInstrument;
     }
 
@@ -125,7 +129,9 @@ export function marbleSongToDraft(song: MarbleSongDef): CustomSongDraft {
       if (n.drum) {
         drumNotes.push({ beat: n.beat, drum: n.drum });
       } else if (n.midi !== undefined) {
-        if (isBass) {
+        if (isVocal) {
+          vocalNotes.push({ beat: n.beat, midi: n.midi });
+        } else if (isBass) {
           bassNotes.push({ beat: n.beat, midi: n.midi });
         } else if (isHarmony) {
           harmonyNotes.push({ beat: n.beat, midi: n.midi });
@@ -144,6 +150,7 @@ export function marbleSongToDraft(song: MarbleSongDef): CustomSongDraft {
     gridStep: hasSixteenth ? 0.25 : 0.5,
     leadVoice,
     bassVoice,
+    vocalNotes,
     melodyNotes,
     harmonyNotes,
     bassNotes,
@@ -161,6 +168,7 @@ export function createBlankDraft(): CustomSongDraft {
     gridStep: 0.5,
     leadVoice: "piano",
     bassVoice: "bass",
+    vocalNotes: [],
     melodyNotes: [
       { beat: 0, midi: 64 },
       { beat: 0.5, midi: 67 },

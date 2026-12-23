@@ -22,6 +22,8 @@ export interface CustomSongDraft {
   gridStep?: 0.25 | 0.5;
   leadVoice: MelodicInstrumentId;
   bassVoice: MelodicInstrumentId;
+  /** Optional dedicated Vocal / Lyric lane (rendered with luminous white ceramic bars & coral marble) */
+  vocalNotes?: SongNoteInput[];
   melodyNotes: SongNoteInput[];
   harmonyNotes?: SongNoteInput[];
   bassNotes: SongNoteInput[];
@@ -144,17 +146,63 @@ function partitionContinuousChains(
   return chains;
 }
 
+function partitionVocalPhrases(
+  notes: SongHitNote[],
+  bpm: number
+): SongHitNote[][] {
+  if (notes.length === 0) return [];
+  const minHopBeats = Math.max(0.45, (0.27 * bpm) / 60);
+  const phraseBreakBeats = 4.0;
+  const phrases: SongHitNote[][] = [];
+  let current: SongHitNote[] = [];
+
+  for (const note of notes) {
+    if (current.length === 0) {
+      current.push(note);
+      continue;
+    }
+    const prev = current[current.length - 1];
+    if (note.beat - prev.beat >= phraseBreakBeats - 1e-4) {
+      phrases.push(current);
+      current = [note];
+      continue;
+    }
+    if (note.beat - prev.beat >= minHopBeats - 1e-4) {
+      current.push(note);
+    } else if ((note.midi ?? 0) > (prev.midi ?? 0)) {
+      // Keep the stronger/higher vocal peak when two hits fall inside sub-0.27s
+      current[current.length - 1] = note;
+    }
+  }
+  if (current.length > 0) phrases.push(current);
+  return phrases;
+}
+
 export function convertDraftToMarbleSong(draft: CustomSongDraft): MarbleSongDef {
   const bpm = Math.max(55, Math.min(168, Math.round(draft.bpm || 104)));
   const loopBeats = Math.max(4, Math.min(64, Math.round(draft.loopBeats || 16)));
 
-  const melClean = quantizeAndReduceMelodic(draft.melodyNotes, loopBeats, 0.25, "highest");
+  const vocalClean = quantizeAndReduceMelodic(draft.vocalNotes ?? [], loopBeats, 0.25, "highest");
+  const hasVocal = vocalClean.length > 0;
+  const vocalSlotMap = new Map<number, number>(vocalClean.map((n) => [Math.round(n.beat * 100), n.midi]));
+
+  const melRaw = hasVocal
+    ? draft.melodyNotes.filter((n) => {
+        const slotKey = Math.round(Math.round(n.beat / 0.25) * 0.25 * 100);
+        return vocalSlotMap.get(slotKey) !== n.midi;
+      })
+    : draft.melodyNotes;
+  const melClean = quantizeAndReduceMelodic(melRaw, loopBeats, 0.25, "highest");
   const bassClean = quantizeAndReduceMelodic(draft.bassNotes, loopBeats, 0.25, "lowest");
   const melSlotMap = new Map<number, number>(melClean.map((n) => [Math.round(n.beat * 100), n.midi]));
   const bassSlotMap = new Map<number, number>(bassClean.map((n) => [Math.round(n.beat * 100), n.midi]));
   const harmonyRaw = (draft.harmonyNotes ?? []).filter((n) => {
     const slotKey = Math.round(Math.round(n.beat / 0.25) * 0.25 * 100);
-    return melSlotMap.get(slotKey) !== n.midi && bassSlotMap.get(slotKey) !== n.midi;
+    return (
+      vocalSlotMap.get(slotKey) !== n.midi &&
+      melSlotMap.get(slotKey) !== n.midi &&
+      bassSlotMap.get(slotKey) !== n.midi
+    );
   });
   const harmonyClean = quantizeAndReduceMelodic(harmonyRaw, loopBeats, 0.25, "lowest");
   const drumClean = quantizeAndReduceDrums(draft.drumNotes, loopBeats, 0.25);
@@ -162,10 +210,22 @@ export function convertDraftToMarbleSong(draft: CustomSongDraft): MarbleSongDef 
   const harmonyVoice: MelodicInstrumentId =
     draft.leadVoice === "piano" ? "feltPiano" : draft.leadVoice;
 
+  const vocalHitNotes: SongHitNote[] = vocalClean.map((n) => ({
+    beat: n.beat,
+    midi: n.midi,
+    material: "ceramic",
+    instrument: draft.leadVoice,
+    label: midiToName(n.midi),
+  }));
+
+  // When a Vocal/Lyric lane is active, keep backing bars warm (marimba/brass) so luminous white
+  // ceramic bars belong exclusively to the Vocal/Lyric melody.
   const melHitNotes: SongHitNote[] = melClean.map((n) => ({
     beat: n.beat,
     midi: n.midi,
-    material: materialForMelodicMidi(n.midi, false),
+    material: hasVocal
+      ? (n.midi >= 70 ? "brass" : "marimba")
+      : materialForMelodicMidi(n.midi, false),
     instrument: draft.leadVoice,
     label: midiToName(n.midi),
   }));
@@ -173,7 +233,9 @@ export function convertDraftToMarbleSong(draft: CustomSongDraft): MarbleSongDef 
   const harmonyHitNotes: SongHitNote[] = harmonyClean.map((n) => ({
     beat: n.beat,
     midi: n.midi,
-    material: materialForMelodicMidi(n.midi, false),
+    material: hasVocal
+      ? (n.midi >= 70 ? "brass" : "marimba")
+      : materialForMelodicMidi(n.midi, false),
     instrument: harmonyVoice,
     label: midiToName(n.midi),
   }));
@@ -193,6 +255,7 @@ export function convertDraftToMarbleSong(draft: CustomSongDraft): MarbleSongDef 
     label: drumLabel(n.drum),
   }));
 
+  const vocalPhrases = partitionVocalPhrases(vocalHitNotes, bpm);
   const melGroups = partitionContinuousChains(melHitNotes, bpm);
   const harmonyGroups = partitionContinuousChains(harmonyHitNotes, bpm);
   const drumGroups = partitionContinuousChains(drumHitNotes, bpm);
@@ -200,51 +263,110 @@ export function convertDraftToMarbleSong(draft: CustomSongDraft): MarbleSongDef 
 
   interface GroupEntry {
     id: string;
-    kind: "mel" | "harmony" | "drum" | "bass";
+    kind: "vocal" | "mel" | "harmony" | "drum" | "bass";
     notes: SongHitNote[];
     defaultInstrument: MelodicInstrumentId;
+    corridorSlot: number;
   }
 
   const activeGroups: GroupEntry[] = [];
-  melGroups.slice(0, 2).forEach((g, idx) => {
-    activeGroups.push({
-      id: idx === 0 ? "melody" : `melody_${idx}`,
-      kind: "mel",
-      notes: g,
-      defaultInstrument: draft.leadVoice,
+  if (hasVocal) {
+    // Lane Slot 0: All vocal phrase chains share one vertical corridor (non-overlapping in time)
+    vocalPhrases.slice(0, 4).forEach((phrase, idx) => {
+      activeGroups.push({
+        id: idx === 0 ? "vocal" : `vocal_${idx + 1}`,
+        kind: "vocal",
+        notes: phrase,
+        defaultInstrument: draft.leadVoice,
+        corridorSlot: 0,
+      });
     });
-  });
-  if (bassGroups.length > 0) {
-    activeGroups.push({
-      id: "bass",
-      kind: "bass",
-      notes: bassGroups[0],
-      defaultInstrument: draft.bassVoice,
+
+    // Auto-compact backing lanes for clean 9:16 framing when Vocal/Lyric is active:
+    // Bass + 1 primary accompaniment lane (Melody or Harmony fallback) + optional Drums
+    let nextSlot = 1;
+    if (bassGroups.length > 0) {
+      activeGroups.push({
+        id: "bass",
+        kind: "bass",
+        notes: bassGroups[0],
+        defaultInstrument: draft.bassVoice,
+        corridorSlot: nextSlot++,
+      });
+    }
+    if (melGroups.length > 0) {
+      activeGroups.push({
+        id: "melody",
+        kind: "mel",
+        notes: melGroups[0],
+        defaultInstrument: draft.leadVoice,
+        corridorSlot: nextSlot++,
+      });
+    } else if (harmonyGroups.length > 0) {
+      activeGroups.push({
+        id: "harmony",
+        kind: "harmony",
+        notes: harmonyGroups[0],
+        defaultInstrument: harmonyVoice,
+        corridorSlot: nextSlot++,
+      });
+    }
+    if (drumGroups.length > 0) {
+      activeGroups.push({
+        id: "perc",
+        kind: "drum",
+        notes: drumGroups[0],
+        defaultInstrument: "bass",
+        corridorSlot: nextSlot++,
+      });
+    }
+  } else {
+    let nextSlot = 0;
+    melGroups.slice(0, 2).forEach((g, idx) => {
+      activeGroups.push({
+        id: idx === 0 ? "melody" : `melody_${idx}`,
+        kind: "mel",
+        notes: g,
+        defaultInstrument: draft.leadVoice,
+        corridorSlot: nextSlot++,
+      });
     });
-  }
-  if (drumGroups.length > 0) {
-    activeGroups.push({
-      id: "perc",
-      kind: "drum",
-      notes: drumGroups[0],
-      defaultInstrument: "bass",
-    });
-  }
-  if (harmonyGroups.length > 0) {
-    activeGroups.push({
-      id: "harmony",
-      kind: "harmony",
-      notes: harmonyGroups[0],
-      defaultInstrument: harmonyVoice,
-    });
-  } else if (harmonyGroups.length > 1 && activeGroups.length < 5) {
-    // On fast solo-piano tracks with no drums, allow a 2nd harmony dancer ball!
-    activeGroups.push({
-      id: "harmony_1",
-      kind: "harmony",
-      notes: harmonyGroups[1],
-      defaultInstrument: harmonyVoice,
-    });
+    if (bassGroups.length > 0) {
+      activeGroups.push({
+        id: "bass",
+        kind: "bass",
+        notes: bassGroups[0],
+        defaultInstrument: draft.bassVoice,
+        corridorSlot: nextSlot++,
+      });
+    }
+    if (drumGroups.length > 0) {
+      activeGroups.push({
+        id: "perc",
+        kind: "drum",
+        notes: drumGroups[0],
+        defaultInstrument: "bass",
+        corridorSlot: nextSlot++,
+      });
+    }
+    if (harmonyGroups.length > 0) {
+      activeGroups.push({
+        id: "harmony",
+        kind: "harmony",
+        notes: harmonyGroups[0],
+        defaultInstrument: harmonyVoice,
+        corridorSlot: nextSlot++,
+      });
+    } else if (harmonyGroups.length > 1 && activeGroups.length < 5) {
+      // On fast solo-piano tracks with no drums, allow a 2nd harmony dancer ball!
+      activeGroups.push({
+        id: "harmony_1",
+        kind: "harmony",
+        notes: harmonyGroups[1],
+        defaultInstrument: harmonyVoice,
+        corridorSlot: nextSlot++,
+      });
+    }
   }
 
   // Fallback if completely empty draft
@@ -253,6 +375,7 @@ export function convertDraftToMarbleSong(draft: CustomSongDraft): MarbleSongDef 
       id: "melody",
       kind: "mel",
       defaultInstrument: draft.leadVoice,
+      corridorSlot: 0,
       notes: [
         { beat: 0, midi: 60, material: "marimba", instrument: draft.leadVoice, label: "C4" },
         { beat: 1, midi: 64, material: "marimba", instrument: draft.leadVoice, label: "E4" },
@@ -264,14 +387,15 @@ export function convertDraftToMarbleSong(draft: CustomSongDraft): MarbleSongDef 
 
   // Separate non-overlapping vertical gravity-zigzag lanes packed cleanly around x=500
   // so all parallel marbles always stay clearly visible side-by-side on one row in one screen
-  const laneCount = Math.max(1, activeGroups.length);
+  const maxSlot = activeGroups.reduce((m, g) => Math.max(m, g.corridorSlot), 0);
+  const laneCount = Math.max(1, maxSlot + 1);
   const laneGap = laneCount >= 4 ? 36 : laneCount === 3 ? 44 : 48;
   const totalW =
     laneCount >= 4 ? 1040 : laneCount === 3 ? 860 : laneCount === 2 ? 620 : 420;
   const startOriginX = Math.round(500 - totalW * 0.5);
   const laneW = (totalW - laneGap * (laneCount - 1)) / laneCount;
-  const chains: SongPhraseChain[] = activeGroups.map((g, idx) => {
-    const minX = Math.round(startOriginX + idx * (laneW + laneGap));
+  const chains: SongPhraseChain[] = activeGroups.map((g) => {
+    const minX = Math.round(startOriginX + g.corridorSlot * (laneW + laneGap));
     const maxX = Math.round(minX + laneW);
     const startX = Math.round(minX + Math.min(64, laneW * 0.22));
     return {
@@ -283,7 +407,7 @@ export function convertDraftToMarbleSong(draft: CustomSongDraft): MarbleSongDef 
       startY: 132,
       stepX: Math.round(Math.min(118, Math.max(84, laneW * 0.36))),
       dropPerHit: 46,
-      barLen: g.kind === "bass" ? 66 : g.kind === "harmony" ? 56 : 60,
+      barLen: g.kind === "bass" ? 66 : g.kind === "harmony" ? 56 : g.kind === "vocal" ? 64 : 60,
       defaultInstrument: g.defaultInstrument,
       notes: g.notes,
     };

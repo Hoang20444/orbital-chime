@@ -2243,8 +2243,17 @@ export const App: React.FC = () => {
             if (ch && !orderedCh.includes(ch)) orderedCh.push(ch);
           }
           if (orderedCh.length === 0) orderedCh.push("melody");
-          const takeCount = laneMode === "solo" ? 1 : Math.min(2, orderedCh.length);
-          focusChannelSet = new Set(orderedCh.slice(0, takeCount));
+          const vocalChs = orderedCh.filter((ch) => ch.toLowerCase().includes("vocal"));
+          const nonVocalChs = orderedCh.filter((ch) => !ch.toLowerCase().includes("vocal"));
+          if (vocalChs.length > 0) {
+            focusChannelSet =
+              laneMode === "solo"
+                ? new Set(vocalChs)
+                : new Set([...vocalChs, ...(nonVocalChs.length > 0 ? [nonVocalChs[0]] : [])]);
+          } else {
+            const takeCount = laneMode === "solo" ? 1 : Math.min(2, orderedCh.length);
+            focusChannelSet = new Set(orderedCh.slice(0, takeCount));
+          }
         }
         if (followBallRef.current) {
           const allMarbles = world.marbles;
@@ -2275,6 +2284,9 @@ export const App: React.FC = () => {
               focusChannelSet.size === 2;
 
             const orderedWave = [...waveMarbles].sort((a, b) => a.id - b.id);
+            const isVocalMarble = (m: { trackChannel?: string }) =>
+              (m.trackChannel ?? "").toLowerCase().includes("vocal");
+            const vocalWave = orderedWave.filter(isVocalMarble);
             let singleTarget: typeof waveMarbles[number] | null = null;
             let useEnsembleRowFrame = false;
 
@@ -2283,49 +2295,67 @@ export const App: React.FC = () => {
                 6.0,
                 Math.min(8.0, (12 * 60) / Math.max(60, world.bpm || 110))
               );
-              singleTarget =
-                followedMarbleIdRef.current !== null
-                  ? orderedWave.find((m) => m.id === followedMarbleIdRef.current) ?? null
-                  : null;
-
-              if (!singleTarget && orderedWave.length > 0) {
-                const idx = isDuetSongActive
-                  ? 0
-                  : autoFollowLaneIdxRef.current % orderedWave.length;
-                singleTarget = orderedWave[idx];
+              if (vocalWave.length > 0) {
+                // Prioritize locking onto the active coral Vocal/Lyric marble whenever singing is active
+                singleTarget =
+                  followedMarbleIdRef.current !== null
+                    ? vocalWave.find((m) => m.id === followedMarbleIdRef.current) ?? vocalWave[0]
+                    : vocalWave[0];
                 followedMarbleIdRef.current = singleTarget.id;
                 autoFollowTimerRef.current = 0;
-              } else if (
-                singleTarget &&
-                !isDuetSongActive &&
-                orderedWave.length > 1 &&
-                isPlayingRef.current
-              ) {
-                autoFollowTimerRef.current += rawDt;
-                if (autoFollowTimerRef.current >= switchSec) {
-                  const curIdx = orderedWave.findIndex((m) => m.id === singleTarget!.id);
-                  const nextIdx = (curIdx + 1) % orderedWave.length;
-                  singleTarget = orderedWave[nextIdx];
+              } else {
+                singleTarget =
+                  followedMarbleIdRef.current !== null
+                    ? orderedWave.find((m) => m.id === followedMarbleIdRef.current) ?? null
+                    : null;
+
+                if (!singleTarget && orderedWave.length > 0) {
+                  const idx = isDuetSongActive
+                    ? 0
+                    : autoFollowLaneIdxRef.current % orderedWave.length;
+                  singleTarget = orderedWave[idx];
                   followedMarbleIdRef.current = singleTarget.id;
-                  autoFollowLaneIdxRef.current = nextIdx;
                   autoFollowTimerRef.current = 0;
+                } else if (
+                  singleTarget &&
+                  !isDuetSongActive &&
+                  orderedWave.length > 1 &&
+                  isPlayingRef.current
+                ) {
+                  autoFollowTimerRef.current += rawDt;
+                  if (autoFollowTimerRef.current >= switchSec) {
+                    const curIdx = orderedWave.findIndex((m) => m.id === singleTarget!.id);
+                    const nextIdx = (curIdx + 1) % orderedWave.length;
+                    singleTarget = orderedWave[nextIdx];
+                    followedMarbleIdRef.current = singleTarget.id;
+                    autoFollowLaneIdxRef.current = nextIdx;
+                    autoFollowTimerRef.current = 0;
+                  }
                 }
               }
             } else if (followModeRef.current === "single") {
-              // Single-Ball Follow mode: lock strictly onto ONE marble (switches cleanly on new wave)
-              let lockedTarget =
-                followedMarbleIdRef.current !== null
-                  ? marbles.find((m) => m.id === followedMarbleIdRef.current) ?? null
-                  : null;
-              if (!lockedTarget && orderedWave.length > 0) {
-                const idx = singleFollowLaneIdxRef.current % orderedWave.length;
-                lockedTarget = orderedWave[idx];
-                followedMarbleIdRef.current = lockedTarget.id;
-              }
-              if (lockedTarget) {
-                singleTarget = lockedTarget;
+              // Single-Ball Follow mode: prioritize active Vocal/Lyric marble; otherwise lock onto ONE marble
+              if (vocalWave.length > 0) {
+                singleTarget =
+                  followedMarbleIdRef.current !== null
+                    ? vocalWave.find((m) => m.id === followedMarbleIdRef.current) ?? vocalWave[0]
+                    : vocalWave[0];
+                followedMarbleIdRef.current = singleTarget.id;
               } else {
-                useEnsembleRowFrame = true;
+                let lockedTarget =
+                  followedMarbleIdRef.current !== null
+                    ? marbles.find((m) => m.id === followedMarbleIdRef.current) ?? null
+                    : null;
+                if (!lockedTarget && orderedWave.length > 0) {
+                  const idx = singleFollowLaneIdxRef.current % orderedWave.length;
+                  lockedTarget = orderedWave[idx];
+                  followedMarbleIdRef.current = lockedTarget.id;
+                }
+                if (lockedTarget) {
+                  singleTarget = lockedTarget;
+                } else {
+                  useEnsembleRowFrame = true;
+                }
               }
             } else {
               // Center Frame mode: keep camera horizontally centered across all active parallel marbles

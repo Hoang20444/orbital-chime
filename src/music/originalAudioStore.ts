@@ -116,7 +116,7 @@ const BUNDLED_ORIGINAL_AUDIO: Record<string, BundledOriginalAudioSpec> = {
     fileName: "Forget — Pogo (Original).mp3",
     startOffsetSec: 0.14,
     durationSec: 15.6,
-    bpm: 108,
+    bpm: 107,
     defaultMode: "original_only",
   },
   forget_pogo: {
@@ -124,7 +124,7 @@ const BUNDLED_ORIGINAL_AUDIO: Record<string, BundledOriginalAudioSpec> = {
     fileName: "Forget — Pogo (Original).mp3",
     startOffsetSec: 0.14,
     durationSec: 15.6,
-    bpm: 108,
+    bpm: 107,
     defaultMode: "original_only",
   },
 };

@@ -787,6 +787,7 @@ export const SongShowcasePopover: React.FC<SongShowcasePopoverProps> = ({
               const isSelected = activeSongId === cs.id;
               const isFav = favoriteSet.has(cs.id);
               const total =
+                (cs.vocalNotes?.length ?? 0) +
                 cs.melodyNotes.length +
                 (cs.harmonyNotes?.length ?? 0) +
                 cs.bassNotes.length +

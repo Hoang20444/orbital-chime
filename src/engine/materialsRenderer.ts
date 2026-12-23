@@ -907,10 +907,12 @@ export function drawPremiumMarble(
   const trailStyle = style.trailStyle;
   const r = m.radius;
   const nowSec = (typeof performance !== "undefined" ? performance.now() : 0) * 0.001;
+  const isVocalMarble = (m.trackChannel ?? "").toLowerCase().includes("vocal");
 
-  // Ball-matched comet palette
-  const silkColors =
-    ballStyle === "jade_marble"
+  // Ball-matched comet palette (Vocal/Lyric hero overrides to vivid coral-red)
+  const silkColors = isVocalMarble
+    ? { outer: "255, 86, 56", inner: "255, 224, 186" }
+    : ballStyle === "jade_marble"
       ? { outer: "16, 212, 138", inner: "212, 255, 240" }
       : ballStyle === "celestial_opal"
         ? { outer: "164, 92, 255", inner: "248, 232, 255" }
@@ -1208,8 +1210,9 @@ export function drawPremiumMarble(
 
   // 3. Subtle back-only luminous aura behind the glossy sphere (never blurs the sphere face!)
   {
-    const auraColor =
-      ballStyle === "jade_marble"
+    const auraColor = isVocalMarble
+      ? "255, 86, 56"
+      : ballStyle === "jade_marble"
         ? "28, 232, 156"
         : ballStyle === "celestial_opal"
           ? "182, 130, 255"
@@ -1242,7 +1245,27 @@ export function drawPremiumMarble(
   ctx.save();
   ctx.translate(ix, iy);
 
-  if (ballStyle === "murano_orb") {
+  if (isVocalMarble) {
+    // Vivid coral-red / fiery-orange glossy glass marble for Vocal / Lyric hero lane
+    const vocalGrad = ctx.createRadialGradient(-r * 0.34, -r * 0.36, r * 0.06, 0, 0, r * 1.04);
+    vocalGrad.addColorStop(0, "#FFE2D4");
+    vocalGrad.addColorStop(0.32, "#FF5638");
+    vocalGrad.addColorStop(0.76, "#D82E1A");
+    vocalGrad.addColorStop(1, "#82140C");
+    ctx.fillStyle = vocalGrad;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    const caustic = ctx.createRadialGradient(r * 0.28, r * 0.34, r * 0.04, r * 0.24, r * 0.3, r * 0.56);
+    caustic.addColorStop(0, "rgba(255, 200, 148, 0.85)");
+    caustic.addColorStop(0.55, "rgba(255, 110, 68, 0.36)");
+    caustic.addColorStop(1, "rgba(255, 72, 36, 0)");
+    ctx.fillStyle = caustic;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.96, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (ballStyle === "murano_orb") {
     // Rich solar-amber mirror-gloss glass marble with deep 3D spherical shading
     const sphereGrad = ctx.createRadialGradient(-r * 0.34, -r * 0.36, r * 0.08, 0, 0, r * 1.04);
     sphereGrad.addColorStop(0, "#FFF6CC");

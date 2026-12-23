@@ -185,7 +185,16 @@ function drawDreamyInstrumentGlow2D(
     const len = Math.hypot(bar.bx - bar.ax, bar.by - bar.ay);
     const activeBarStyle = instrumentStyleManager.getActiveSelection().barStyle;
     const tone = getStyledBarTone(bar.id, bar.material, activeBarStyle);
-    paintSpill(mx, my, Math.max(95, len * 1.45), tone.rgb, bulb);
+    const isVocalBar =
+      bar.material === "ceramic" &&
+      (bar.trackChannel ?? "").toLowerCase().includes("vocal");
+    paintSpill(
+      mx,
+      my,
+      Math.max(95, len * 1.45) * (isVocalBar ? 1.35 : 1),
+      isVocalBar ? "255, 250, 244" : tone.rgb,
+      isVocalBar ? bulb * 1.35 : bulb
+    );
   }
 
   for (const bmp of world.bumpers) {
