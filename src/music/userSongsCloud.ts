@@ -74,6 +74,60 @@ const ID_REGEX = /^[a-zA-Z0-9_-]+$/;
 const MAX_TITLE_LENGTH = 120;
 const MAX_DISPLAY_NAME_LENGTH = 80;
 const MAX_NOTES_PER_LANE = 512;
+const VOCAL_NOTES_SIDECAR_KEY = "orbital_chime_vocal_notes_v1";
+
+function readVocalNotesSidecarMap(): Record<string, SongNoteInput[]> {
+  try {
+    if (typeof localStorage === "undefined") return {};
+    const raw = localStorage.getItem(VOCAL_NOTES_SIDECAR_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, SongNoteInput[]>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function readVocalNotesSidecar(songId: string): SongNoteInput[] {
+  const map = readVocalNotesSidecarMap();
+  const list = map[songId];
+  return Array.isArray(list) ? list : [];
+}
+
+function saveVocalNotesSidecar(songId: string, notes: SongNoteInput[]): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    const map = readVocalNotesSidecarMap();
+    if (notes.length > 0) {
+      map[songId] = notes;
+    } else {
+      delete map[songId];
+    }
+    localStorage.setItem(VOCAL_NOTES_SIDECAR_KEY, JSON.stringify(map));
+  } catch {
+    // Non-fatal storage quota / private mode
+  }
+}
+
+function isPermissionDeniedError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const e = err as { code?: unknown; message?: unknown };
+  const code = typeof e.code === "string" ? e.code : "";
+  const msg = typeof e.message === "string" ? e.message : "";
+  return (
+    code === "permission-denied" ||
+    msg.includes("permission-denied") ||
+    msg.includes("Missing or insufficient permissions")
+  );
+}
+
+function omitVocalNotes<T extends { vocalNotes?: SongNoteInput[] }>(
+  obj: T
+): Omit<T, "vocalNotes"> {
+  const { vocalNotes: _ignored, ...rest } = obj;
+  void _ignored;
+  return rest;
+}
 
 export function sanitizeFirestoreSongId(rawId: string): string {
   const cleaned = rawId.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 120);
@@ -162,15 +216,28 @@ function docToCustomSongDraft(data: Record<string, unknown>, docId: string): Cus
         ? createdAtRaw
         : Date.now();
   const loopBeats = Math.max(4, Math.min(128, Number(data.loopBeats) || 16));
+  const id = typeof data.id === "string" && data.id ? data.id : docId;
+  let vocalNotes = sanitizeNoteArray(data.vocalNotes as SongNoteInput[], loopBeats);
+  if (vocalNotes.length === 0) {
+    const sidecar = readVocalNotesSidecar(id);
+    if (sidecar.length > 0) {
+      vocalNotes = sanitizeNoteArray(sidecar, loopBeats);
+    } else if (id.startsWith("creator_")) {
+      const builtIn = buildCreatorPersonalSongDrafts().find((d) => d.id === id);
+      if (builtIn?.vocalNotes && builtIn.vocalNotes.length > 0) {
+        vocalNotes = sanitizeNoteArray(builtIn.vocalNotes, loopBeats);
+      }
+    }
+  }
   return {
-    id: typeof data.id === "string" && data.id ? data.id : docId,
+    id,
     title: typeof data.title === "string" && data.title ? data.title : "My Song",
     bpm: Math.max(40, Math.min(240, Number(data.bpm) || 108)),
     loopBeats,
     gridStep: data.gridStep === 0.25 ? 0.25 : 0.5,
     leadVoice: sanitizeVoice(data.leadVoice as string, "piano"),
     bassVoice: sanitizeVoice(data.bassVoice as string, "bass"),
-    vocalNotes: sanitizeNoteArray(data.vocalNotes as SongNoteInput[], loopBeats),
+    vocalNotes,
     melodyNotes: sanitizeNoteArray(data.melodyNotes as SongNoteInput[], loopBeats),
     harmonyNotes: sanitizeNoteArray(data.harmonyNotes as SongNoteInput[], loopBeats),
     bassNotes: sanitizeNoteArray(data.bassNotes as SongNoteInput[], loopBeats),
@@ -290,11 +357,12 @@ export async function ensureUserWorkspaceAndCreatorPack(user: User): Promise<voi
       handleFirestoreError(error, OperationType.UPDATE, `users/${uid}/songs/${targetId}`);
     }
 
-    // Also seed any newly added creator vault tracks (e.g. Astronomia EDM, Forget - Pogo) if not yet present.
+    // Also seed any newly added creator vault tracks (e.g. Astronomia EDM, Forget - Pogo, Vocal/Lyric Edition) if not yet present.
     // Query via owner-scoped list (rather than getDoc on a non-existent ID) so strict Firestore rules pass cleanly.
     const autoSeedIds = [
       "creator_astronomia_coffin_dance",
       "creator_forget_pogo",
+      "creator_forget_pogo_vocal",
     ];
     try {
       const existingListSnap = await getDocs(
@@ -310,13 +378,28 @@ export async function ensureUserWorkspaceAndCreatorPack(user: User): Promise<voi
         const draft = allCreatorDrafts.find((d) => d.id === seedId);
         if (!draft) continue;
         const fields = buildValidatedSongFields(draft, uid, "creator_vault");
+        if (fields.vocalNotes.length > 0) {
+          saveVocalNotesSidecar(fields.id, fields.vocalNotes);
+        }
         const seedRef = doc(db, "users", uid, "songs", seedId);
         if (!existingIds.has(seedId)) {
-          await setDoc(seedRef, {
-            ...fields,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
+          try {
+            await setDoc(seedRef, {
+              ...fields,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          } catch (seedErr) {
+            if (isPermissionDeniedError(seedErr)) {
+              await setDoc(seedRef, {
+                ...omitVocalNotes(fields),
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+            } else {
+              throw seedErr;
+            }
+          }
         } else if (seedId === "creator_forget_pogo") {
           // One-time upgrade for Forget — Pogo to the 108 BPM / 28-beat Original Audio synced rail choreography
           const existingDoc = existingListSnap.docs.find((d) => d.id === seedId);
@@ -379,6 +462,7 @@ export async function upsertUserSongCloud(
 ): Promise<CustomSongDraft> {
   const uid = user.uid;
   const fields = buildValidatedSongFields(draft, uid, source);
+  saveVocalNotesSidecar(fields.id, fields.vocalNotes);
   const songPath = `users/${uid}/songs/${fields.id}`;
   const songRef = doc(db, "users", uid, "songs", fields.id);
 
@@ -391,24 +475,33 @@ export async function upsertUserSongCloud(
   }
 
   if (existsAlready) {
+    const updatePayload = {
+      title: fields.title,
+      bpm: fields.bpm,
+      loopBeats: fields.loopBeats,
+      gridStep: fields.gridStep,
+      leadVoice: fields.leadVoice,
+      bassVoice: fields.bassVoice,
+      vocalNotes: fields.vocalNotes,
+      melodyNotes: fields.melodyNotes,
+      harmonyNotes: fields.harmonyNotes,
+      bassNotes: fields.bassNotes,
+      drumNotes: fields.drumNotes,
+      source: fields.source,
+      updatedAt: serverTimestamp(),
+    };
     try {
-      await updateDoc(songRef, {
-        title: fields.title,
-        bpm: fields.bpm,
-        loopBeats: fields.loopBeats,
-        gridStep: fields.gridStep,
-        leadVoice: fields.leadVoice,
-        bassVoice: fields.bassVoice,
-        vocalNotes: fields.vocalNotes,
-        melodyNotes: fields.melodyNotes,
-        harmonyNotes: fields.harmonyNotes,
-        bassNotes: fields.bassNotes,
-        drumNotes: fields.drumNotes,
-        source: fields.source,
-        updatedAt: serverTimestamp(),
-      });
+      await updateDoc(songRef, updatePayload);
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, songPath);
+      if (isPermissionDeniedError(error)) {
+        try {
+          await updateDoc(songRef, omitVocalNotes(updatePayload));
+        } catch (retryErr) {
+          handleFirestoreError(retryErr, OperationType.UPDATE, songPath);
+        }
+      } else {
+        handleFirestoreError(error, OperationType.UPDATE, songPath);
+      }
     }
   } else {
     const userRef = doc(db, "users", uid);
@@ -420,25 +513,36 @@ export async function upsertUserSongCloud(
       handleFirestoreError(error, OperationType.GET, `users/${uid}`);
     }
 
-    const batch = writeBatch(db);
-    if (!hasUserDoc) {
-      batch.set(userRef, {
-        uid,
-        displayName: sanitizeDisplayName(user.displayName),
-        creatorPackImported: false,
+    const commitCreate = async (includeVocal: boolean) => {
+      const batch = writeBatch(db);
+      if (!hasUserDoc) {
+        batch.set(userRef, {
+          uid,
+          displayName: sanitizeDisplayName(user.displayName),
+          creatorPackImported: false,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      batch.set(songRef, {
+        ...(includeVocal ? fields : omitVocalNotes(fields)),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-    }
-    batch.set(songRef, {
-      ...fields,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-    try {
       await batch.commit();
+    };
+    try {
+      await commitCreate(true);
     } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, songPath);
+      if (isPermissionDeniedError(error)) {
+        try {
+          await commitCreate(false);
+        } catch (retryErr) {
+          handleFirestoreError(retryErr, OperationType.CREATE, songPath);
+        }
+      } else {
+        handleFirestoreError(error, OperationType.CREATE, songPath);
+      }
     }
   }
 

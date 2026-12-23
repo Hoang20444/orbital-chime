@@ -154,6 +154,7 @@ service cloud.firestore {
           'gridStep',
           'leadVoice',
           'bassVoice',
+          'vocalNotes',
           'melodyNotes',
           'harmonyNotes',
           'bassNotes',
@@ -180,6 +181,7 @@ service cloud.firestore {
         && (data.gridStep == 0.25 || data.gridStep == 0.5)
         && isValidVoice(data.leadVoice)
         && isValidVoice(data.bassVoice)
+        && (!('vocalNotes' in data) || isValidNoteArray(data.vocalNotes))
         && isValidNoteArray(data.melodyNotes)
         && isValidNoteArray(data.harmonyNotes)
         && isValidNoteArray(data.bassNotes)

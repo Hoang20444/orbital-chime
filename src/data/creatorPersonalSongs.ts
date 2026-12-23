@@ -1771,6 +1771,194 @@ const CREATOR_COPYRIGHTED_SONGS: MarbleSongDef[] = [
       },
     ],
   },
+  {
+    id: "forget_pogo_vocal",
+    category: "western",
+    titleEn: "Forget — Pogo (Vocal & Lyric Edition)",
+    titleVi: "Forget — Pogo (Bản Tách Vocal / Lyric)",
+    composer: "Pogo (Vocal/Lyric · 108 BPM)",
+    subtitleEn: "Dedicated coral Vocal/Lyric marble & luminous porcelain bars synced to La-da-dam / Ding-dong / ta-ram-ba-da",
+    subtitleVi: "Tách riêng bi đỏ san hô & thanh sứ trắng bám sát từng âm tiết Vocal/Lyric La-da-dam / Ding-dong / ta-ram-ba-da",
+    bpm: 108,
+    scaleId: "a_minor9",
+    loopBeats: 28,
+    chains: [
+      {
+        id: "vocal",
+        trackChannel: "lane_vocal",
+        minX: -120,
+        startX: -50,
+        maxX: 280,
+        startY: 132,
+        stepX: 112,
+        dropPerHit: 46,
+        barLen: 64,
+        defaultInstrument: "synthLead",
+        notes: [
+          // Pickup into the vocal hook (Beats 7.0..7.5)
+          m(7.0, 73, "ceramic", "synthLead", "à-"),
+          m(7.5, 75, "ceramic", "synthLead", "-a"),
+
+          // Phrase 1: "La-da-dam ... ta-ram-ba-da" (Beats 8.0..11.5)
+          m(8.0, 75, "ceramic", "synthLead", "La"),
+          m(8.5, 76, "ceramic", "synthLead", "da"),
+          m(9.0, 80, "ceramic", "synthLead", "dam"),
+          m(10.0, 78, "ceramic", "synthLead", "ta"),
+          m(10.5, 80, "ceramic", "synthLead", "ram"),
+          m(11.0, 78, "ceramic", "synthLead", "ba"),
+          m(11.5, 75, "ceramic", "synthLead", "da"),
+
+          // Phrase 2: "Ding-dong ... ta-ram-ba-da" (Beats 12.0..15.5)
+          m(12.0, 83, "ceramic", "synthLead", "Ding"),
+          m(12.5, 80, "ceramic", "synthLead", "dong"),
+          m(14.0, 78, "ceramic", "synthLead", "ta"),
+          m(14.5, 76, "ceramic", "synthLead", "ram"),
+          m(15.0, 75, "ceramic", "synthLead", "ba"),
+          m(15.5, 73, "ceramic", "synthLead", "da"),
+
+          // 2.5-beat breath (15.5 -> 18.0, < 4 beats -> Dual Rail glide!)
+          // Phrase 3: "ta-ram-ba-da / ta-ram-ba-da / ba-dam-ba-da" (Beats 18.0..23.5)
+          m(18.0, 75, "ceramic", "synthLead", "ta"),
+          m(18.5, 78, "ceramic", "synthLead", "ram"),
+          m(19.0, 80, "ceramic", "synthLead", "ba"),
+          m(19.5, 75, "ceramic", "synthLead", "da"),
+          m(20.0, 75, "ceramic", "synthLead", "ta"),
+          m(20.5, 73, "ceramic", "synthLead", "ram"),
+          m(21.0, 78, "ceramic", "synthLead", "ba"),
+          m(21.5, 75, "ceramic", "synthLead", "da"),
+          m(22.0, 80, "ceramic", "synthLead", "ba"),
+          m(22.5, 78, "ceramic", "synthLead", "dam"),
+          m(23.0, 75, "ceramic", "synthLead", "ba"),
+          m(23.5, 71, "ceramic", "synthLead", "da"),
+
+          // Phrase 4: Closing "La-da-dam / ta-ram-ba-da" (Beats 24.0..27.5)
+          m(24.0, 75, "ceramic", "synthLead", "La"),
+          m(24.5, 78, "ceramic", "synthLead", "da"),
+          m(25.0, 80, "ceramic", "synthLead", "dam"),
+          m(25.5, 83, "ceramic", "synthLead", "ta"),
+          m(26.0, 80, "ceramic", "synthLead", "ram"),
+          m(26.5, 78, "ceramic", "synthLead", "ba"),
+          m(27.0, 75, "ceramic", "synthLead", "da"),
+          m(27.5, 73, "ceramic", "synthLead", "C#5"),
+        ],
+      },
+      {
+        id: "bass",
+        trackChannel: "lane_bass",
+        minX: 345,
+        startX: 410,
+        maxX: 740,
+        startY: 132,
+        stepX: 118,
+        dropPerHit: 46,
+        barLen: 64,
+        defaultInstrument: "bass",
+        notes: [
+          m(0.0, 44, "bass", "bass"), m(0.5, 51, "bass", "bass"),
+          m(1.0, 44, "bass", "bass"), m(1.5, 51, "bass", "bass"),
+          m(2.0, 44, "bass", "bass"), m(2.5, 47, "bass", "bass"),
+          m(3.0, 44, "bass", "bass"), m(3.5, 42, "bass", "bass"),
+
+          m(4.0, 39, "bass", "bass"), m(4.5, 46, "bass", "bass"),
+          m(5.0, 39, "bass", "bass"), m(5.5, 51, "bass", "bass"),
+          m(6.0, 46, "bass", "bass"), m(6.5, 39, "bass", "bass"),
+
+          m(8.0, 44, "bass", "bass"), m(8.5, 51, "bass", "bass"),
+          m(9.0, 44, "bass", "bass"), m(9.5, 51, "bass", "bass"),
+          m(10.0, 44, "bass", "bass"), m(10.5, 47, "bass", "bass"),
+          m(11.0, 44, "bass", "bass"), m(11.5, 42, "bass", "bass"),
+
+          m(12.0, 39, "bass", "bass"), m(12.5, 46, "bass", "bass"),
+          m(13.0, 39, "bass", "bass"), m(13.5, 46, "bass", "bass"),
+          m(14.0, 51, "bass", "bass"), m(14.5, 46, "bass", "bass"),
+          m(15.0, 39, "bass", "bass"), m(15.5, 42, "bass", "bass"),
+
+          m(16.0, 37, "bass", "bass"), m(16.5, 49, "bass", "bass"),
+          m(17.0, 37, "bass", "bass"), m(17.5, 49, "bass", "bass"),
+          m(18.0, 44, "bass", "bass"), m(18.5, 49, "bass", "bass"),
+          m(19.0, 37, "bass", "bass"), m(19.5, 40, "bass", "bass"),
+
+          m(20.0, 44, "bass", "bass"), m(20.5, 51, "bass", "bass"),
+          m(21.0, 44, "bass", "bass"), m(21.5, 51, "bass", "bass"),
+          m(22.0, 44, "bass", "bass"), m(23.5, 40, "bass", "bass"),
+
+          m(24.0, 40, "bass", "bass"), m(24.5, 47, "bass", "bass"),
+          m(25.0, 42, "bass", "bass"), m(25.5, 49, "bass", "bass"),
+          m(26.0, 44, "bass", "bass"), m(26.5, 51, "bass", "bass"),
+          m(27.0, 44, "bass", "bass"), m(27.5, 44, "bass", "bass"),
+        ],
+      },
+      {
+        id: "melody",
+        trackChannel: "lane_melody",
+        minX: 800,
+        startX: 860,
+        maxX: 1140,
+        startY: 132,
+        stepX: 116,
+        dropPerHit: 46,
+        barLen: 58,
+        defaultInstrument: "electricPiano",
+        notes: [
+          // Warm marimba/brass Rhodes accompaniment (zero ceramic so white porcelain stays 100% Vocal!)
+          m(0.0, 63, "marimba", "electricPiano"), m(0.5, 66, "marimba", "electricPiano"),
+          m(1.0, 68, "brass", "electricPiano"), m(1.5, 66, "marimba", "electricPiano"),
+          m(2.0, 63, "marimba", "electricPiano"), m(3.0, 66, "marimba", "electricPiano"),
+          m(3.5, 68, "brass", "electricPiano"),
+
+          m(4.0, 66, "marimba", "electricPiano"), m(4.5, 70, "brass", "electricPiano"),
+          m(5.0, 66, "marimba", "electricPiano"), m(5.5, 63, "marimba", "electricPiano"),
+          m(6.0, 66, "marimba", "electricPiano"), m(7.0, 70, "brass", "electricPiano"),
+          m(7.5, 66, "marimba", "electricPiano"),
+
+          m(8.0, 63, "marimba", "electricPiano"), m(8.5, 68, "brass", "electricPiano"),
+          m(9.0, 63, "marimba", "electricPiano"), m(9.5, 68, "brass", "electricPiano"),
+          m(10.0, 71, "brass", "electricPiano"), m(11.0, 68, "brass", "electricPiano"),
+          m(11.5, 66, "marimba", "electricPiano"),
+
+          m(12.0, 66, "marimba", "electricPiano"), m(12.5, 70, "brass", "electricPiano"),
+          m(13.0, 66, "marimba", "electricPiano"), m(13.5, 63, "marimba", "electricPiano"),
+          m(14.0, 66, "marimba", "electricPiano"), m(15.0, 70, "brass", "electricPiano"),
+          m(15.5, 66, "marimba", "electricPiano"),
+
+          m(16.0, 64, "marimba", "electricPiano"), m(16.5, 68, "brass", "electricPiano"),
+          m(17.0, 64, "marimba", "electricPiano"), m(17.5, 68, "brass", "electricPiano"),
+          m(18.0, 71, "brass", "electricPiano"), m(19.0, 68, "brass", "electricPiano"),
+          m(19.5, 64, "marimba", "electricPiano"),
+
+          m(20.0, 63, "marimba", "electricPiano"), m(20.5, 68, "brass", "electricPiano"),
+          m(21.0, 63, "marimba", "electricPiano"), m(21.5, 68, "brass", "electricPiano"),
+          m(22.0, 71, "brass", "electricPiano"), m(23.5, 68, "brass", "electricPiano"),
+
+          m(24.0, 64, "marimba", "electricPiano"), m(24.5, 68, "brass", "electricPiano"),
+          m(25.0, 66, "marimba", "electricPiano"), m(25.5, 70, "brass", "electricPiano"),
+          m(26.0, 68, "brass", "electricPiano"), m(26.5, 71, "brass", "electricPiano"),
+          m(27.0, 68, "brass", "electricPiano"), m(27.5, 66, "marimba", "electricPiano"),
+        ],
+      },
+      {
+        id: "perc",
+        trackChannel: "lane_perc",
+        minX: 1200,
+        startX: 1250,
+        maxX: 1540,
+        startY: 132,
+        stepX: 118,
+        dropPerHit: 46,
+        barLen: 58,
+        defaultInstrument: "bass",
+        notes: [
+          d(0.0, "kick"), d(0.5, "hihat_closed"), d(1.0, "snare"), d(1.5, "kick"), d(2.0, "clap"), d(2.5, "hihat_closed"), d(3.0, "kick"), d(3.5, "hihat_open"),
+          d(4.0, "kick"), d(4.5, "hihat_closed"), d(5.0, "snare"), d(5.5, "kick"), d(6.0, "clap"), d(6.5, "hihat_closed"), d(7.0, "kick"), d(7.5, "hihat_open"),
+          d(8.0, "kick"), d(8.5, "hihat_closed"), d(9.0, "snare"), d(9.5, "kick"), d(10.0, "clap"), d(10.5, "hihat_closed"), d(11.0, "kick"), d(11.5, "hihat_open"),
+          d(12.0, "kick"), d(12.5, "hihat_closed"), d(13.0, "snare"), d(13.5, "kick"), d(14.0, "clap"), d(14.5, "hihat_closed"), d(15.0, "kick"), d(15.5, "hihat_open"),
+          d(16.0, "kick"), d(16.5, "hihat_closed"), d(17.0, "snare"), d(17.5, "kick"), d(18.0, "clap"), d(18.5, "hihat_closed"), d(19.0, "kick"), d(19.5, "hihat_open"),
+          d(20.0, "kick"), d(20.5, "hihat_closed"), d(21.0, "snare"), d(21.5, "kick"), d(22.0, "clap"), d(23.5, "kick"),
+          d(24.0, "kick"), d(24.5, "hihat_closed"), d(25.0, "snare"), d(25.5, "kick"), d(26.0, "clap"), d(26.5, "hihat_closed"), d(27.0, "kick"), d(27.5, "snare"),
+        ],
+      },
+    ],
+  },
 ];
 
 export function getCreatorPersonalSongById(id: string): MarbleSongDef | undefined {
@@ -1796,6 +1984,7 @@ export function isVerifiedCreatorEmail(
 export function buildCreatorPersonalSongDrafts(): CustomSongDraft[] {
   const baseTs = Date.now();
   return CREATOR_COPYRIGHTED_SONGS.map((song, idx) => {
+    const vocalNotes: SongNoteInput[] = [];
     const melodyNotes: SongNoteInput[] = [];
     const harmonyNotes: SongNoteInput[] = [];
     const bassNotes: SongNoteInput[] = [];
@@ -1805,11 +1994,16 @@ export function buildCreatorPersonalSongDrafts(): CustomSongDraft[] {
     let hasSixteenth = false;
 
     for (const chain of song.chains) {
-      const isBass = chain.trackChannel.includes("bass");
-      const isHarmony = chain.trackChannel.includes("harmony");
+      const chLower = chain.trackChannel.toLowerCase();
+      const isVocal =
+        chain.id === "vocal" ||
+        chain.id.startsWith("vocal_") ||
+        chLower.includes("vocal");
+      const isBass = chLower.includes("bass");
+      const isHarmony = chLower.includes("harmony");
       if (isBass && chain.defaultInstrument) {
         bassVoice = chain.defaultInstrument;
-      } else if (!chain.trackChannel.includes("perc") && !isHarmony && chain.defaultInstrument) {
+      } else if (!chLower.includes("perc") && !isHarmony && chain.defaultInstrument) {
         leadVoice = chain.defaultInstrument;
       }
 
@@ -1819,7 +2013,9 @@ export function buildCreatorPersonalSongDrafts(): CustomSongDraft[] {
         if (n.drum) {
           drumNotes.push({ beat: n.beat, drum: n.drum });
         } else if (n.midi !== undefined) {
-          if (isBass) {
+          if (isVocal) {
+            vocalNotes.push({ beat: n.beat, midi: n.midi });
+          } else if (isBass) {
             bassNotes.push({ beat: n.beat, midi: n.midi });
           } else if (isHarmony) {
             harmonyNotes.push({ beat: n.beat, midi: n.midi });
@@ -1838,6 +2034,7 @@ export function buildCreatorPersonalSongDrafts(): CustomSongDraft[] {
       gridStep: hasSixteenth ? 0.25 : 0.5,
       leadVoice,
       bassVoice,
+      vocalNotes,
       melodyNotes,
       harmonyNotes,
       bassNotes,

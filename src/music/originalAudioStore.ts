@@ -116,7 +116,7 @@ const BUNDLED_ORIGINAL_AUDIO: Record<string, BundledOriginalAudioSpec> = {
     fileName: "Forget — Pogo (Original).mp3",
     startOffsetSec: 0.14,
     durationSec: 15.6,
-    bpm: 107,
+    bpm: 108,
     defaultMode: "original_only",
   },
   forget_pogo: {
@@ -124,7 +124,23 @@ const BUNDLED_ORIGINAL_AUDIO: Record<string, BundledOriginalAudioSpec> = {
     fileName: "Forget — Pogo (Original).mp3",
     startOffsetSec: 0.14,
     durationSec: 15.6,
-    bpm: 107,
+    bpm: 108,
+    defaultMode: "original_only",
+  },
+  creator_forget_pogo_vocal: {
+    url: "/assets/aistudio/Download-_1__d18ee3ac.mp3",
+    fileName: "Forget — Pogo (Original).mp3",
+    startOffsetSec: 0.14,
+    durationSec: 15.6,
+    bpm: 108,
+    defaultMode: "original_only",
+  },
+  forget_pogo_vocal: {
+    url: "/assets/aistudio/Download-_1__d18ee3ac.mp3",
+    fileName: "Forget — Pogo (Original).mp3",
+    startOffsetSec: 0.14,
+    durationSec: 15.6,
+    bpm: 108,
     defaultMode: "original_only",
   },
 };
