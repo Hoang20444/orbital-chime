@@ -724,17 +724,35 @@ export function stepFixed(
     world.marbles.push(...spawnedFromSplit);
   }
 
-  // Record smooth trail points and prune off-stage marbles
+  // Record smooth trail points and prune off-stage marbles (with per-channel bottom cutoff
+  // so earlier-ending lanes despawn cleanly instead of free-falling far beneath sibling marbles)
   const maxBarY = world.bars.reduce(
     (mx, b) => Math.max(mx, b.ay, b.by),
     STAGE_H
   );
   const cullBottomY = Math.max(STAGE_H + 120, maxBarY + 240);
+  let channelMaxY: Map<string, number> | null = null;
+  if (world.marbles.length > 0 && world.bars.length > 0) {
+    channelMaxY = new Map<string, number>();
+    for (const b of world.bars) {
+      if (!b.trackChannel) continue;
+      const by = Math.max(b.ay, b.by);
+      const prev = channelMaxY.get(b.trackChannel);
+      if (prev === undefined || by > prev) channelMaxY.set(b.trackChannel, by);
+    }
+    for (const r of rails) {
+      if (!r.trackChannel) continue;
+      const prev = channelMaxY.get(r.trackChannel);
+      if (prev === undefined || r.y > prev) channelMaxY.set(r.trackChannel, r.y);
+    }
+  }
 
   for (let i = world.marbles.length - 1; i >= 0; i--) {
     const m = world.marbles[i];
+    const chMax = m.trackChannel && channelMaxY ? channelMaxY.get(m.trackChannel) : undefined;
+    const localCullY = chMax !== undefined ? Math.min(cullBottomY, chMax + 185) : cullBottomY;
     if (
-      m.y > cullBottomY ||
+      m.y > localCullY ||
       m.x < -550 ||
       m.x > STAGE_W + 550 ||
       m.y < -220

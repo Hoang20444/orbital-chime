@@ -117,7 +117,7 @@ function sampleMasterTimelineY(tl: MasterTimeline, beat: number): number {
   const pts = tl.points;
   if (pts.length === 0) return 225;
   if (beat <= pts[0].beat) {
-    return pts[0].y + (beat - pts[0].beat) * tl.slopeYPerBeat;
+    return Math.max(185, pts[0].y + (beat - pts[0].beat) * tl.slopeYPerBeat);
   }
   const last = pts[pts.length - 1];
   if (beat >= last.beat) {
@@ -2193,13 +2193,17 @@ function buildChainSculpture(
       const aboveMasterTimeline =
         masterTimeline !== undefined &&
         curState.y < sampleMasterTimelineY(masterTimeline, note.beat) - 68;
+      const belowMasterTimeline =
+        masterTimeline !== undefined &&
+        curState.y > sampleMasterTimelineY(masterTimeline, note.beat) + 55;
       const canPlaceHere =
         !aboveMasterTimeline &&
-        (maxMidRails <= 12
-          ? barsSinceRail >= minBarsBetweenDirectRails
-          : totalBridgeTicks >= 94 ||
-            isLongRest ||
-            barsSinceRail >= minBarsBetweenDirectRails);
+        (belowMasterTimeline ||
+          (maxMidRails <= 12
+            ? barsSinceRail >= minBarsBetweenDirectRails
+            : totalBridgeTicks >= 94 ||
+              isLongRest ||
+              barsSinceRail >= minBarsBetweenDirectRails));
       const dtBridgeBeats = Math.max(0.25, nextReal.beat - note.beat);
       const railTargetEndY = masterTimeline
         ? sampleMasterTimelineY(masterTimeline, nextReal.beat)
@@ -2529,8 +2533,12 @@ function buildChainSculpture(
         // while staying strictly within physically feasible bounce bounds (no upside-down bars or upper-bar clips).
         const desiredMasterY = sampleMasterTimelineY(masterTimeline, nextNote.beat);
         const desiredSyncDy = Math.round(desiredMasterY - curState.y);
+        const syncMaxPhysicalDy = Math.floor(
+          arcDropBudget + Math.max(45, curState.vy) * dtSec
+        );
         const maxSyncUpSpeed = Math.round(
-          (dtBeat >= 1.0 ? 315 : 265) / Math.max(0.75, Math.min(1.15, barSpacingScale))
+          (desiredSyncDy < arcDropBudget * 0.45 ? 360 : dtBeat >= 1.0 ? 315 : 265) /
+            Math.max(0.75, Math.min(1.15, barSpacingScale))
         );
         const minSyncApexDy = Math.round(arcDropBudget - maxSyncUpSpeed * dtSec);
         const railExitFloor =
@@ -2538,12 +2546,12 @@ function buildChainSculpture(
             ? Math.round(36 * Math.min(1, barSpacingScale))
             : floorDy;
         const baseFloor =
-          maxPhysicalDy > floorDy
-            ? Math.min(Math.max(floorDy, railExitFloor), maxPhysicalDy)
+          syncMaxPhysicalDy > floorDy
+            ? Math.min(Math.max(floorDy, railExitFloor), syncMaxPhysicalDy)
             : floorDy;
         const syncCeil =
-          maxPhysicalDy > baseFloor
-            ? Math.min(maxPhysicalDy, Math.max(240, Math.round(arcDropBudget * 1.55)))
+          syncMaxPhysicalDy > baseFloor
+            ? Math.min(syncMaxPhysicalDy, Math.max(280, Math.round(arcDropBudget * 1.75)))
             : baseFloor;
         const syncFloor = Math.min(syncCeil, Math.max(baseFloor, minSyncApexDy));
         targetDy = Math.max(syncFloor, Math.min(syncCeil, desiredSyncDy));
@@ -3115,6 +3123,17 @@ export function sculptMarbleSong(
     [false, false, 0, false],
   ];
 
+  interface PlannedChainEntry {
+    cIdx: number;
+    rawChain: SongPhraseChain;
+    rawIsVocal: boolean;
+    isDuetHeroLane: boolean;
+    duetSlot: number;
+    laneZPlane: number;
+    chain: SongPhraseChain;
+    makeDuetChain: (halfSpan: number, startShift: number) => SongPhraseChain;
+  }
+
   const DUET_FRONT_Z = 25;
   const DUET_BACK_Z = -25;
   const isVocalChain = (ch: SongPhraseChain): boolean =>
@@ -3122,12 +3141,13 @@ export function sculptMarbleSong(
     ch.id.startsWith("vocal_") ||
     ch.trackChannel.toLowerCase().includes("vocal");
   const hasAnyVocalChain = activeChains.some(isVocalChain);
-  let masterTimeline: MasterTimeline | undefined;
   let activeDuetIdx = 0;
   let nonVocalDuetCount = 0;
   let prevLaneMaxX = -Infinity;
-  let primaryDuetBars: Array<{ x: number; y: number }> | undefined;
 
+  // Precompute all chain layouts in original order so sculpting the widest-span master timeline
+  // chain FIRST never alters horizontal corridor assignments or world.emitters ordering.
+  const plannedChains: PlannedChainEntry[] = [];
   for (let cIdx = 0; cIdx < song.chains.length; cIdx++) {
     const rawChain = song.chains[cIdx];
     if (rawChain.notes.length === 0) continue;
@@ -3190,7 +3210,71 @@ export function sculptMarbleSong(
         };
       }
     }
-    const otherBarsForChain = isDuetHeroLane && duetSlot === 1 ? primaryDuetBars : undefined;
+    if (!(hasAnyVocalChain && rawIsVocal)) {
+      prevLaneMaxX = Math.max(prevLaneMaxX, chain.maxX);
+    }
+    activeDuetIdx++;
+
+    plannedChains.push({
+      cIdx,
+      rawChain,
+      rawIsVocal,
+      isDuetHeroLane,
+      duetSlot,
+      laneZPlane,
+      chain,
+      makeDuetChain,
+    });
+  }
+
+  // Pick the widest beat-span chain to anchor the master beat->Y timeline (prevents late-entering
+  // vocal/lead phrases from extrapolating earlier backing chains to negative Y).
+  let masterRefPos = 0;
+  let bestSpan = -1;
+  let bestFirstBeat = Infinity;
+  let bestNoteCount = -1;
+  for (let p = 0; p < plannedChains.length; p++) {
+    const notes = plannedChains[p].rawChain.notes;
+    const firstB = notes[0].beat;
+    const lastB = notes[notes.length - 1].beat;
+    const span = lastB - firstB;
+    if (
+      span > bestSpan + 1e-4 ||
+      (Math.abs(span - bestSpan) <= 1e-4 &&
+        (firstB < bestFirstBeat - 1e-4 ||
+          (Math.abs(firstB - bestFirstBeat) <= 1e-4 && notes.length > bestNoteCount)))
+    ) {
+      bestSpan = span;
+      bestFirstBeat = firstB;
+      bestNoteCount = notes.length;
+      masterRefPos = p;
+    }
+  }
+
+  const sculptOrder: number[] = [];
+  if (plannedChains.length > 0) {
+    sculptOrder.push(masterRefPos);
+    for (let p = 0; p < plannedChains.length; p++) {
+      if (p !== masterRefPos) sculptOrder.push(p);
+    }
+  }
+
+  let masterTimeline: MasterTimeline | undefined;
+  let duetFrontBars: Array<{ x: number; y: number }> | undefined;
+  let duetBackBars: Array<{ x: number; y: number }> | undefined;
+  const sculptedByPos: Array<ReturnType<typeof buildChainSculpture> | undefined> = new Array(
+    plannedChains.length
+  );
+
+  for (const pos of sculptOrder) {
+    const plan = plannedChains[pos];
+    const { cIdx, isDuetHeroLane, duetSlot, laneZPlane, makeDuetChain } = plan;
+    let chain = plan.chain;
+    const otherBarsForChain = isDuetHeroLane
+      ? duetSlot === 1
+        ? duetFrontBars
+        : duetBackBars
+      : undefined;
 
     let chosen: ReturnType<typeof buildChainSculpture> | null = null;
     const runConfigPass = (
@@ -3254,13 +3338,26 @@ export function sculptMarbleSong(
                 const maxRailY = Math.max(...midRailList.map((r) => r.y));
                 deepPct = (maxRailY - minBarY) / Math.max(1, maxBarY - minBarY);
               }
+              let maxTimelineErr = 0;
+              if (masterTimeline && cand.beatYTrack.length > 0) {
+                for (let bi = 0; bi < cand.beatYTrack.length; bi++) {
+                  const pt = cand.beatYTrack[bi];
+                  const err = Math.abs(pt.y - sampleMasterTimelineY(masterTimeline, pt.beat));
+                  if (err > maxTimelineErr) maxTimelineErr = err;
+                }
+              }
               if (
-                (midCount >= 2 && deepPct >= 0.65) ||
-                (midCount >= 3 && deepPct >= 0.45)
+                maxTimelineErr <= 85 &&
+                ((midCount >= 2 && deepPct >= 0.65) ||
+                  (midCount >= 3 && deepPct >= 0.45))
               ) {
                 return cand;
               }
-              const score = (deepPct >= 0.65 ? 1000 : 0) + deepPct * 100 + midCount * 3;
+              const score =
+                (deepPct >= 0.65 ? 1000 : 0) +
+                deepPct * 100 +
+                midCount * 3 -
+                maxTimelineErr * 0.4;
               if (score > bestScore) {
                 bestScore = score;
                 bestCand = cand;
@@ -3323,23 +3420,22 @@ export function sculptMarbleSong(
       );
     }
 
-    if (
-      !masterTimeline &&
-      multiChain &&
-      chosen.beatYTrack.length > 0 &&
-      (!hasAnyVocalChain || !rawIsVocal || chosen.beatYTrack.length >= 4)
-    ) {
+    if (!masterTimeline && multiChain && pos === masterRefPos && chosen.beatYTrack.length > 0) {
       masterTimeline = createMasterTimeline(
         chosen.beatYTrack,
         Math.max(58, (song.chains[0]?.dropPerHit ?? 48) * 1.45 * barSpacingScale)
       );
     }
-    if (isDuetHeroLane && duetSlot === 0) {
+    if (isDuetHeroLane) {
       const mapped = chosen.bars.map((b) => ({
         x: (b.ax + b.bx) * 0.5,
         y: (b.ay + b.by) * 0.5,
       }));
-      primaryDuetBars = primaryDuetBars ? [...primaryDuetBars, ...mapped] : mapped;
+      if (duetSlot === 0) {
+        duetFrontBars = duetFrontBars ? [...duetFrontBars, ...mapped] : mapped;
+      } else {
+        duetBackBars = duetBackBars ? [...duetBackBars, ...mapped] : mapped;
+      }
     }
     // Stamp physical 3D zPlane (+25 front/outer, -25 back/inner, 0 single-plane) onto all lane pieces
     chosen.emitter.zPlane = laneZPlane;
@@ -3347,11 +3443,12 @@ export function sculptMarbleSong(
     for (const bmp of chosen.bumpers) bmp.zPlane = laneZPlane;
     for (const r of chosen.rails) r.zPlane = laneZPlane;
 
-    if (!(hasAnyVocalChain && rawIsVocal)) {
-      prevLaneMaxX = Math.max(prevLaneMaxX, chain.maxX);
-    }
-    activeDuetIdx++;
+    sculptedByPos[pos] = chosen;
+  }
 
+  for (let p = 0; p < plannedChains.length; p++) {
+    const chosen = sculptedByPos[p];
+    if (!chosen) continue;
     emitters.push(chosen.emitter);
     bars.push(...chosen.bars);
     bumpers.push(...chosen.bumpers);
