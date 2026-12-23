@@ -2214,10 +2214,11 @@ export const App: React.FC = () => {
 
       const canvas = canvasRef.current;
       if (canvas) {
-        const dpr =
-          graphicsQualityRef.current === "low" || isMobileRef.current
-            ? 1
-            : Math.min(window.devicePixelRatio || 1, 1.5);
+        const rawDpr = window.devicePixelRatio || 1;
+        const dpr = Math.min(
+          rawDpr,
+          graphicsQualityRef.current === "low" ? 1.5 : 2
+        );
         const rect = canvas.getBoundingClientRect();
         const targetW = Math.round(rect.width * dpr);
         const targetH = Math.round(rect.height * dpr);
