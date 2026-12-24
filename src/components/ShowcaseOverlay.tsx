@@ -17,6 +17,10 @@ export interface ShowcaseOverlayProps {
   onToggleClimaxFx: () => void;
   onRestartSongFromZero: () => void;
   onExitShowcase: () => void;
+  defaultNoTitle?: boolean;
+  default1080p?: boolean;
+  alwaysShowControls?: boolean;
+  autoStopSec?: number;
 }
 
 export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
@@ -34,9 +38,13 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
   onToggleClimaxFx,
   onRestartSongFromZero,
   onExitShowcase,
+  defaultNoTitle = false,
+  default1080p = false,
+  alwaysShowControls = false,
+  autoStopSec,
 }) => {
-  const [showTitle, setShowTitle] = useState(true);
-  const [recQuality, setRecQuality] = useState<"720p" | "1080p">("720p");
+  const [showTitle, setShowTitle] = useState(!defaultNoTitle);
+  const [recQuality, setRecQuality] = useState<"720p" | "1080p">(default1080p ? "1080p" : "720p");
   const [headline, setHeadline] = useState("Orbital Chime");
   const [editingTitle, setEditingTitle] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
@@ -46,6 +54,7 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
   const recorderRef = useRef<MediaRecorder | null>(null);
   const rafRef = useRef<number | null>(null);
   const timerRef = useRef<number | null>(null);
+  const autoStopRef = useRef<number | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const showTitleRef = useRef(showTitle);
   const headlineRef = useRef(headline);
@@ -65,6 +74,10 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
     if (timerRef.current !== null) {
       window.clearInterval(timerRef.current);
       timerRef.current = null;
+    }
+    if (autoStopRef.current !== null) {
+      window.clearTimeout(autoStopRef.current);
+      autoStopRef.current = null;
     }
     const rec = recorderRef.current;
     if (rec && rec.state !== "inactive") {
@@ -230,6 +243,11 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
       recorderRef.current = rec;
       rec.start(1000);
       setIsRecording(true);
+      if (autoStopSec && autoStopSec > 0) {
+        autoStopRef.current = window.setTimeout(() => {
+          stopRecording();
+        }, Math.round(autoStopSec * 1000));
+      }
       const startedAt = Date.now();
       let lastSec = 0;
       setRecElapsedSec(0);
@@ -318,7 +336,7 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
       )}
 
       {/* Compact Studio Controls Bar (stays outside recorded canvas, hidden in full Cinema unless recording) */}
-      {(active || isRecording) && (!hudHidden || isRecording) && (
+      {(active || isRecording) && (!hudHidden || isRecording || alwaysShowControls) && (
         <div
           className="hud-surface"
           style={{

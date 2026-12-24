@@ -359,6 +359,13 @@ export const App: React.FC = () => {
     }
     return false;
   });
+  const [rec16x9Mode] = useState<boolean>(() => {
+    if (typeof window !== "undefined") {
+      const p = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+      return p.get("rec16x9") === "1";
+    }
+    return false;
+  });
   const [hudIdleHidden, setHudIdleHidden] = useState(false);
   const [favoriteIds, setFavoriteIds] = useState<string[]>(() => {
     try {
@@ -722,13 +729,26 @@ export const App: React.FC = () => {
           shortsFrameModeRef.current = true;
           setShortsFrameMode(true);
         }
+        const rawTimbre = (params.get("timbre") ?? "").trim();
+        const validTimbre: MelodicInstrumentId | undefined =
+          rawTimbre === "piano" ||
+          rawTimbre === "marimba" ||
+          rawTimbre === "musicBox" ||
+          rawTimbre === "brass" ||
+          rawTimbre === "ceramic" ||
+          rawTimbre === "harp" ||
+          rawTimbre === "bass" ||
+          rawTimbre === "kalimba"
+            ? rawTimbre
+            : undefined;
         const w = sculptMarbleSong(song, {
           compactDuet: heroLaneModeRef.current === "duet",
+          timbreOverride: validTimbre,
         });
         worldRef.current = w;
         activeSongIdRef.current = song.id;
-        activeSongTimbreRef.current = undefined;
-        setActiveSongTimbre(undefined);
+        activeSongTimbreRef.current = validTimbre;
+        setActiveSongTimbre(validTimbre);
         setActiveSongId(song.id);
         setMode("songs");
         const bootBundledMode = getBundledOriginalAudioMode(song.id);
@@ -3746,7 +3766,7 @@ export const App: React.FC = () => {
 
         <ShowcaseOverlay
           locale={locale}
-          active={shortsFrameMode}
+          active={shortsFrameMode || rec16x9Mode}
           shortsFrameMode={shortsFrameMode}
           hudHidden={isHudHidden}
           songTitle={activeSongDisplayTitle}
@@ -3757,6 +3777,10 @@ export const App: React.FC = () => {
           onChangeWallSignature={setWallSignature}
           climaxFxEnabled={climaxFxEnabled}
           onToggleClimaxFx={() => setClimaxFxEnabled((v) => !v)}
+          defaultNoTitle={rec16x9Mode}
+          default1080p={rec16x9Mode}
+          alwaysShowControls={rec16x9Mode}
+          autoStopSec={rec16x9Mode ? 14 : undefined}
           onRestartSongFromZero={() => {
             if (modeRef.current === "songs" && activeSongIdRef.current) {
               resculptActiveSong();
